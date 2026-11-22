@@ -1,0 +1,72 @@
+{
+  "cambc": "cambc 5.0.0",
+  "updated": "2026-11-05T01:11:34.086Z",
+  "engines": {
+    "v0_0_1": {
+      "asset": "v0_0_1-ctH8uuEb.wasm",
+      "sha256": "ce302dc6666ae43592f6936e572bc4baca92a345bff13ef7f986609ac666a0dc",
+      "bytes": 616952,
+      "snapshotSize": 184696
+    },
+    "v0_0_2": {
+      "asset": "v0_0_2-DFj19m76.wasm",
+      "sha256": "e123b59d9dea198762ab7a04db9b3cb6d06dfa991088e41c24750fc4cb88b947",
+      "bytes": 627412,
+      "snapshotSize": 184696
+    },
+    "v0_0_3": {
+      "asset": "v0_0_3-zaIi77qe.wasm",
+      "sha256": "1919c5a6f2ea039041071166aef38f6f1ede8d5c29b062db8c2e028109e3f96f",
+      "bytes": 630261,
+      "snapshotSize": 184696
+    },
+    "v0_0_4": {
+      "asset": "v0_0_4-CicMoJc9.wasm",
+      "sha256": "250bbd85d0d2fd1892521fac41a79e9eef33b5caef43cbee2dc5cd80c01d8a1d",
+      "bytes": 632360,
+      "snapshotSize": 184696
+    },
+    "v0_1_0": {
+      "asset": "v0_1_0-BXVwOcAb.wasm",
+      "sha256": "133a8c8603af1824de15ae5531e668aec3e737684c5fc4a73090aa5f0c1b0584",
+      "bytes": 697743,
+      "snapshotSize": 184760
+    },
+    "v1_0_0": {
+      "asset": "v1_0_0-C4DgnQ2t.wasm",
+      "sha256": "f7d27c468024ce20f1f64eb1bd06ec4de6314213314fb0132e8b605cf0a610db",
+      "bytes": 633925,
+      "snapshotSize": 184760
+    },
+    "v1_0_1": {
+      "asset": "v1_0_1-OYnUyDob.wasm",
+      "sha256": "c03ab26f20263b08e576ebc1a064cd6f9b66a996aca005d69bd9fb9205434354",
+      "bytes": 633931,
+      "snapshotSize": 184760
+    },
+    "v1_0_2": {
+      "asset": "v1_0_2-BIJCVwNu.wasm",
+      "sha256": "742919b4454b427912eece99e5675752791fe5d83167b2fee1766c908e9cccee",
+      "bytes": 639334,
+      "snapshotSize": 184760
+    },
+    "v1_0_3": {
+      "asset": "v1_0_3-DRqNt1t2.wasm",
+      "sha256": "029ecd290dc400e75418178ec386d72cbd7d9f2fc2a2e451bf594ca23566df48",
+      "bytes": 638472,
+      "snapshotSize": 184760
+    },
+    "v2_0_0": {
+      "asset": "v2_0_0-hWOQ1R8f.wasm",
+      "sha256": "d910a59eb8a01e1bc4ad4faed1c1f7ca9258b346f895e36446eb88a4d17f3b18",
+      "bytes": 642934,
+      "snapshotSize": 189768
+    },
+    "v3_0_0": {
+      "asset": "v3_0_0-DBS2ESWO.wasm",
+      "sha256": "a994b10dc50b79e0421cde5a172c309b47bf8707646f8759778554eeb524e046",
+      "bytes": 642934,
+      "snapshotSize": 189768
+    }
+  }
+}
