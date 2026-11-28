@@ -55,6 +55,7 @@ function hash(a: number, b: number) {
 // Ramps from the outline (0) to the lightest tone (5), hue-shifted: shadows go cool, lights warm.
 const ROCK = [0x17151d, 0x292530, 0x3b3541, 0x504851, 0x695e60, 0x857870];
 const SOIL = [0x1c1416, 0x382527, 0x543830, 0x6e4d38, 0x8a6444, 0xa47d52];
+const luma = (c: number) => ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11;
 const Mat = { None: 0, Grass: 1, Soil: 2, Rock: 3, Vine: 4, Moss: 5 } as const;
 const Row = { Inside: 0, Joint: 1, Top: 2, Bottom: 3 } as const;
 
@@ -70,53 +71,74 @@ interface Slab {
   kinkAt: number; kink: number;
 }
 
-function slabs(W: number, seed: number): { of: Int32Array; list: Slab[] } {
+/**
+ * The slabs, laid east from column `start` (the first island's west edge) and then west from it, so land added to
+ * the west doesn't move any joint east of it.
+ */
+function slabs(W: number, seed: number, start: number): { of: Int32Array; list: Slab[] } {
   const of = new Int32Array(W), list: Slab[] = [];
-  for (let x = 0, k = 0; x < W; k++) {
-    const id = k + seed * 4099;
-    const r = (j: number) => hash(id, j);
-    const x1 = Math.min(W, x + 6 + Math.floor(r(1) * 8));
-    const stretch = 0.8 + r(8) * 0.45;
-    const rows = new Uint8Array(ART_RES * 5), block = new Uint8Array(rows.length), start: number[] = [], tone: number[] = [], moss: boolean[] = [];
-    // Joints staggered from slab to slab, like stacked stone.
-    for (let y = Math.floor(r(4) * 7), b = 0; y < rows.length; b++) {
-      const h = 7 + Math.floor(hash(id * 64 + b, 9) * 9);
-      start.push(y);
-      const mid = (y + h / 2) / (ART_RES * stretch);
-      const jitter = hash(id * 64 + b, 10);
-      tone.push((mid < 0.3 ? 4 : mid < 0.62 ? 3 : 2) - (jitter < 0.22 ? 1 : 0));
-      // Moss settles on ledges near the top more than low down.
-      moss.push(hash(id * 64 + b, 11) < (mid < 0.4 ? 0.12 : 0.05));
-      for (let i = 0; i < h && y + i < rows.length; i++) {
-        rows[y + i] = i === 0 ? Row.Joint : i === 1 ? Row.Top : i === h - 1 ? Row.Bottom : Row.Inside;
-        block[y + i] = b;
-      }
-      y += h;
-    }
-    list.push({
-      x0: x, x1, stretch, rows, block, start, tone, moss,
-      // Most slabs end bluntly; some hang down in a long point.
-      tip: r(2) < 0.3 ? 6 + Math.floor(r(3) * 10) : Math.floor(r(3) * 4),
-      // Joints step a pixel partway across, so they read as fractures rather than laid courses.
-      kinkAt: x + 2 + Math.floor(r(6) * (x1 - x - 3)),
-      kink: Math.floor(r(7) * 3) - 1,
-    });
-    for (; x < x1; x++) of[x] = k;
+  const width = (id: number) => 6 + Math.floor(hash(id, 1) * 8);
+  for (let x = start, k = 0; x < W; k++) {
+    const id = k + seed * 4099, x1 = Math.min(W, x + width(id));
+    list.push(slab(id, x, x1));
+    for (; x < x1; x++) of[x] = list.length - 1;
+  }
+  for (let x = start, k = -1; x > 0; k--) {
+    const id = k + seed * 4099, x0 = Math.max(0, x - width(id));
+    list.push(slab(id, x0, x));
+    for (let i = x0; i < x; i++) of[i] = list.length - 1;
+    x = x0;
   }
   return { of, list };
+}
+
+function slab(id: number, x: number, x1: number): Slab {
+  const r = (j: number) => hash(id, j);
+  const stretch = 0.8 + r(8) * 0.45;
+  const rows = new Uint8Array(ART_RES * 5), block = new Uint8Array(rows.length), start: number[] = [], tone: number[] = [], moss: boolean[] = [];
+  // Joints staggered from slab to slab, like stacked stone.
+  for (let y = Math.floor(r(4) * 7), b = 0; y < rows.length; b++) {
+    const h = 7 + Math.floor(hash(id * 64 + b, 9) * 9);
+    start.push(y);
+    const mid = (y + h / 2) / (ART_RES * stretch);
+    const jitter = hash(id * 64 + b, 10);
+    tone.push((mid < 0.3 ? 4 : mid < 0.62 ? 3 : 2) - (jitter < 0.22 ? 1 : 0));
+    // Moss settles on ledges near the top more than low down.
+    moss.push(hash(id * 64 + b, 11) < (mid < 0.4 ? 0.12 : 0.05));
+    for (let i = 0; i < h && y + i < rows.length; i++) {
+      rows[y + i] = i === 0 ? Row.Joint : i === 1 ? Row.Top : i === h - 1 ? Row.Bottom : Row.Inside;
+      block[y + i] = b;
+    }
+    y += h;
+  }
+  return {
+    x0: x, x1, stretch, rows, block, start, tone, moss,
+    // Most slabs end bluntly; some hang down in a long point.
+    tip: r(2) < 0.3 ? 6 + Math.floor(r(3) * 10) : Math.floor(r(3) * 4),
+    // Joints step a pixel partway across, so they read as fractures rather than laid courses.
+    kinkAt: x + 2 + Math.floor(r(6) * (x1 - x - 3)),
+    kink: Math.floor(r(7) * 3) - 1,
+  };
 }
 
 /**
  * Extra soil thickness per column: runs of a few columns at their own depth, now and then a deep pocket, eased
  * so the band's lower edge steps at most two pixels a column.
  */
-function soilProfile(W: number, seed: number): Int8Array {
+function soilProfile(W: number, seed: number, start: number): Int8Array {
   const v = new Float32Array(W);
-  for (let x = 0, k = 0; x < W; k++) {
-    const id = k + seed * 4099;
-    const len = 3 + Math.floor(hash(id, 51) * 8), r = hash(id, 52), q = hash(id, 53);
-    const extra = r < 0.12 ? 6 + Math.floor(q * 6) : Math.floor(q * 6) - 2;
+  // Runs east from `start`, then west from it, as the slabs are laid.
+  const run = (k: number) => {
+    const id = k + seed * 4099, r = hash(id, 52), q = hash(id, 53);
+    return { len: 3 + Math.floor(hash(id, 51) * 8), extra: r < 0.12 ? 6 + Math.floor(q * 6) : Math.floor(q * 6) - 2 };
+  };
+  for (let x = start, k = 0; x < W; k++) {
+    const { len, extra } = run(k);
     for (let i = 0; i < len && x < W; i++, x++) v[x] = extra;
+  }
+  for (let x = start - 1, k = -1; x >= 0; k--) {
+    const { len, extra } = run(k);
+    for (let i = 0; i < len && x >= 0; i++, x--) v[x] = extra;
   }
   for (let x = 1; x < W; x++) v[x] = Math.min(v[x], v[x - 1] + 2);
   for (let x = W - 2; x >= 0; x--) v[x] = Math.min(v[x], v[x + 1] + 2);
@@ -134,21 +156,25 @@ export function buildCliffs(world: World, land: LandMask): Container {
   const R = ART_RES;
   const W = world.width * R, H = (world.height + CLIFF_ROWS) * R;
   const solid = land.raster(0, 0, world.width, world.height + CLIFF_ROWS);
-  // Per island: grass and moss ramps from its theme.
-  const themed = world.islands.map(({ theme: { palette: pal } }) => ({
-    grass: [scaleColor(pal.shade, 0.32), scaleColor(pal.shade, 0.6), pal.shade, pal.grass, pal.highlight, pal.highlight],
-    // Moss: the theme's moss colour, darkened down the ramp and half blended into the stone it grows on.
-    moss: ROCK.map((c, t) => mixColor(c, scaleColor(pal.dirtMoss, [0.45, 0.6, 0.75, 0.9, 1, 1.1][t]), 0.5)),
-  }));
-  // A column's theme: the island owning the land just above its cliff, in two-pixel clumps like the grass lip.
-  const owner = new Uint8Array(W);
-  for (let x = 0; x < W; x++) {
-    let y = 0;
-    while (y < H - 1 && !(solid[y * W + x] && !solid[(y + 1) * W + x])) y++;
-    owner[x] = Math.max(0, world.islands.indexOf(world.islandAt(((x >> 1) * 2 + 1) / R, y / R)));
-  }
+  // Per island: grass, vine and moss ramps from its theme.
+  const themed = world.islands.map(({ theme: { palette: pal, bushBase } }) => {
+    // A plant paler than the lightest stone reads as bare rock (snow's grey-white shade and moss), so such a theme
+    // hangs its bushes' root green instead, which the visualiser keeps dark under snow.
+    const plant = (c: number) => (luma(c) > luma(ROCK[5]) ? bushBase : c);
+    const grass = [scaleColor(pal.shade, 0.32), scaleColor(pal.shade, 0.6), pal.shade, pal.grass, pal.highlight, pal.highlight];
+    return {
+      grass,
+      vine: grass.map((c, t) => (t <= 2 ? scaleColor(plant(pal.shade), [0.32, 0.6, 1][t]) : c)),
+      // Moss: the theme's moss colour, darkened down the ramp and half blended into the stone it grows on.
+      moss: ROCK.map((c, t) => mixColor(c, scaleColor(plant(pal.dirtMoss), [0.45, 0.6, 0.75, 0.9, 1, 1.1][t]), 0.5)),
+    };
+  });
+  // Each cliff's theme: the island owning the land just above it, in two-pixel clumps like the grass lip.
+  const UNOWNED = 255, own = new Uint8Array(W * H).fill(UNOWNED);
   const seed = 0;
-  const gx = (x: number) => x;
+  // Pixel noise relative to the first island's corner, so land added north or west doesn't change its cliffs.
+  const start = world.origin.x * R;
+  const gx = (x: number) => x - start, gy = (y: number) => y - world.origin.y * R;
 
   // Soft shadow the islands cast on the void below them.
   const shadow = blurredRects(world.width, world.height + 3, 4, B * 0.55, 0.45, add => {
@@ -163,8 +189,8 @@ export function buildCliffs(world: World, land: LandMask): Container {
     mat[y * W + x] = m;
     tone[y * W + x] = clamp(t, 0, 5);
   };
-  const { of, list } = slabs(W, seed);
-  const soil = soilProfile(W, seed);
+  const { of, list } = slabs(W, seed, start);
+  const soil = soilProfile(W, seed, start);
   const bottoms: [number, number][] = [];
   const roots: [number, number, number][] = [];
   const tufts: [number, number][] = [];
@@ -188,6 +214,7 @@ export function buildCliffs(world: World, land: LandMask): Container {
       let thick = 0;
       while (thick < R * 2 && y - 1 - thick >= 0 && solid[(y - 1 - thick) * W + x]) thick++;
       const depth = Math.max(lip + 2, Math.round((base + spike) * clamp(thick / (R * 1.2), 0.3, 1)));
+      const owner = Math.max(0, world.islands.indexOf(world.islandAt(((x >> 1) * 2 + 1) / R, (y - 1) / R)));
       let d = 0;
       for (; d < depth && y + d < H && !solid[(y + d) * W + x]; d++) {
         const py = y + d;
@@ -195,7 +222,7 @@ export function buildCliffs(world: World, land: LandMask): Container {
         if (d === lip) { set(x, py, Mat.Soil, 1); continue; }
         if (d < soilEnd) {
           // Stones bedded in the soil, on a two-pixel grid.
-          if (d > lip + 2 && hash((gx(x) >> 1) * 977 + (py >> 1), 13) < 0.035) { set(x, py, Mat.Rock, (x & 1) || (py & 1) ? 3 : 5); continue; }
+          if (d > lip + 2 && hash((gx(x) >> 1) * 977 + (gy(py) >> 1), 13) < 0.035) { set(x, py, Mat.Rock, (x & 1) || (py & 1) ? 3 : 5); continue; }
           set(x, py, Mat.Soil, (d <= lip + 2 ? 2 : 3) - +shaded + +(edge && d > lip + 2));
           continue;
         }
@@ -208,7 +235,7 @@ export function buildCliffs(world: World, land: LandMask): Container {
         // The last few pixels before the void fall into shadow.
         if (d >= depth - 3) k--;
         if (crackCol || row === Row.Joint) k = 1;
-        if (hash(gx(x) * 7919 + py, 19) < 0.015) k--;
+        if (hash(gx(x) * 7919 + gy(py), 19) < 0.015) k--;
         // The lightest tone stays for stones in the soil: on the face it reads as near white.
         set(x, py, Mat.Rock, clamp(k, 1, 4));
         // Moss on the ledge: a lit top on the block's first row below the joint, then strands down its face.
@@ -216,6 +243,7 @@ export function buildCliffs(world: World, land: LandMask): Container {
         if (s.moss[b] && mossSpan && !crackCol && d < depth - 4 && ledge >= 0 && ledge <= strand)
           set(x, py, Mat.Moss, ledge === 0 ? 3 : ledge === strand ? 1 : 2);
       }
+      for (let k = 0; k < d; k++) own[(y + k) * W + x] = owner;
       bottoms.push([x, y + d]);
       if (hash(gx(x), 21) < 0.06) roots.push([x, y + lip + 1, 4 + Math.floor(hash(gx(x), 22) * 10)]);
       if (hash(gx(x) >> 2, 65) < 0.07) tufts.push([x, y + soilEnd + 1]);
@@ -280,10 +308,13 @@ export function buildCliffs(world: World, land: LandMask): Container {
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
   const img = ctx.createImageData(W, H);
+  // Drips and vines below a cliff take the theme of the cliff above them.
+  const above = new Uint8Array(W);
   for (let i = 0; i < W * H; i++) {
     if (!mat[i]) continue;
-    const m = mat[i], t = themed[owner[i % W]];
-    const c = (m === Mat.Grass || m === Mat.Vine ? t.grass : m === Mat.Moss ? t.moss : m === Mat.Soil ? SOIL : ROCK)[tone[i]];
+    if (own[i] !== UNOWNED) above[i % W] = own[i];
+    const m = mat[i], t = themed[above[i % W]];
+    const c = (m === Mat.Grass ? t.grass : m === Mat.Vine ? t.vine : m === Mat.Moss ? t.moss : m === Mat.Soil ? SOIL : ROCK)[tone[i]];
     img.data[i * 4] = (c >> 16) & 255; img.data[i * 4 + 1] = (c >> 8) & 255; img.data[i * 4 + 2] = c & 255;
     img.data[i * 4 + 3] = 255;
   }

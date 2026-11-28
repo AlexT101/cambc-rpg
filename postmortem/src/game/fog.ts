@@ -59,7 +59,7 @@ export class FogOfWar {
     this.target = new Float32Array(n);
     this.wobble = new Float32Array(n);
     for (let gy = 0; gy < this.gh; gy++) for (let gx = 0; gx < this.gw; gx++)
-      this.wobble[gy * this.gw + gx] = (fbm(gx / 3.5, gy / 3.5, 77, 3) - 0.5) * 2 * WOBBLE;
+      this.wobble[gy * this.gw + gx] = (fbm((gx - world.origin.x) / 3.5, (gy - world.origin.y) / 3.5, 77, 3) - 0.5) * 2 * WOBBLE;
     this.small.width = this.gw;
     this.small.height = this.gh;
     this.large.width = this.gw * S;
@@ -67,7 +67,7 @@ export class FogOfWar {
     // Static noise that frays the mask's edge into wisps.
     this.grain = new Float32Array(this.large.width * this.large.height);
     for (let y = 0; y < this.large.height; y++) for (let x = 0; x < this.large.width; x++)
-      this.grain[y * this.large.width + x] = fbm(x / (S * 1.3), y / (S * 1.3), 41, 3) - 0.5;
+      this.grain[y * this.large.width + x] = fbm((x - world.origin.x * S) / (S * 1.3), (y - world.origin.y * S) / (S * 1.3), 41, 3) - 0.5;
 
     this.maskTexture = Texture.from(this.large);
     const mask = new Sprite(this.maskTexture);

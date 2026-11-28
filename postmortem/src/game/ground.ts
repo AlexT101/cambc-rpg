@@ -14,14 +14,14 @@ const RIM = 0.62;
 const RIM_EAST = 0.74;
 
 /** Bump when the bake or the coastline cut changes, so stale pre-baked images are ignored. */
-const BAKE_VERSION = 4;
+const BAKE_VERSION = 5;
 
 /** A key for an island's ground image: its place, tiles and palette, and the resolution (FNV-1a). */
 export function groundKey(world: World, island: Island, resolution: number): string {
   let h = 0x811c9dc5;
   const mix = (v: number) => { h ^= v & 255; h = Math.imul(h, 0x01000193); };
   const { x0, y0, width, height, theme } = island;
-  for (const c of `${BAKE_VERSION}|${resolution}|${width}x${height}@${x0},${y0}|${JSON.stringify(theme.palette)}|${JSON.stringify(world.seam)}`) mix(c.charCodeAt(0));
+  for (const c of `${BAKE_VERSION}|${resolution}|${width}x${height}@${x0},${y0}|${JSON.stringify(theme.palette)}|${JSON.stringify(world.seams)}|${world.origin.x},${world.origin.y}`) mix(c.charCodeAt(0));
   for (let y = y0; y < y0 + height; y++) for (let x = x0; x < x0 + width; x++) mix(world.at(x, y));
   return (h >>> 0).toString(16).padStart(8, '0');
 }
@@ -49,7 +49,7 @@ export function toCanvas(image: HTMLCanvasElement | ImageBitmap): HTMLCanvasElem
  */
 export async function bakeGround(world: World, land: LandMask, island: Island, resolution = 100): Promise<BakedGround> {
   // The baker wants two tiles of padding around the board, origin at the padded corner's tile edge. Its noise
-  // is in world coordinates, so islands baked apart don't repeat each other.
+  // is in world coordinates (from `World.origin`), so islands baked apart don't repeat each other.
   const pad = 2, { x0, y0 } = island;
   const tilesX = island.width + 2 * pad, tilesY = island.height + 2 * pad;
   const kind = new Uint8Array(tilesX * tilesY);
@@ -62,7 +62,7 @@ export async function bakeGround(world: World, land: LandMask, island: Island, r
     kind[i] = t === Tile.Wall ? 1 : t === Tile.Bush ? 2 : 0;
     cells[i] = 1;
   }
-  const terrain = { originX: x0 - 0.5 - pad, originY: y0 - 0.5 - pad, tilesX, tilesY, kind, cells };
+  const terrain = { originX: x0 - world.origin.x - 0.5 - pad, originY: y0 - world.origin.y - 0.5 - pad, tilesX, tilesY, kind, cells };
   const palette = island.theme.palette;
 
   const worker = new Worker('/vendor/ground.worker.js');
@@ -112,7 +112,7 @@ export async function bakeGround(world: World, land: LandMask, island: Island, r
   const owned = new Uint8Array(AW * AH);
   for (let ay = 0; ay < AH; ay++) for (let ax = 0; ax < AW; ax++)
     owned[ay * AW + ax] = +(solid(ax, ay) && world.islandAt(x0 + (ax + 0.5) / R, y0 + (ay + 0.5) / R) === island);
-  const flat = quantize(rgb, owned, PALETTE_SIZE);
+  const flat = quantize(rgb, owned, PALETTE_SIZE, palette.flowers ? [palette.flowerA, palette.flowerB] : []);
 
   // Darken the coast's outermost pixel where it faces north, east or west; south-facing coast runs on into the
   // cliff's grass lip.
@@ -147,16 +147,17 @@ function oklab(r: number, g: number, b: number, out: Float32Array, o: number) {
 }
 
 /**
- * Snaps every masked pixel to the nearest of `k` colours found by k-means in OKLab over a sample of them. Each
- * colour is the mean of the pixels it took, so the palette is the image's own.
+ * Snaps every masked pixel to the nearest of `seeds` colours found by k-means in OKLab over a sample of them, plus one
+ * started at each of `keep` (0xRRGGBB). Each colour is the mean of the pixels it took, so the palette is the
+ * image's own.
  */
-function quantize(rgb: Float32Array, mask: Uint8Array, k: number): Float32Array {
+function quantize(rgb: Float32Array, mask: Uint8Array, seeds: number, keep: number[]): Float32Array {
   const n = mask.length, lab = new Float32Array(n * 3), out = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) if (mask[i]) oklab(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], lab, i * 3);
   const sample: number[] = [];
   for (let i = 0, step = Math.max(1, Math.floor(n / 80000)); i < n; i += step) if (mask[i]) sample.push(i);
   if (!sample.length) return out;
-  const cent = new Float32Array(k * 3);
+  const k = seeds + keep.length, cent = new Float32Array(k * 3);
   const d2 = (i: number, c: number) => {
     const a = lab[i * 3] - cent[c * 3], b = lab[i * 3 + 1] - cent[c * 3 + 1], d = lab[i * 3 + 2] - cent[c * 3 + 2];
     return a * a + b * b + d * d;
@@ -169,7 +170,7 @@ function quantize(rgb: Float32Array, mask: Uint8Array, k: number): Float32Array 
   // k-means++ seeding on a fixed sequence, so a rebake reproduces the image.
   const rand = rng(0x5eed);
   const far = new Float32Array(sample.length).fill(Infinity);
-  for (let c = 0; c < k; c++) {
+  for (let c = 0; c < seeds; c++) {
     let pick = sample[0];
     if (c) {
       let r = rand() * far.reduce((a, v) => a + v, 0);
@@ -178,6 +179,8 @@ function quantize(rgb: Float32Array, mask: Uint8Array, k: number): Float32Array 
     cent.set(lab.subarray(pick * 3, pick * 3 + 3), c * 3);
     for (let j = 0; j < sample.length; j++) far[j] = Math.min(far[j], d2(sample[j], c));
   }
+  // Flowers are a few pixels in a thousand: k-means++ seeds one only by luck, and without it they turn grey.
+  keep.forEach((c, i) => oklab((c >> 16) & 255, (c >> 8) & 255, c & 255, cent, (seeds + i) * 3));
   for (let iter = 0; iter < 12; iter++) {
     const sum = new Float64Array(k * 4);
     for (const i of sample) {

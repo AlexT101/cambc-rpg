@@ -40,9 +40,10 @@ export class LandMask {
     bctx.drawImage(src, 0, 0);
     const data = bctx.getImageData(0, 0, this.w, this.h).data;
     this.value = new Float32Array(this.w * this.h);
+    const ox = world.origin.x * r, oy = world.origin.y * r;
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
       const s = data[(y * this.w + x) * 4 + 3] / 255;
-      const n = fbm(x / (r * 1.6), y / (r * 1.6), seed, 3) - 0.5;
+      const n = fbm((x - ox) / (r * 1.6), (y - oy) / (r * 1.6), seed, 3) - 0.5;
       this.value[y * this.w + x] = s + n * 0.3;
     }
   }
