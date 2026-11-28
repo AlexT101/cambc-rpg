@@ -1,0 +1,53 @@
+import { TilingSprite } from 'pixi.js';
+import { rng } from '../noise';
+import type { FxFrame, FxHost, FxModule } from './index';
+import { bayer, pixelTexture, PX, snap } from './pixel';
+
+/** The pattern's width in art pixels; it repeats every T across and 2T down. */
+const T = 160;
+
+/**
+ * Sunbeams slanting down from the north-west, as the scene is lit: a few shafts of their own widths, two flat
+ * levels of light with a dithered edge, drifting slowly across the islands and the void alike.
+ */
+export function shafts(host: FxHost): FxModule {
+  const rand = rng(77);
+  const profile = new Float32Array(T);
+  for (let i = 0; i < 5; i++) {
+    const c = rand() * T, w = 4 + rand() * 16, k = rand() < 0.4 ? 2 : 1;
+    for (let x = 0; x < T; x++) {
+      const d = Math.min(Math.abs(x - c), T - Math.abs(x - c)) / (w / 2);
+      if (d < 1) profile[x] = Math.max(profile[x], k * (d < 0.6 ? 1 : (1 - d) / 0.4));
+    }
+  }
+  // Each row shifts one pixel every two rows: about 63 degrees off level, steep like late-morning light.
+  const texture = pixelTexture(T, 2 * T, img => {
+    for (let y = 0; y < 2 * T; y++) for (let x = 0; x < T; x++) {
+      const v = profile[(((x - (y >> 1)) % T) + T) % T];
+      const level = Math.floor(v + bayer(x, y) * 0.999);
+      if (level <= 0) continue;
+      const i = (y * T + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = level >= 2 ? 255 : 140;
+    }
+  });
+  texture.source.addressMode = 'repeat';
+  const beams = new TilingSprite({ texture, width: 1, height: 1 });
+  beams.tileScale.set(PX);
+  beams.tint = 0xfff0c2;
+  beams.blendMode = 'add';
+  beams.alpha = 0.075;
+  host.layers.over.addChild(beams);
+
+  return {
+    update(f: FxFrame) {
+      const v = f.view;
+      const x0 = snap(v.x0), y0 = snap(v.y0);
+      beams.position.set(x0, y0);
+      beams.width = v.x1 - x0;
+      beams.height = v.y1 - y0;
+      // World-fixed, drifting east a pixel at a time.
+      beams.tilePosition.set(snap(f.time * 3) - x0, -y0);
+    },
+  };
+}

@@ -1,0 +1,119 @@
+import type { Application, Container, GraphicsContext } from 'pixi.js';
+import type { Atlases } from '../atlas';
+import type { Body } from '../breath';
+import type { FogOfWar } from '../fog';
+import type { Foliage } from '../foliage';
+import type { LandMask } from '../landmask';
+import type { Entity, World } from '../world';
+
+/**
+ * Experimental effects, each behind its own `?fx=` flag (`?fx=all` for every one). With no flag the game builds
+ * none of them and renders as before. Each lives in its own module so it can be taken or left alone.
+ */
+export const FX_NAMES = [
+  'stars', 'deep', 'debris', 'ambient', 'birds', 'dust', 'rustle', 'glow', 'glints', 'impact', 'idle', 'shafts',
+  'fogedge', 'grade', 'vignette',
+  // DOM effects, read by App.tsx.
+  'title', 'frames',
+] as const;
+export type FxName = (typeof FX_NAMES)[number];
+
+export function parseFx(search = location.search): Set<FxName> {
+  const raw = new URLSearchParams(search).get('fx')?.split(',').map(s => s.trim().toLowerCase()) ?? [];
+  if (raw.includes('all')) return new Set(FX_NAMES.filter(n => !raw.includes(`-${n}`)));
+  return new Set(FX_NAMES.filter(n => raw.includes(n)));
+}
+
+export interface Point { x: number; y: number }
+export interface Rect { x0: number; y0: number; x1: number; y1: number }
+
+/** A creature or prop on the map, as the game holds it. */
+export interface FxUnit { name: string; x: number; y: number; body: Body; entity?: Entity }
+
+/** Layers the effects draw into, back to front. */
+export interface FxLayers {
+  /** Screen space, between the void's backdrop and the world. */
+  back: Container;
+  /** World space, under the cliffs. */
+  under: Container;
+  /** World space, on the ground: over its shadows and clouds, under walls and sprites. */
+  ground: Container;
+  /** The world's depth-sorted sprites (zIndex is the feet's y). */
+  sorted: Container;
+  /** World space, over every sprite but under the fog. */
+  over: Container;
+  /** World space, over the fog. */
+  top: Container;
+  /** Screen space, over everything. */
+  screen: Container;
+}
+
+export interface FxHost {
+  app: Application;
+  world: World;
+  atlases: Atlases;
+  land: LandMask;
+  /** The land's outline on the art-pixel grid, for masks. */
+  coast: GraphicsContext;
+  foliage: Foliage;
+  fog: FogOfWar;
+  layers: FxLayers;
+  /** The world container: position and scale are the camera's. */
+  camera: Container;
+  units(): readonly FxUnit[];
+  /** Whether a tile is in the player's sight (always, with the fog off). */
+  visible(tx: number, ty: number): boolean;
+  /** Shakes the view by whole world pixels; the game adds it to the camera. */
+  shake: Point;
+}
+
+export interface FxFrame {
+  dt: number;
+  time: number;
+  /** The world rect on screen, a tile larger each way. */
+  view: Rect;
+  scale: number;
+  player: Point;
+}
+
+export type MoveKind = 'step' | 'dash';
+
+export interface FxModule {
+  update(f: FxFrame): void;
+  /** The player leaves `from` for `to` (the feet, in world pixels). */
+  move?(from: Point, to: Point, kind: MoveKind): void;
+  /** The player's move ends at `at`. */
+  land?(at: Point, kind: MoveKind): void;
+  /** A ground spell's hits land on these tiles. */
+  impact?(tiles: Point[]): void;
+  resize?(): void;
+}
+
+type Factory = (host: FxHost) => FxModule;
+
+/** Builds the enabled in-canvas effects, in a fixed order so layers stack the same way whatever the flag order. */
+export async function createFx(names: Set<FxName>, host: FxHost): Promise<FxModule[]> {
+  const loaders: Partial<Record<FxName, () => Promise<Factory>>> = {
+    stars: async () => (await import('./stars')).stars,
+    deep: async () => (await import('./deep')).deep,
+    debris: async () => (await import('./debris')).debris,
+    ambient: async () => (await import('./ambient')).ambient,
+    birds: async () => (await import('./birds')).birds,
+    dust: async () => (await import('./dust')).dust,
+    rustle: async () => (await import('./rustle')).rustle,
+    glow: async () => (await import('./glow')).glow,
+    glints: async () => (await import('./glints')).glints,
+    impact: async () => (await import('./impact')).impact,
+    idle: async () => (await import('./idle')).idle,
+    shafts: async () => (await import('./shafts')).shafts,
+    fogedge: async () => (await import('./fogedge')).fogEdge,
+    grade: async () => (await import('./grade')).grade,
+    vignette: async () => (await import('./vignette')).vignette,
+  };
+  const out: FxModule[] = [];
+  for (const name of FX_NAMES) {
+    const load = loaders[name];
+    if (names.has(name) && load) out.push((await load())(host));
+  }
+  return out;
+}

@@ -50,6 +50,7 @@ export class FogOfWar {
   private mistA: TilingSprite;
   private mistB: TilingSprite;
   private dirty = true;
+  private maskSprite: Sprite;
 
   constructor(private world: World, parent: Container) {
     this.gw = world.width + 2 * MARGIN;
@@ -73,6 +74,7 @@ export class FogOfWar {
     const mask = new Sprite(this.maskTexture);
     mask.scale.set(B / S);
     mask.position.set(-MARGIN * B, -MARGIN * B);
+    this.maskSprite = mask;
 
     // Sized to the view each frame: the mask renders a texture as large as what it masks.
     const content = this.content;
@@ -90,6 +92,11 @@ export class FogOfWar {
     content.addChild(this.mistA, this.mistB);
     content.mask = mask;
     parent.addChild(mask, content);
+  }
+
+  /** For an effect that cuts the fog itself: what the mask covers, the mask, and its rect in world pixels. */
+  get parts() {
+    return { content: this.content, mask: this.maskSprite, texture: this.maskTexture, rect: { x: -MARGIN * B, y: -MARGIN * B, w: this.gw * B, h: this.gh * B } };
   }
 
   /** Recomputes each cell's target cover from what has been explored; `snap` skips the easing. */

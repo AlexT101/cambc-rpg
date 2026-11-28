@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { TitleCard } from './fx-ui';
 import { ABILITY_ATLAS, COOLDOWN_STEPS, type AbilityState } from './game/abilities';
 import { Game } from './game/Game';
 import { CHAMPIONS, type Champion } from './game/champions';
+import { parseFx } from './game/fx';
 import type { Entity } from './game/world';
 import { ICON_SIZE, UI_SCALE } from './ui';
 
@@ -199,6 +201,15 @@ export default function App() {
   const [talking, setTalking] = useState<Entity | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [abilities, setAbilities] = useState<AbilityState[]>([]);
+  const fx = useMemo(() => parseFx(), []);
+  /** The `?fx=title` card, up until its iris has opened. */
+  const [title, setTitle] = useState(() => fx.has('title'));
+
+  useEffect(() => {
+    if (fx.has('frames')) document.body.classList.add('fx-frames');
+  }, [fx]);
+  // The world waits behind the card.
+  useEffect(() => { if (title && !status) game.current?.setPaused(true); }, [title, status]);
 
   useEffect(() => {
     const g = new Game(host.current!, {
@@ -216,13 +227,13 @@ export default function App() {
       if (e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey) return;
       // Kept from the game's own key handler even when it can't open the menu.
       e.stopPropagation();
-      if (e.repeat || talking || choosing || status) return;
+      if (e.repeat || talking || choosing || status || title) return;
       game.current?.setPaused(true);
       setChoosing(true);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [talking, choosing, status]);
+  }, [talking, choosing, status, title]);
 
   const close = () => { setTalking(null); game.current?.setPaused(false); };
   const closeMenu = () => { setChoosing(false); game.current?.setPaused(false); };
@@ -232,17 +243,18 @@ export default function App() {
     <>
       <div ref={host} className="stage" />
       <div className="vignette" />
-      {status && <div className="loading"><span>{status}</span></div>}
-      {!status && !choosing && (
+      {status && !title && <div className="loading"><span>{status}</span></div>}
+      {!status && !choosing && !title && (
         <div className="hud">
           <div className="title">Pantheon <span>· Cambridge Battlecode Autumn 2026</span></div>
           <div className="keys">WASD to move · Click, right-click and Space to cast · E to talk · C to change champion · F to toggle fog · +/− to zoom</div>
         </div>
       )}
-      {prompt && !talking && !choosing && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
-      {!status && !talking && !choosing && <Abilities abilities={abilities} />}
+      {prompt && !talking && !choosing && !title && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
+      {!status && !talking && !choosing && !title && <Abilities abilities={abilities} />}
       {talking && <Dialogue entity={talking} onClose={close} />}
       {choosing && <ChampionMenu current={game.current?.character ?? 'Prism'} onPick={pick} onClose={closeMenu} />}
+      {title && <TitleCard status={status} onOpen={() => game.current?.setPaused(false)} onDone={() => setTitle(false)} />}
     </>
   );
 }

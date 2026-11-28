@@ -1,0 +1,73 @@
+import { Sprite, Texture } from 'pixi.js';
+import { B } from '../foliage';
+import { ART_RES } from '../landmask';
+
+/** World pixels per art pixel: the ground's and the cliffs' grid. */
+export const PX = B / ART_RES;
+
+/** Snaps a world coordinate to the art-pixel grid. */
+export const snap = (v: number) => Math.round(v / PX) * PX;
+
+/** 4x4 ordered-dither thresholds in (0, 1). */
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+export const bayer = (x: number, y: number) => (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+
+/** A nearest-sampled texture from a canvas painted by `paint`. */
+export function pixelTexture(w: number, h: number, paint: (img: ImageData) => void): Texture {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(w, h);
+  paint(img);
+  ctx.putImageData(img, 0, 0);
+  const t = Texture.from(c);
+  t.source.scaleMode = 'nearest';
+  return t;
+}
+
+export function setPixel(img: ImageData, x: number, y: number, rgb: number, a = 255) {
+  if (x < 0 || y < 0 || x >= img.width || y >= img.height) return;
+  const i = (y * img.width + x) * 4;
+  img.data[i] = (rgb >> 16) & 255;
+  img.data[i + 1] = (rgb >> 8) & 255;
+  img.data[i + 2] = rgb & 255;
+  img.data[i + 3] = a;
+}
+
+/**
+ * A light pool in white, one texel per art pixel: an ellipse `rx` by `ry` art pixels whose falloff is cut into
+ * `bands` flat steps, dithered for a texel or two at each step's edge so the steps read as pixel art.
+ */
+export function glowTexture(rx: number, ry: number, bands = 4, power = 1.6): Texture {
+  const w = rx * 2 + 1, h = ry * 2 + 1;
+  return pixelTexture(w, h, img => {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const d = Math.hypot((x - rx) / rx, (y - ry) / ry);
+      if (d >= 1) continue;
+      const v = Math.pow(1 - d, power) * bands;
+      const step = Math.floor(v + bayer(x, y) - 0.5);
+      if (step <= 0) continue;
+      setPixel(img, x, y, 0xffffff, Math.round((Math.min(step, bands) / bands) * 255));
+    }
+  });
+}
+
+/** A sprite of one art pixel's size per texel, anchored at its centre. */
+export function artSprite(texture: Texture, texelsPerArtPixel = 1): Sprite {
+  const s = new Sprite(texture);
+  s.anchor.set(0.5);
+  s.scale.set(PX / texelsPerArtPixel);
+  return s;
+}
+
+/** A solid square of `n` art pixels. */
+export function dot(color: number, n = 1): Sprite {
+  const s = new Sprite(Texture.WHITE);
+  s.tint = color;
+  s.setSize(PX * n, PX * n);
+  return s;
+}
+
+/** Alpha in `steps` flat levels. */
+export const stepped = (a: number, steps = 3) => Math.ceil(Math.max(0, Math.min(1, a)) * steps) / steps;

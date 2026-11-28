@@ -13,6 +13,7 @@ import { chirp, dashTrail, DASH_MOTION, IMPACT_SHAKE, type Effect, type EffectCo
 import { ruinSlam, StunOrbit } from './spells';
 import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
 import { THEMES } from './themes';
+import { createFx, parseFx, type FxLayers, type FxModule, type FxUnit, type MoveKind } from './fx';
 import { generateWorld, type Entity, type World } from './world';
 
 const VOID_COLOR = 0x0d0e12;
@@ -95,6 +96,12 @@ export class Game {
   private stuns = new Map<Unit, { orbit: StunOrbit; until: number }>();
   /** The pointer's last place on screen, which keyed casts aim at. */
   private pointer: { x: number; y: number } | null = null;
+  /** The `?fx=` experiments: none unless asked for. */
+  private fxNames = parseFx();
+  private fx: FxModule[] = [];
+  private fxShake = { x: 0, y: 0 };
+  private fxUnits: FxUnit[] = [];
+  private fxUnitsAt = -1;
 
   constructor(private host: HTMLElement, private callbacks: GameCallbacks) {
     this.start().catch(e => {
@@ -142,8 +149,13 @@ export class Game {
 
     this.buildBackdrop();
     const stage = this.app.stage;
+    // Effect layers exist only when an effect is on, so the plain game's scene is untouched.
+    const fxOn = this.fxNames.size > 0;
+    const layer = (parent: Container) => { const c = new Container(); if (fxOn) parent.addChild(c); return c; };
+    const back = layer(stage);
     stage.addChild(this.camera);
 
+    const under = layer(this.camera);
     this.camera.addChild(buildCliffs(this.world, land));
     const coast = this.coastline(land);
     const groundLayer = new Container();
@@ -163,6 +175,7 @@ export class Game {
     this.camera.addChild(buildWallShadows(this.world));
     this.camera.addChild(this.shadows);
     this.buildClouds(coast);
+    const onGround = layer(this.camera);
     this.sorted.sortableChildren = true;
     this.camera.addChild(this.sorted);
     buildWalls(this.world, this.atlases, this.sorted);
@@ -172,8 +185,21 @@ export class Game {
     this.tile = at?.length === 2 && this.world.walkable(at[0], at[1]) ? { x: at[0], y: at[1] } : { ...this.world.start };
     this.player = this.addUnit('prism', this.tile.x, this.tile.y);
     this.cam = { x: this.player.x, y: this.player.y };
+    const over = layer(this.camera);
     this.buildFog();
-    this.buildMotes();
+    const top = layer(this.camera);
+    // The ambient effect brings its own motes, on the art's grid.
+    if (!this.fxNames.has('ambient')) this.buildMotes();
+    const screen = layer(stage);
+    if (fxOn) {
+      const layers: FxLayers = { back, under, ground: onGround, sorted: this.sorted, over, top, screen };
+      this.fx = await createFx(this.fxNames, {
+        app: this.app, world: this.world, atlases: this.atlases, land, coast, foliage: this.foliage, fog: this.fog, layers,
+        camera: this.camera, units: () => this.fxUnitList(), shake: this.fxShake,
+        visible: (x, y) => !this.fogEnabled || (this.world.inBounds(x, y) && !!this.visible[y * this.world.width + x]),
+      });
+      this.app.renderer.on('resize', () => { for (const m of this.fx) m.resize?.(); });
+    }
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -425,6 +451,24 @@ export class Game {
     this.fog.update(dt, this.time, view);
     this.updateMotes(dt);
     this.updateSparkles(dt, view);
+    if (this.fx.length) {
+      const f = { dt, time: this.time, view, scale: this.camera.scale.x, player: { x: this.player.x, y: this.player.y } };
+      for (const m of this.fx) m.update(f);
+    }
+  }
+
+  /** Every creature and prop, the player and its partner included, refreshed once a frame. */
+  private fxUnitList(): FxUnit[] {
+    if (this.fxUnitsAt === this.time) return this.fxUnits;
+    this.fxUnitsAt = this.time;
+    const list: FxUnit[] = this.units.map(u => ({ name: u.entity!.sprite, x: u.x, y: u.y, body: u.sprite, entity: u.entity }));
+    list.push({ name: this.sprite, x: this.player.x, y: this.player.y, body: this.player.sprite });
+    if (this.partner) list.push({ name: 'partner', x: this.partner.unit.x, y: this.partner.unit.y, body: this.partner.unit.sprite });
+    return (this.fxUnits = list);
+  }
+
+  private fxMove(fx: number, fy: number, tx: number, ty: number, kind: MoveKind) {
+    for (const m of this.fx) m.move?.({ x: fx, y: fy }, { x: tx, y: ty }, kind);
   }
 
   private stepPlayer(dt: number) {
@@ -442,6 +486,7 @@ export class Game {
       p.sprite.scale.set(this.facing * s * (1 + 0.06 * bounce), s * (1 - 0.05 * bounce));
       if (m.t >= 1) {
         this.move = null;
+        for (const fx of this.fx) fx.land?.({ x: p.x, y: p.y }, m.dash ? 'dash' : 'step');
         this.updateFov();
         this.updatePrompt();
         const q = this.queued;
@@ -464,6 +509,7 @@ export class Game {
     this.tile = { x: x + dx, y: y + dy };
     this.move = { fx: p.x, fy: p.y, tx: (this.tile.x + 0.5) * B, ty: (this.tile.y + 0.72) * B, t: 0, dur: dx && dy ? STEP_MS * 1.3 : STEP_MS };
     this.follow(x, y, this.move.dur);
+    this.fxMove(p.x, p.y, this.move.tx, this.move.ty, 'step');
   }
 
   /** The partner steps into the tile the player just left, in time with it. */
@@ -494,7 +540,7 @@ export class Game {
     const { width, height } = this.app.screen;
     const scale = (height / (VIEW_TILES * B)) * this.zoom;
     this.camera.scale.set(scale);
-    this.camera.position.set(Math.round(width / 2 - this.cam.x * scale), Math.round(height / 2 - this.cam.y * scale));
+    this.camera.position.set(Math.round(width / 2 - (this.cam.x + this.fxShake.x) * scale), Math.round(height / 2 - (this.cam.y + this.fxShake.y) * scale));
   }
 
   private viewRect() {
@@ -634,7 +680,10 @@ export class Game {
     const hit = this.units.filter(u => u.entity && CAMPS.has(u.entity.sprite) && tiles.some(t => t.x === u.entity!.x && t.y === u.entity!.y));
     this.effects.push({
       effect: ability.effect(this.effectContext, origin, tiles), t: 0,
-      onImpact: () => { for (const u of hit) { this.hits.set(u, this.time); if (ability.stun) this.stun(u); } },
+      onImpact: () => {
+        for (const u of hit) { this.hits.set(u, this.time); if (ability.stun) this.stun(u); }
+        for (const m of this.fx) m.impact?.(tiles);
+      },
     });
     return true;
   }
@@ -668,6 +717,7 @@ export class Game {
     this.tile = best;
     this.move = { fx: p.x, fy: p.y, tx: (best.x + 0.5) * B, ty: (best.y + 0.72) * B, t: 0, dur: DASH_MOTION.durationMs, dash: true };
     this.follow(from.x, from.y, DASH_MOTION.durationMs, true);
+    this.fxMove(p.x, p.y, this.move.tx, this.move.ty, 'dash');
     const feet = (t: Point) => ({ x: t.x, y: t.y + 0.22 });
     this.effects.push({ effect: dashTrail(this.effectContext, p.frame, this.facing, feet(from), feet(best)), t: 0 });
     if (ability.slam) this.slam(best);

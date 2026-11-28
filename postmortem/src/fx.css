@@ -1,0 +1,79 @@
+/* Styles for the ?fx= experiments, each scoped under its body class so nothing applies without the flag. */
+
+/* vignette: the pixel vignette drawn in the canvas replaces the smooth CSS one. */
+.fx-vignette .vignette { display: none; }
+
+/* ---------------------------------------------------------------- frames
+ * Pixel-art panels: a 9-slice of 2 px pixels (outline, gold, inner shadow) with notched corners and a lit stud in
+ * each, drawn as a border image so nothing inside is clipped. The panel's fill stops inside it (padding-box), so the
+ * notches show the world behind. Entrances step instead of easing.
+ */
+.fx-frames {
+  --fx-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 9 9' shape-rendering='crispEdges'%3E%3Cpath fill='%230b0c10' d='M1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM7 0h1v1h-1zM0 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM8 4h1v1h-1zM0 5h1v1h-1zM8 5h1v1h-1zM0 6h1v1h-1zM8 6h1v1h-1zM0 7h1v1h-1zM8 7h1v1h-1zM1 8h1v1h-1zM2 8h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1z'/%3E%3Cpath fill='%237d6741' d='M1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM4 1h1v1h-1zM5 1h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1zM1 2h1v1h-1zM7 2h1v1h-1zM1 3h1v1h-1zM7 3h1v1h-1zM1 4h1v1h-1zM7 4h1v1h-1zM1 5h1v1h-1zM7 5h1v1h-1zM1 6h1v1h-1zM7 6h1v1h-1zM1 7h1v1h-1zM2 7h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1zM7 7h1v1h-1z'/%3E%3Cpath fill='%23c9a86a' d='M2 2h1v1h-1zM6 2h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z'/%3E%3Cpath fill='%231a1710' d='M3 2h1v1h-1zM4 2h1v1h-1zM5 2h1v1h-1zM2 3h1v1h-1zM6 3h1v1h-1zM2 4h1v1h-1zM6 4h1v1h-1zM2 5h1v1h-1zM6 5h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1z'/%3E%3C/svg%3E");
+  --fx-frame-lit: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 9 9' shape-rendering='crispEdges'%3E%3Cpath fill='%230b0c10' d='M1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM7 0h1v1h-1zM0 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM8 4h1v1h-1zM0 5h1v1h-1zM8 5h1v1h-1zM0 6h1v1h-1zM8 6h1v1h-1zM0 7h1v1h-1zM8 7h1v1h-1zM1 8h1v1h-1zM2 8h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1z'/%3E%3Cpath fill='%23c9a86a' d='M1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM4 1h1v1h-1zM5 1h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1zM1 2h1v1h-1zM7 2h1v1h-1zM1 3h1v1h-1zM7 3h1v1h-1zM1 4h1v1h-1zM7 4h1v1h-1zM1 5h1v1h-1zM7 5h1v1h-1zM1 6h1v1h-1zM7 6h1v1h-1zM1 7h1v1h-1zM2 7h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1zM7 7h1v1h-1z'/%3E%3Cpath fill='%23fff1c4' d='M2 2h1v1h-1zM6 2h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z'/%3E%3Cpath fill='%231a1710' d='M3 2h1v1h-1zM4 2h1v1h-1zM5 2h1v1h-1zM2 3h1v1h-1zM6 3h1v1h-1zM2 4h1v1h-1zM6 4h1v1h-1zM2 5h1v1h-1zM6 5h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1z'/%3E%3C/svg%3E");
+}
+.fx-frames .prompt, .fx-frames .ability, .fx-frames .dialogue, .fx-frames .portrait, .fx-frames .champ-art,
+.fx-frames .champ-name, .fx-frames .speaker {
+  border: 6px solid transparent; border-image: var(--fx-frame) 6 / 6px; border-radius: 0;
+  background-clip: padding-box; box-shadow: none; image-rendering: pixelated;
+}
+.fx-frames .prompt { padding: 8px 14px; animation: fx-rise 0.24s steps(4) both; }
+.fx-frames .ability { padding: 6px 15px 6px 10px; }
+.fx-frames .ability:not(.cooling) { animation: fx-ready 0.36s steps(3) both; }
+.fx-frames .ability-icon { box-shadow: 0 0 0 2px #0b0c10, 0 0 0 4px #7d6741; margin-left: 4px; margin-right: 14px; }
+.fx-frames .ability .cooldown { border-top: 2px solid rgba(201, 168, 106, 0.7); }
+.fx-frames kbd { border: 0; box-shadow: inset 0 0 0 2px var(--gold); padding: 2px 7px; }
+
+.fx-frames .dialogue { padding: 14px 18px 14px 14px; animation: fx-rise 0.3s steps(5) both; overflow: visible; }
+.fx-frames .portrait { flex-basis: 124px; height: 124px; background: #1a1710; }
+/* The speaker's name on a plate set into the top edge. */
+.fx-frames .speech { padding-top: 10px; }
+.fx-frames .speaker {
+  position: absolute; top: -40px; left: -6px; padding: 4px 12px 3px; background: #14120d;
+  border-image: var(--fx-frame-lit) 6 / 6px;
+}
+.fx-frames .next { animation: fx-bob 0.8s steps(2) infinite; }
+
+.fx-frames .champ-art { border-image: var(--fx-frame) 6 / 6px; }
+.fx-frames .champ.focused .champ-art, .fx-frames .champ.focused .champ-name { border-image: var(--fx-frame-lit) 6 / 6px; box-shadow: none; }
+.fx-frames .champ.focused .champ-art { outline: 2px solid rgba(201, 168, 106, 0.35); outline-offset: 2px; }
+.fx-frames .champ-grid { animation: fx-pop 0.3s steps(5) both; }
+.fx-frames .champ { transition: transform 0.1s steps(2); }
+.fx-frames .champ.focused::before { animation: fx-bob 0.8s steps(2) infinite; }
+
+@keyframes fx-rise { from { opacity: 0; transform: translate(-50%, 12px); } }
+@keyframes fx-pop { from { opacity: 0; transform: translateY(12px); } }
+@keyframes fx-bob { 50% { translate: 0 3px; } }
+@keyframes fx-ready { from { filter: brightness(1.9); } }
+
+/* ---------------------------------------------------------------- title
+ * The opening card: the team's name in the pixel face, banded in flat golds with hard pixel shadows, over the void;
+ * any key opens an iris onto the island in stepped rings.
+ */
+@property --fx-iris { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.title-card {
+  position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: var(--void);
+  -webkit-mask-image: radial-gradient(circle at 50% 52%, transparent var(--fx-iris), #000 calc(var(--fx-iris) + 0.5px));
+  mask-image: radial-gradient(circle at 50% 52%, transparent var(--fx-iris), #000 calc(var(--fx-iris) + 0.5px));
+}
+.title-card.opening { animation: fx-iris 0.9s steps(9) forwards; }
+@keyframes fx-iris { to { --fx-iris: 120vmax; } }
+.tc-stars { position: absolute; inset: 0; overflow: hidden; }
+.tc-stars i { position: absolute; width: 3px; height: 3px; background: #3a4258; animation: fx-twinkle 3s steps(2) infinite; }
+@keyframes fx-twinkle { 50% { background: #8d97b8; } }
+.tc-body { position: relative; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.tc-kicker { font-family: var(--pixel); font-size: 12px; letter-spacing: 0.32em; color: var(--gold-dim); text-transform: uppercase; }
+.tc-name {
+  margin: 0; font-family: var(--pixel); font-weight: 400; font-size: 88px; line-height: 1; letter-spacing: 0.04em;
+  -webkit-font-smoothing: none; text-transform: uppercase;
+  background: linear-gradient(180deg, #fff1c4 0 28%, #e8c77e 28% 52%, #c9a86a 52% 74%, #8d6d3a 74%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 6px 0 #3a2c14) drop-shadow(0 4px 0 #0b0c10);
+}
+.tc-rule { display: flex; align-items: center; gap: 8px; }
+.tc-rule i { width: 132px; height: 2px; background: var(--gold-dim); box-shadow: 0 2px 0 #0b0c10; }
+.tc-rule b { width: 10px; height: 10px; background: var(--gold); transform: rotate(45deg); box-shadow: 0 0 0 2px #1a1710, 0 0 0 4px var(--gold-dim); }
+.tc-sub { font-size: 24px; color: var(--ink); opacity: 0.86; }
+.tc-press { margin-top: 26px; font-family: var(--pixel); font-size: 12px; letter-spacing: 0.2em; color: var(--gold); text-transform: uppercase; }
+.tc-press.ready { animation: fx-blink 1.1s steps(2) infinite; }
+@keyframes fx-blink { 50% { opacity: 0.2; } }
