@@ -1,4 +1,4 @@
-// Pre-bakes the island's ground (the slow part of loading) into public/baked/ground-KEY.webp.
+// Pre-bakes each island's ground (the slow part of loading) into public/baked/ground-KEY.webp.
 // Needs `npm run dev` running. Usage: node scripts/bake.mjs [query, e.g. "?seed=7"]
 import fs from 'node:fs';
 import { chromium } from 'playwright-core';
@@ -10,9 +10,11 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 page.on('pageerror', e => console.log('[pageerror]', e.message));
 await page.goto(`http://localhost:5173/${query}${sep}rebake`);
 await page.waitForFunction(() => window.game?.exportGround, null, { timeout: 120000 });
-const { key, url } = await page.evaluate(() => window.game.exportGround());
+const grounds = await page.evaluate(() => window.game.exportGround());
 fs.mkdirSync('public/baked', { recursive: true });
-const file = `public/baked/ground-${key}.webp`;
-fs.writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
-console.log(`${file} (${(fs.statSync(file).size / 1e6).toFixed(2)} MB)`);
+for (const { key, url } of grounds) {
+  const file = `public/baked/ground-${key}.webp`;
+  fs.writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
+  console.log(`${file} (${(fs.statSync(file).size / 1e6).toFixed(2)} MB)`);
+}
 await browser.close();

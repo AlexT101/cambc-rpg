@@ -1,4 +1,5 @@
 import { fbm, rng } from './noise';
+import { BARREN, MEADOW, type Theme } from './themes';
 
 export const Tile = { Void: 0, Ground: 1, Wall: 2, Bush: 3 } as const;
 export type Tile = (typeof Tile)[keyof typeof Tile];
@@ -15,9 +16,13 @@ export interface Entity {
   lines?: string[];
 }
 
+/** A rectangle of the world holding one island, painted in its own theme. */
+export interface Island { x0: number; y0: number; width: number; height: number; theme: Theme }
+
 export class World {
   readonly tiles: Uint8Array;
   readonly entities: Entity[] = [];
+  readonly islands: Island[] = [];
   readonly occupied: Int32Array;
   start = { x: 0, y: 0 };
 
@@ -35,6 +40,9 @@ export class World {
   /** Walls block sight; so do bushes, though their own tiles stay visible. */
   blocksSight(x: number, y: number) { const t = this.at(x, y); return t === Tile.Wall || t === Tile.Bush; }
   entityAt(x: number, y: number) { return this.inBounds(x, y) ? this.occupied[y * this.width + x] : -1; }
+  islandAt(x: number, y: number): Island | undefined {
+    return this.islands.find(i => x >= i.x0 && y >= i.y0 && x < i.x0 + i.width && y < i.y0 + i.height);
+  }
   walkable(x: number, y: number) {
     const t = this.at(x, y);
     return (t === Tile.Ground || t === Tile.Bush) && this.entityAt(x, y) < 0;
@@ -48,23 +56,41 @@ export class World {
   }
 }
 
-/** One floating island: noisy coastline, ruined walls, bush patches, camps, an altar and Tavi's cart. */
-export function generateIsland(seed = 7): World {
-  const W = 72, H = 58;
-  const w = new World(W, H);
-  const rand = rng(seed);
-  const cx = W / 2, cy = H / 2;
+/** Gap between the islands, in tiles. */
+const GAP = 5;
 
-  // Coastline: an ellipse pushed around by noise, with a couple of bays bitten out.
-  const bays = [[0.92, 0.35], [0.1, 0.62], [0.55, 0.06]].map(([bx, by]) => ({ x: bx * W, y: by * H, r: 5 + rand() * 4 }));
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const dx = (x + 0.5 - cx) / (W * 0.45), dy = (y + 0.5 - cy) / (H * 0.45);
+/**
+ * The world: the first island (ruined walls, bush patches, camps, an altar and Tavi's cart) and, to its east, a
+ * smaller one in the finals' barren theme.
+ */
+export function generateWorld(seed = 7): World {
+  const first = { x0: 0, y0: 0, width: 72, height: 58, theme: MEADOW };
+  const second = { x0: first.width + GAP, y0: 9, width: 46, height: 40, theme: BARREN };
+  const w = new World(second.x0 + second.width, first.height);
+  w.islands.push(first, second);
+  firstIsland(w, first, seed);
+  secondIsland(w, second, seed + 1);
+  return w;
+}
+
+/** A coastline in the island's rectangle: an ellipse pushed around by noise, with bays bitten out. */
+function shapeCoast(w: World, r: Island, seed: number, bays: { x: number; y: number; r: number }[]) {
+  const cx = r.x0 + r.width / 2, cy = r.y0 + r.height / 2;
+  for (let y = r.y0; y < r.y0 + r.height; y++) for (let x = r.x0; x < r.x0 + r.width; x++) {
+    const dx = (x + 0.5 - cx) / (r.width * 0.45), dy = (y + 0.5 - cy) / (r.height * 0.45);
     let d = Math.sqrt(dx * dx + dy * dy) + (fbm(x * 0.07, y * 0.07, seed, 4) - 0.5) * 0.7;
     for (const b of bays) d += Math.max(0, 1 - Math.hypot(x - b.x, y - b.y) / b.r) * 0.6;
     if (d < 0.86) w.set(x, y, Tile.Ground);
   }
-  smoothLand(w, 3);
-  keepLargestIsland(w);
+  smoothLand(w, r, 3);
+  keepLargestIsland(w, r);
+}
+
+function firstIsland(w: World, r: Island, seed: number) {
+  const W = r.width, H = r.height;
+  const rand = rng(seed);
+  const cx = W / 2, cy = H / 2;
+  shapeCoast(w, r, seed, [[0.92, 0.35], [0.1, 0.62], [0.55, 0.06]].map(([bx, by]) => ({ x: bx * W, y: by * H, r: 5 + rand() * 4 })));
 
   const ground = (x: number, y: number) => w.at(x, y) === Tile.Ground;
   const wall = (x: number, y: number) => { if (ground(x, y)) w.set(x, y, Tile.Wall); };
@@ -127,13 +153,39 @@ export function generateIsland(seed = 7): World {
     lines: ['Welcome to the first island, champion.', 'Walk with WASD or the arrow keys. The fog lifts wherever you can see.'],
   });
   w.start = { x: start[0], y: start[1] };
-  return w;
 }
 
-function smoothLand(w: World, passes: number) {
+/** A dry, flatter island: a ruined gatehouse, scrub and a few camps. */
+function secondIsland(w: World, r: Island, seed: number) {
+  const W = r.width, H = r.height;
+  const rand = rng(seed);
+  shapeCoast(w, r, seed, [[0.85, 0.2], [0.2, 0.9]].map(([bx, by]) => ({ x: r.x0 + bx * W, y: r.y0 + by * H, r: 4 + rand() * 3 })));
+  const cx = Math.round(r.x0 + W / 2), cy = Math.round(r.y0 + H / 2);
+  const ground = (x: number, y: number) => w.at(x, y) === Tile.Ground;
+  const wall = (x: number, y: number) => { if (ground(x, y)) w.set(x, y, Tile.Wall); };
+  // A gatehouse: two short walls with a gap, and some broken pillars.
+  for (let i = -5; i <= 5; i++) if (Math.abs(i) > 1) wall(cx + i, cy - 4);
+  for (const [dx, dy] of [[-5, -3], [-5, -2], [5, -3], [5, -2], [-9, 5], [-9, 6], [-8, 6], [8, 4], [10, -7], [11, -7]]) wall(cx + dx, cy + dy);
+  for (let y = r.y0; y < r.y0 + H; y++) for (let x = r.x0; x < r.x0 + W; x++) {
+    if (!ground(x, y) || Math.hypot(x - cx, y - cy) < 6) continue;
+    if (fbm(x * 0.2, y * 0.2, seed + 99, 3) > 0.66) w.set(x, y, Tile.Bush);
+  }
+  const free = (x: number, y: number) => ground(x, y) && w.entityAt(x, y) < 0;
+  const place = (sprite: string, x: number, y: number, extra: Partial<Entity> = {}) => {
+    for (let d = 0; d < 12; d++)
+      for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx++)
+        if (Math.max(Math.abs(dx), Math.abs(dy)) === d && free(x + dx, y + dy)) return w.add({ sprite, x: x + dx, y: y + dy, ...extra });
+  };
+  for (const [dx, dy] of [[0, 0], [1, 0], [0, 1]]) place('gold-cluster', cx + 9 + dx, cy + 7 + dy);
+  place('monolith', cx, cy - 1);
+  place('elk', cx - 12, cy - 3);
+  for (const [dx, dy] of [[0, 0], [1, 1]]) place('wolf', cx + 4 + dx, cy + 9 + dy, { flip: dx > 0 });
+}
+
+function smoothLand(w: World, r: Island, passes: number) {
   for (let p = 0; p < passes; p++) {
     const next = w.tiles.slice();
-    for (let y = 0; y < w.height; y++) for (let x = 0; x < w.width; x++) {
+    for (let y = r.y0; y < r.y0 + r.height; y++) for (let x = r.x0; x < r.x0 + r.width; x++) {
       let n = 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && w.isLand(x + dx, y + dy)) n++;
       next[y * w.width + x] = n >= 5 ? Tile.Ground : n <= 3 ? Tile.Void : w.tiles[y * w.width + x];
@@ -142,11 +194,12 @@ function smoothLand(w: World, passes: number) {
   }
 }
 
-function keepLargestIsland(w: World) {
+function keepLargestIsland(w: World, r: Island) {
   const label = new Int32Array(w.width * w.height).fill(-1);
+  const inside = (x: number, y: number) => x >= r.x0 && y >= r.y0 && x < r.x0 + r.width && y < r.y0 + r.height;
   let best = -1, bestSize = 0;
   for (let i = 0; i < label.length; i++) {
-    if (label[i] >= 0 || w.tiles[i] === Tile.Void) continue;
+    if (label[i] >= 0 || w.tiles[i] === Tile.Void || !inside(i % w.width, (i / w.width) | 0)) continue;
     const stack = [i];
     label[i] = i;
     let size = 0;
@@ -156,10 +209,10 @@ function keepLargestIsland(w: World) {
       const x = j % w.width, y = (j / w.width) | 0;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = x + dx, ny = y + dy, k = ny * w.width + nx;
-        if (w.isLand(nx, ny) && label[k] < 0) { label[k] = i; stack.push(k); }
+        if (inside(nx, ny) && w.isLand(nx, ny) && label[k] < 0) { label[k] = i; stack.push(k); }
       }
     }
     if (size > bestSize) { bestSize = size; best = i; }
   }
-  for (let i = 0; i < label.length; i++) if (label[i] !== best) w.tiles[i] = Tile.Void;
+  for (let i = 0; i < label.length; i++) if (label[i] !== best && inside(i % w.width, (i / w.width) | 0)) w.tiles[i] = Tile.Void;
 }

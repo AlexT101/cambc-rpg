@@ -1,13 +1,14 @@
-import { Application, Container, Graphics, Sprite, Texture, TilingSprite } from 'pixi.js';
+import { Application, Container, Graphics, GraphicsContext, Sprite, Texture, TilingSprite } from 'pixi.js';
 import { Atlases, type Frame } from './atlas';
 import { B, Foliage } from './foliage';
 import { FogOfWar } from './fog';
 import { computeFov } from './fov';
-import { bakeGround, groundKey, loadBakedGround } from './ground';
+import { bakeGround, groundKey, loadBakedGround, toCanvas, type BakedGround } from './ground';
 import { clamp, lerp, periodicFbm } from './noise';
 import { buildCliffs, buildWalls, buildWallShadows } from './terrain';
-import { LandMask } from './landmask';
-import { generateIsland, type Entity, type World } from './world';
+import { Body } from './breath';
+import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
+import { generateWorld, type Entity, type World } from './world';
 
 const VOID_COLOR = 0x0d0e12;
 /** Tiles visible top to bottom at zoom 1: well inside the 17-tile sight square. */
@@ -15,6 +16,8 @@ const VIEW_TILES = 11;
 /** Sight is a circle, closer than the game's 17-tile square, so the fog shows on screen. */
 const SIGHT_RADIUS = 6.5;
 const STEP_MS = 180;
+/** Seconds per breath for creatures standing still. */
+const BREATH_PERIOD = 3.2;
 
 export interface GameCallbacks {
   onStatus(status: string | null): void;
@@ -24,7 +27,7 @@ export interface GameCallbacks {
 
 interface Unit {
   entity?: Entity;
-  sprite: Sprite;
+  sprite: Body;
   shadow: Graphics;
   frame: Frame;
   x: number;
@@ -54,7 +57,7 @@ export class Game {
   private paused = false;
   private prompt: Entity | null = null;
   private fog!: FogOfWar;
-  exportGround?: () => { key: string; url: string };
+  exportGround?: () => { key: string; url: string }[];
   private explored!: Uint8Array;
   private visible!: Uint8Array;
   private fogEnabled = true;
@@ -72,38 +75,59 @@ export class Game {
   private async start() {
     const params = new URLSearchParams(location.search);
     this.fogEnabled = params.get('fog') !== '0';
+    const resolution = Number(params.get('res') ?? 100);
+    this.world = generateWorld(Number(params.get('seed') ?? 7));
+    const islands = this.world.islands;
+    // Every download starts at once, overlapping each other and the renderer's start-up.
+    const atlases = Atlases.load();
+    const shrubs = fetch('/assets/shrubs.png').then(r => r.blob()).then(b => createImageBitmap(b));
+    const keys = islands.map(i => groundKey(this.world, i, resolution));
+    const baked = islands.map((i, n) => params.get('rebake') === null ? loadBakedGround(i, keys[n]) : Promise.resolve(null));
+    for (const p of [atlases, shrubs, ...baked]) p.catch(() => {});
+
     await this.app.init({ resizeTo: window, background: VOID_COLOR, antialias: false, autoDensity: true, resolution: Math.min(2, window.devicePixelRatio) });
     if (this.destroyed) { this.app.destroy(true); return; }
     this.host.appendChild(this.app.canvas);
 
     this.callbacks.onStatus('Loading sprites…');
-    this.atlases = await Atlases.load();
-    const shrubImage = await createImageBitmap(await (await fetch('/assets/shrubs.png')).blob());
-    this.world = generateIsland(Number(params.get('seed') ?? 7));
+    this.atlases = await atlases;
+    const shrubImage = await shrubs;
 
-    this.callbacks.onStatus('Painting the island…');
     const land = new LandMask(this.world);
-    const resolution = Number(params.get('res') ?? 100);
-    const key = groundKey(this.world, this.atlases.data.palette, resolution);
-    const ground = (params.get('rebake') === null && await loadBakedGround(this.world, key))
-      || await bakeGround(this.world, land, this.atlases.data.palette, resolution);
+    const grounds: BakedGround[] = [];
+    for (const [n, island] of islands.entries()) {
+      let ground = await baked[n];
+      if (!ground) {
+        this.callbacks.onStatus(islands.length > 1 ? `Painting island ${n + 1} of ${islands.length}…` : 'Painting the island…');
+        ground = await bakeGround(this.world, land, island, resolution);
+      }
+      grounds.push(ground);
+    }
     // For scripts/bake.mjs.
-    this.exportGround = () => ({ key, url: ground.canvas.toDataURL('image/webp', 0.92) });
+    this.exportGround = () => grounds.map((g, n) => ({ key: keys[n], url: toCanvas(g.image).toDataURL('image/webp', 0.92) }));
     if (this.destroyed) return;
 
     this.buildBackdrop();
     const stage = this.app.stage;
     stage.addChild(this.camera);
 
-    this.camera.addChild(buildCliffs(this.world, land, this.atlases.data.palette as Record<string, number>));
-    const groundTex = Texture.from(ground.canvas);
-    const groundSprite = new Sprite(groundTex);
-    groundSprite.scale.set(B / ground.texelsPerTile);
-    this.camera.addChild(groundSprite);
+    for (const island of islands) this.camera.addChild(buildCliffs(this.world, land, island));
+    const coast = this.coastline(land);
+    const groundLayer = new Container();
+    islands.forEach((island, n) => {
+      const sprite = new Sprite(Texture.from(grounds[n].image));
+      sprite.scale.set(B / grounds[n].texelsPerTile);
+      sprite.position.set(island.x0 * B, island.y0 * B);
+      groundLayer.addChild(sprite);
+    });
+    // A stencil keeps the coast's pixel steps crisp at any zoom, where the texture's own edge would blur.
+    const groundMask = new Graphics(coast);
+    groundLayer.mask = groundMask;
+    this.camera.addChild(groundMask, groundLayer);
 
     this.camera.addChild(buildWallShadows(this.world));
     this.camera.addChild(this.shadows);
-    this.buildClouds();
+    this.buildClouds(coast);
     this.sorted.sortableChildren = true;
     this.camera.addChild(this.sorted);
     buildWalls(this.world, this.atlases, this.sorted);
@@ -140,8 +164,7 @@ export class Game {
 
   private addUnit(name: string, x: number, y: number, flip = false, entity?: Entity): Unit {
     const frame = this.atlases.sprite('characters', name, 0);
-    const sprite = new Sprite(frame.texture);
-    sprite.anchor.set(frame.anchorX / frame.width, frame.anchorY / frame.height);
+    const sprite = new Body(name, frame);
     const scale = B / 40;
     sprite.scale.set(flip ? -scale : scale, scale);
     const shadow = new Graphics().ellipse(0, 0, Math.min(frame.width * scale * 0.42, B * 0.55), B * 0.16).fill({ color: 0x000000, alpha: 0.32 });
@@ -186,8 +209,25 @@ export class Game {
     this.app.renderer.on('resize', draw);
   }
 
+  /** The islands' land on the art-pixel grid, the outline the ground is cut to, in runs along each row. */
+  private coastline(land: LandMask): GraphicsContext {
+    const g = new GraphicsContext();
+    const px = B / ART_RES;
+    for (const island of this.world.islands) {
+      const W = island.width * ART_RES, H = island.height * ART_RES;
+      const solid = land.raster(island.x0, island.y0, island.width, island.height + CLIFF_ROWS);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        if (!solid[y * W + x]) continue;
+        const from = x;
+        while (x + 1 < W && solid[y * W + x + 1]) x++;
+        g.rect(island.x0 * B + from * px, island.y0 * B + y * px, (x + 1 - from) * px, px);
+      }
+    }
+    return g.fill(0xffffff);
+  }
+
   /** Slow cloud shadows drifting over the ground. */
-  private buildClouds() {
+  private buildClouds(coast: GraphicsContext) {
     const N = 256, period = 4;
     const c = document.createElement('canvas');
     c.width = c.height = N;
@@ -203,11 +243,8 @@ export class Game {
     this.clouds.tileScale.set(B * 16 / N);
     this.clouds.tint = 0x0a1408;
     this.clouds.alpha = 0.16;
-    // Only over land: masked by the ground's silhouette.
-    const mask = new Graphics();
-    for (let y = 0; y < this.world.height; y++) for (let x = 0; x < this.world.width; x++)
-      if (this.world.isLand(x, y)) mask.rect(x * B, y * B, B, B);
-    mask.fill(0xffffff);
+    // Only over land.
+    const mask = new Graphics(coast);
     this.camera.addChild(mask);
     this.clouds.mask = mask;
     this.camera.addChild(this.clouds);
@@ -303,6 +340,7 @@ export class Game {
     }
     if (dx) this.facing = dx;
     this.tile = { x: x + dx, y: y + dy };
+    p.sprite.breathe(0);
     this.move = { fx: p.x, fy: p.y, tx: (this.tile.x + 0.5) * B, ty: (this.tile.y + 0.72) * B, t: 0, dur: dx && dy ? STEP_MS * 1.3 : STEP_MS };
   }
 
@@ -324,15 +362,20 @@ export class Game {
 
   private animateUnits() {
     for (const u of this.units) {
-      const s = B / 40;
-      const breathe = 1 + 0.018 * Math.sin(this.time * 2.1 + u.bob);
-      u.sprite.scale.y = s * breathe;
       if (u.entity?.sprite === 'altar') u.sprite.position.y = u.y - B * (0.08 + 0.05 * Math.cos(this.time * 1.6));
+      else this.breathe(u, this.time / BREATH_PERIOD);
     }
+    // The player holds its breath mid-step.
     if (!this.move) {
-      const s = B / 40;
-      this.player.sprite.scale.set(this.facing * s, s * (1 + 0.02 * Math.sin(this.time * 2.6)));
+      this.player.sprite.scale.set(this.facing * (B / 40), B / 40);
+      this.breathe(this.player, this.time / (BREATH_PERIOD * 0.85));
     }
+  }
+
+  private breathe(u: Unit, phase: number) {
+    const lift = u.sprite.breathe(phase + u.bob);
+    // The shadow draws in a touch as the body rises.
+    u.shadow.scale.set(1 - 0.04 * lift, 1);
   }
 
   private updatePrompt() {

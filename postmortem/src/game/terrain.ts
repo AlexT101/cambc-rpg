@@ -1,9 +1,9 @@
 import { Container, Sprite, Texture } from 'pixi.js';
 import type { Atlases, Frame } from './atlas';
 import { B } from './foliage';
-import { ART_RES, type LandMask } from './landmask';
-import { clamp, fbm, scaleColor } from './noise';
-import type { World } from './world';
+import { ART_RES, CLIFF_ROWS, type LandMask } from './landmask';
+import { clamp, fbm, mixColor, scaleColor } from './noise';
+import type { Island, World } from './world';
 
 /** Wall height and cliff depth, in tiles. */
 export const WALL_HEIGHT = 0.42;
@@ -55,34 +55,48 @@ function hash(a: number, b: number) {
 // Ramps from the outline (0) to the lightest tone (5), hue-shifted: shadows go cool, lights warm.
 const ROCK = [0x17151d, 0x292530, 0x3b3541, 0x504851, 0x695e60, 0x857870];
 const SOIL = [0x1c1416, 0x382527, 0x543830, 0x6e4d38, 0x8a6444, 0xa47d52];
-const Mat = { None: 0, Grass: 1, Soil: 2, Rock: 3, Vine: 4 } as const;
+const Mat = { None: 0, Grass: 1, Soil: 2, Rock: 3, Vine: 4, Moss: 5 } as const;
+const Row = { Inside: 0, Joint: 1, Top: 2, Bottom: 3 } as const;
 
 /**
- * Rock slabs across the cliff, each a pillar ending in its own point, split by joints into blocks lit from the
- * west and above. `rows` marks each stone row below the soil: 0 inside a block, 1 a joint, 2 a block's lit top,
- * 3 inside a block a tone darker.
+ * Rock slabs across the cliff, each a pillar of its own depth ending in its own point, split by joints into
+ * blocks lit from the west and above. `rows` marks each stone row below the soil (`Row`), `block` its block, and
+ * `tone` each block's base tone: by depth, so lower blocks are darker, but per block, so tones change at the
+ * slab's own joints rather than in bands across the whole cliff.
  */
-interface Slab { x0: number; x1: number; tip: number; band: number; rows: Uint8Array; kinkAt: number; kink: number }
+interface Slab {
+  x0: number; x1: number; tip: number; stretch: number;
+  rows: Uint8Array; block: Uint8Array; start: number[]; tone: number[]; moss: boolean[];
+  kinkAt: number; kink: number;
+}
 
-function slabs(W: number): { of: Int32Array; list: Slab[] } {
+function slabs(W: number, seed: number): { of: Int32Array; list: Slab[] } {
   const of = new Int32Array(W), list: Slab[] = [];
   for (let x = 0, k = 0; x < W; k++) {
-    const r = (j: number) => hash(k, j);
+    const id = k + seed * 4099;
+    const r = (j: number) => hash(id, j);
     const x1 = Math.min(W, x + 6 + Math.floor(r(1) * 8));
+    const stretch = 0.8 + r(8) * 0.45;
+    const rows = new Uint8Array(ART_RES * 5), block = new Uint8Array(rows.length), start: number[] = [], tone: number[] = [], moss: boolean[] = [];
     // Joints staggered from slab to slab, like stacked stone.
-    const rows = new Uint8Array(ART_RES * 5);
     for (let y = Math.floor(r(4) * 7), b = 0; y < rows.length; b++) {
-      const h = 7 + Math.floor(hash(k * 64 + b, 9) * 9);
-      const dark = hash(k * 64 + b, 10) < 0.3;
-      for (let i = 0; i < h && y + i < rows.length; i++) rows[y + i] = i === 0 ? 1 : i === 1 ? 2 : dark ? 3 : 0;
+      const h = 7 + Math.floor(hash(id * 64 + b, 9) * 9);
+      start.push(y);
+      const mid = (y + h / 2) / (ART_RES * stretch);
+      const jitter = hash(id * 64 + b, 10);
+      tone.push((mid < 0.3 ? 4 : mid < 0.62 ? 3 : 2) - (jitter < 0.22 ? 1 : 0));
+      // Moss settles on ledges near the top more than low down.
+      moss.push(hash(id * 64 + b, 11) < (mid < 0.4 ? 0.12 : 0.05));
+      for (let i = 0; i < h && y + i < rows.length; i++) {
+        rows[y + i] = i === 0 ? Row.Joint : i === 1 ? Row.Top : i === h - 1 ? Row.Bottom : Row.Inside;
+        block[y + i] = b;
+      }
       y += h;
     }
     list.push({
-      x0: x, x1,
+      x0: x, x1, stretch, rows, block, start, tone, moss,
       // Most slabs end bluntly; some hang down in a long point.
       tip: r(2) < 0.3 ? 6 + Math.floor(r(3) * 10) : Math.floor(r(3) * 4),
-      band: Math.floor(r(5) * 5) - 2,
-      rows,
       // Joints step a pixel partway across, so they read as fractures rather than laid courses.
       kinkAt: x + 2 + Math.floor(r(6) * (x1 - x - 3)),
       kink: Math.floor(r(7) * 3) - 1,
@@ -93,22 +107,46 @@ function slabs(W: number): { of: Int32Array; list: Slab[] } {
 }
 
 /**
- * Pixel-art rock under every south-facing stretch of coast, on the coast's art-pixel grid: a grass lip with
- * hanging tufts, a band of soil with roots and stones, then stone pillars split into blocks, darkening with depth
- * and ending in points, a dark outline and the odd hanging vine.
+ * Extra soil thickness per column: runs of a few columns at their own depth, now and then a deep pocket, eased
+ * so the band's lower edge steps at most two pixels a column.
  */
-export function buildCliffs(world: World, land: LandMask, palette: Record<string, number>): Container {
+function soilProfile(W: number, seed: number): Int8Array {
+  const v = new Float32Array(W);
+  for (let x = 0, k = 0; x < W; k++) {
+    const id = k + seed * 4099;
+    const len = 3 + Math.floor(hash(id, 51) * 8), r = hash(id, 52), q = hash(id, 53);
+    const extra = r < 0.12 ? 6 + Math.floor(q * 6) : Math.floor(q * 6) - 2;
+    for (let i = 0; i < len && x < W; i++, x++) v[x] = extra;
+  }
+  for (let x = 1; x < W; x++) v[x] = Math.min(v[x], v[x - 1] + 2);
+  for (let x = W - 2; x >= 0; x--) v[x] = Math.min(v[x], v[x + 1] + 2);
+  return Int8Array.from(v);
+}
+
+/**
+ * Pixel-art rock under every south-facing stretch of an island's coast, on the coast's art-pixel grid: a grass
+ * lip with hanging tufts, a band of soil of uneven depth with roots and stones, then stone pillars split into
+ * blocks, darkening with depth and ending in points and drips, with moss on some ledges, a dark outline and the
+ * odd hanging vine. Greens come from the island's theme.
+ */
+export function buildCliffs(world: World, land: LandMask, island: Island): Container {
   const layer = new Container();
-  const R = ART_RES;
-  const W = world.width * R, H = (world.height + 5) * R;
-  const solid = land.raster(world.width, world.height + 5);
-  const grass = [0x121a0d, 0x22321a, palette.shade, palette.grass, palette.highlight, palette.highlight];
-  const ramps = [ROCK, grass, SOIL, ROCK, grass];
+  const R = ART_RES, { x0: ix, y0: iy, theme } = island;
+  const W = island.width * R, H = (island.height + CLIFF_ROWS) * R;
+  const solid = land.raster(ix, iy, island.width, island.height + CLIFF_ROWS);
+  const pal = theme.palette;
+  const grass = [scaleColor(pal.shade, 0.32), scaleColor(pal.shade, 0.6), pal.shade, pal.grass, pal.highlight, pal.highlight];
+  // Moss: the theme's moss colour, darkened down the ramp and half blended into the stone it grows on.
+  const moss = ROCK.map((c, t) => mixColor(c, scaleColor(pal.dirtMoss, [0.45, 0.6, 0.75, 0.9, 1, 1.1][t]), 0.5));
+  const ramps = [ROCK, grass, SOIL, ROCK, grass, moss];
+  const seed = ix * 131 + iy;
+  // Columns hashed by world art pixel, so islands don't share a pattern.
+  const gx = (x: number) => x + ix * R;
 
   // Soft shadow the island casts on the void below it.
-  const shadow = blurredRects(world.width, world.height + 3, 4, B * 0.55, 0.45, add => {
-    for (let y = 0; y < world.height; y++) for (let x = 0; x < world.width; x++)
-      if (world.isLand(x, y)) add(x + 0.3, y + 1.4, 1, 1);
+  const shadow = blurredRects(island.width, island.height + 3, 4, B * 0.55, 0.45, add => {
+    for (let y = 0; y < island.height; y++) for (let x = 0; x < island.width; x++)
+      if (world.isLand(ix + x, iy + y)) add(x + 0.3, y + 1.4, 1, 1);
   });
   layer.addChild(shadow);
 
@@ -118,20 +156,25 @@ export function buildCliffs(world: World, land: LandMask, palette: Record<string
     mat[y * W + x] = m;
     tone[y * W + x] = clamp(t, 0, 5);
   };
-  const { of, list } = slabs(W);
+  const { of, list } = slabs(W, seed);
+  const soil = soilProfile(W, seed);
   const bottoms: [number, number][] = [];
   const roots: [number, number, number][] = [];
+  const tufts: [number, number][] = [];
 
   for (let x = 0; x < W; x++) {
     const s = list[of[x]];
     const half = (s.x1 - s.x0) / 2, v = 1 - Math.abs(x + 0.5 - (s.x0 + half)) / half;
     const spike = Math.round(s.tip * Math.min(1, v * 1.6));
-    const base = R * (1.05 + 0.8 * fbm(x / (R * 3), 0.5, 17, 3));
+    const base = R * (1.05 + 0.8 * fbm(gx(x) / (R * 3), 0.5, 17, 3)) * s.stretch;
     // Hanging grass in clumps two pixels wide.
-    const th = hash(x >> 1, 11);
+    const th = hash(gx(x) >> 1, 11);
     const lip = 2 + (th < 0.22 ? 1 : th < 0.3 ? 2 : th < 0.34 ? 3 : 0);
-    const soilEnd = lip + 1 + Math.round(R * 0.3 + (fbm(x / (R * 0.7), 9.3, 29, 2) - 0.5) * R * 0.3);
+    const soilEnd = lip + 1 + Math.max(2, Math.round(R * 0.24 + soil[x] + (fbm(gx(x) / (R * 0.7), 9.3, 29, 2) - 0.5) * R * 0.2));
     const edge = x === s.x0, crackCol = x === s.x1 - 1, shaded = x === s.x1 - 2;
+    // Moss on a ledge covers part of the block's width, its strands hanging a pixel or three.
+    const mossSpan = x > s.x0 + Math.floor(hash(of[x] + seed, 61) * 3) && x < s.x1 - 1 - Math.floor(hash(of[x] + seed, 62) * 3);
+    const strand = hash(gx(x), 63) < 0.45 ? 1 + Math.floor(hash(gx(x), 64) * 3) : 0;
     for (let y = 1; y < H; y++) {
       if (!solid[(y - 1) * W + x] || solid[y * W + x]) continue;
       // A thin neck of land hangs a shallower cliff.
@@ -145,25 +188,30 @@ export function buildCliffs(world: World, land: LandMask, palette: Record<string
         if (d === lip) { set(x, py, Mat.Soil, 1); continue; }
         if (d < soilEnd) {
           // Stones bedded in the soil, on a two-pixel grid.
-          if (d > lip + 2 && hash((x >> 1) * 977 + (py >> 1), 13) < 0.035) { set(x, py, Mat.Rock, (x & 1) || (py & 1) ? 3 : 5); continue; }
+          if (d > lip + 2 && hash((gx(x) >> 1) * 977 + (py >> 1), 13) < 0.035) { set(x, py, Mat.Rock, (x & 1) || (py & 1) ? 3 : 5); continue; }
           set(x, py, Mat.Soil, (d <= lip + 2 ? 2 : 3) - +shaded + +(edge && d > lip + 2));
           continue;
         }
         if (d === soilEnd) { set(x, py, Mat.Soil, 1); continue; }
-        // Stone: three tones by depth, a dithered row between them, offset per slab so blocks don't line up.
-        const t = (d + s.band) / depth;
-        const dither = (x + py) & 1;
-        let k = t < 0.42 ? 4 : t < 0.45 ? 4 - dither : t < 0.7 ? 3 : t < 0.73 ? 3 - dither : 2;
-        const row = s.rows[clamp(d - soilEnd - 1 + (x >= s.kinkAt ? s.kink : 0), 0, s.rows.length - 1)];
-        if (row === 3) k--;
-        if (edge || row === 2) k++;
-        if (shaded) k--;
-        if (crackCol || row === 1) k = 1;
-        if (hash(x * 7919 + py, 19) < 0.015) k--;
-        set(x, py, Mat.Rock, Math.max(1, k));
+        const ri = clamp(d - soilEnd - 1 + (x >= s.kinkAt ? s.kink : 0), 0, s.rows.length - 1);
+        const row = s.rows[ri], b = s.block[ri];
+        let k = s.tone[b];
+        if (row === Row.Top || edge) k++;
+        if (row === Row.Bottom || shaded) k--;
+        // The last few pixels before the void fall into shadow.
+        if (d >= depth - 3) k--;
+        if (crackCol || row === Row.Joint) k = 1;
+        if (hash(gx(x) * 7919 + py, 19) < 0.015) k--;
+        // The lightest tone stays for stones in the soil: on the face it reads as near white.
+        set(x, py, Mat.Rock, clamp(k, 1, 4));
+        // Moss on the ledge: a lit top on the block's first row below the joint, then strands down its face.
+        const ledge = ri - s.start[b] - 1;
+        if (s.moss[b] && mossSpan && !crackCol && d < depth - 4 && ledge >= 0 && ledge <= strand)
+          set(x, py, Mat.Moss, ledge === 0 ? 3 : ledge === strand ? 1 : 2);
       }
       bottoms.push([x, y + d]);
-      if (hash(x, 21) < 0.06) roots.push([x, y + lip + 1, 4 + Math.floor(hash(x, 22) * 10)]);
+      if (hash(gx(x), 21) < 0.06) roots.push([x, y + lip + 1, 4 + Math.floor(hash(gx(x), 22) * 10)]);
+      if (hash(gx(x) >> 2, 65) < 0.07) tufts.push([x, y + soilEnd + 1]);
       y += d;
     }
   }
@@ -172,10 +220,32 @@ export function buildCliffs(world: World, land: LandMask, palette: Record<string
   for (const [x0, y0, len] of roots) {
     let x = x0;
     for (let d = 0; d < len; d++) {
-      if (d > 0 && d % 3 === 0) x += hash(x0 * 31 + d, 23) < 0.5 ? -1 : 1;
+      if (d > 0 && d % 3 === 0) x += hash(gx(x0) * 31 + d, 23) < 0.5 ? -1 : 1;
       const i = (y0 + d) * W + x;
       if (x < 0 || x >= W || y0 + d >= H || mat[i] === Mat.None || mat[i] === Mat.Grass) break;
       set(x, y0 + d, Mat.Soil, 1);
+    }
+  }
+
+  // Moss creeping out from under the soil, in clumps four pixels wide.
+  for (const [x, y] of tufts) {
+    const len = 1 + Math.floor(hash(gx(x), 66) * 3);
+    for (let d = 0; d < len; d++) {
+      const i = (y + d) * W + x;
+      if (y + d >= H || mat[i] !== Mat.Rock) break;
+      set(x, y + d, Mat.Moss, d === 0 ? 3 : d === len - 1 ? 1 : 2);
+    }
+  }
+
+  // Drips: short tapering stalactites under some slabs, away from their points.
+  for (const [x, y] of bottoms) {
+    const s = list[of[x]];
+    if (x - s.x0 < 1 || s.x1 - x < 3 || Math.abs(x - (s.x0 + s.x1) / 2) < 2 || hash(gx(x), 71) > 0.07) continue;
+    if (mat[(y - 1) * W + x] !== Mat.Rock || mat[(y - 1) * W + x + 2] !== Mat.Rock) continue;
+    const len = 3 + Math.floor(hash(gx(x), 72) * 5);
+    for (let d = 0; d < len; d++) {
+      const width = d < len / 3 ? 3 : d < (2 * len) / 3 ? 2 : 1;
+      for (let i = 0; i < width; i++) if (y + d < H && !solid[(y + d) * W + x + i] && !mat[(y + d) * W + x + i]) set(x + i, y + d, Mat.Rock, i === 0 ? 3 : 2);
     }
   }
 
@@ -189,8 +259,8 @@ export function buildCliffs(world: World, land: LandMask, palette: Record<string
   // Vines hanging from some slabs' points.
   for (const [x, y] of bottoms) {
     const k = of[x], s = list[k];
-    if (x !== Math.floor((s.x0 + s.x1) / 2) || hash(k, 31) > 0.2) continue;
-    const len = 3 + Math.floor(hash(k, 32) * 8);
+    if (x !== Math.floor((s.x0 + s.x1) / 2) || hash(k + seed, 31) > 0.2) continue;
+    const len = 3 + Math.floor(hash(k + seed, 32) * 8);
     for (let d = 0; d < len; d++) {
       if (y + d >= H || solid[(y + d) * W + x]) break;
       set(x, y + d, Mat.Vine, d === len - 1 ? 2 : 1);
@@ -215,6 +285,7 @@ export function buildCliffs(world: World, land: LandMask, palette: Record<string
   const cliffs = new Sprite(texture);
   cliffs.scale.set(B / R);
   layer.addChild(cliffs);
+  layer.position.set(ix * B, iy * B);
   return layer;
 }
 

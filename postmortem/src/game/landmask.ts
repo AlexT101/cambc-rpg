@@ -7,6 +7,9 @@ import type { World } from './world';
  */
 export const ART_RES = 25;
 
+/** Tile rows below an island that its cliff may hang into. */
+export const CLIFF_ROWS = 5;
+
 /**
  * A smooth island outline: the tile grid blurred and pushed around by noise, so coasts curve instead of
  * stepping. Tile centres on land stay on land; only corners and edges move.
@@ -17,6 +20,7 @@ export class LandMask {
   readonly w: number;
   readonly h: number;
   private value: Float32Array;
+  private rasters = new Map<string, Uint8Array>();
 
   constructor(world: World, seed = 5) {
     const r = this.res;
@@ -54,11 +58,15 @@ export class LandMask {
     return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
   }
 
-  /** The outline on the art-pixel grid: 1 for land, `cols` x `rows` tiles from the origin. */
-  raster(cols: number, rows: number, res = ART_RES): Uint8Array {
+  /** The outline on the art-pixel grid: 1 for land, `cols` x `rows` tiles from tile (x0, y0). */
+  raster(x0: number, y0: number, cols: number, rows: number, res = ART_RES): Uint8Array {
+    const key = `${x0},${y0},${cols},${rows},${res}`;
+    const cached = this.rasters.get(key);
+    if (cached) return cached;
     const W = cols * res, H = rows * res, out = new Uint8Array(W * H);
+    this.rasters.set(key, out);
     for (let py = 0; py < H; py++) for (let px = 0; px < W; px++)
-      out[py * W + px] = +(this.sample((px + 0.5) / res, (py + 0.5) / res) > 0.5);
+      out[py * W + px] = +(this.sample(x0 + (px + 0.5) / res, y0 + (py + 0.5) / res) > 0.5);
     return out;
   }
 

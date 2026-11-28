@@ -1,7 +1,7 @@
 import { Container, Sprite, Texture } from 'pixi.js';
 import type { Atlases } from './atlas';
 import { mixColor, rng } from './noise';
-import { Tile, type World } from './world';
+import { Tile, type Island, type World } from './world';
 
 /** World pixels per tile; characters are drawn at 40 source pixels per tile, as in the visualiser. */
 export const B = 50;
@@ -67,16 +67,21 @@ export class Foliage {
   readonly blades: Blade[] = [];
 
   constructor(world: World, atlases: Atlases, shrubImage: HTMLImageElement | ImageBitmap, layer: Container, seed = 3) {
+    world.islands.forEach((island, n) => this.plant(world, island, atlases, shrubImage, layer, rng(seed + n * 7919)));
+  }
+
+  /** One island's bushes and tufts, tinted by its theme as the visualiser's bush factory tints them. */
+  private plant(world: World, island: Island, atlases: Atlases, shrubImage: HTMLImageElement | ImageBitmap, layer: Container, rand: () => number) {
     const C = atlases.data.constants;
-    const pal = atlases.data.palette as Record<string, number>;
-    const rand = rng(seed);
+    const { theme } = island, pal = theme.palette;
     const frames = atlases.shrubs();
     const steps = 8;
-    const bushTints = Array.from({ length: steps }, (_, i) => mixColor(C.BUSH_TINT_MIN, C.BUSH_TINT_MAX, i / (steps - 1)));
-    const bush = bakeBlades(shrubImage, atlases, bushTints, C.BUSH_FADE_TARGET, C.BUSH_FADE_CURVE);
+    const bushTints = Array.from({ length: steps }, (_, i) => mixColor(theme.bushTintMin, theme.bushTintMax, i / (steps - 1)));
+    const bush = bakeBlades(shrubImage, atlases, bushTints, theme.bushBase, C.BUSH_FADE_CURVE);
     // Loose tufts on open grass, between the painted grass's shade and highlight.
     const tuftTints = Array.from({ length: 4 }, (_, i) => mixColor(pal.grass, pal.highlight, 0.35 + i * 0.2));
     const tufts = bakeBlades(shrubImage, atlases, tuftTints, pal.shade, 3);
+    const X0 = island.x0, Y0 = island.y0, X1 = X0 + island.width, Y1 = Y0 + island.height;
 
     const add = (tex: Texture, frameIndex: number, x: number, y: number, inBush: boolean, scale: number) => {
       const f = frames[frameIndex];
@@ -99,7 +104,7 @@ export class Foliage {
 
     // Bushes: blades round the tile's edge, as the visualiser's bush factory lays them out.
     const count = C.BUSH_SHRUB_COUNT, padding = C.BUSH_PADDING;
-    for (let ty = 0; ty < world.height; ty++) for (let tx = 0; tx < world.width; tx++) {
+    for (let ty = Y0; ty < Y1; ty++) for (let tx = X0; tx < X1; tx++) {
       if (world.at(tx, ty) !== Tile.Bush) continue;
       const u = rand();
       const order = Array.from({ length: count }, (_, i) => i % frames.length).sort(() => rand() - 0.5);
@@ -118,7 +123,7 @@ export class Foliage {
       }
     }
     // Sparse tufts on open grass, thinner near walls.
-    for (let ty = 0; ty < world.height; ty++) for (let tx = 0; tx < world.width; tx++) {
+    for (let ty = Y0; ty < Y1; ty++) for (let tx = X0; tx < X1; tx++) {
       if (world.at(tx, ty) !== Tile.Ground || world.entityAt(tx, ty) >= 0) continue;
       if (rand() > 0.22) continue;
       const n = 1 + Math.floor(rand() * 3);
