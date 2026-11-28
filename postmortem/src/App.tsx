@@ -3,13 +3,14 @@ import { ABILITY_ATLAS, COOLDOWN_STEPS, type AbilityState } from './game/abiliti
 import { Game } from './game/Game';
 import { CHAMPIONS, type Champion } from './game/champions';
 import type { Entity } from './game/world';
+import { ICON_SIZE, UI_SCALE } from './ui';
 
 /** Splash art per speaker: where the face sits in the 1920x1080 image (fractions) and how far to zoom. */
 const PORTRAITS: Record<string, { src: string; x: number; y: number; zoom: number }> = {
   Tavi: { src: '/assets/splash/tavi.png', x: 0.7, y: 0.3, zoom: 3.4 },
   Altar: { src: '/assets/splash/prism.png', x: 0.27, y: 0.2, zoom: 2.4 },
 };
-const PORTRAIT_SIZE = 112;
+const PORTRAIT_SIZE = 112 * UI_SCALE;
 
 function Portrait({ src, x, y, zoom }: (typeof PORTRAITS)[string]) {
   const h = PORTRAIT_SIZE * zoom, w = (h * 16) / 9;
@@ -96,9 +97,7 @@ function ChampionMenu({ current, onPick, onClose }: { current: string; onPick: (
   );
 }
 
-const ICON_SIZE = 32;
-
-/** One box per ability, styled as the interaction prompt; a dark cover recedes downward in steps over the cooldown. */
+/** One box per ability, styled as the interaction prompt; a grey cover recedes downward in steps over the cooldown. */
 function Abilities({ abilities }: { abilities: AbilityState[] }) {
   const { src, cell, columns, rows } = ABILITY_ATLAS, k = ICON_SIZE / cell;
   return (
@@ -138,18 +137,32 @@ function Dialogue({ entity, onClose }: { entity: Entity; onClose: () => void }) 
   const portrait = PORTRAITS[entity.label ?? ''];
 
   useEffect(() => {
+    const advance = () => {
+      if (!done) finish();
+      else if (index + 1 < lines.length) setIndex(index + 1);
+      else onClose();
+    };
     const onKey = (e: KeyboardEvent) => {
-      if (!['e', ' ', 'enter', 'escape'].includes(e.key.toLowerCase())) return;
+      if (!['e', ' ', 'enter', 'tab', 'escape'].includes(e.key.toLowerCase())) return;
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
-      if (e.key === 'Escape') return onClose();
-      if (!done) return finish();
-      if (index + 1 < lines.length) setIndex(index + 1);
-      else onClose();
+      if (e.key === 'Escape') onClose();
+      else advance();
+    };
+    // A left click anywhere advances too; no click reaches the game while the dialogue is up.
+    const onPointer = (e: PointerEvent) => {
+      e.stopPropagation();
+      if (e.button !== 0) return;
+      e.preventDefault();
+      advance();
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    window.addEventListener('pointerdown', onPointer, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerdown', onPointer, true);
+    };
   }, [done, finish, index, lines.length, onClose]);
 
   return (
