@@ -1,0 +1,690 @@
+import { Sprite, Texture } from 'pixi.js';
+import type { Frame } from './atlas';
+import { B } from './foliage';
+import { chirp, DASH_MOTION, Fx, PRISM_BARRAGE, type Effect, type EffectContext, type Origin, type Point } from './effects';
+
+// Ports of the visualiser's other spell animations (its `championAnimations` and `actionAnimation`), in effects.ts's
+// units. Its world stretches y by 1.25 against our square tiles; that factor is dropped here, as in prismBarrage.
+
+const ART = B / 40;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const clamp01 = (v: number) => clamp(v, 0, 1);
+const rand = Math.random, sym = () => rand() * 2 - 1;
+const seed = () => Math.floor(rand() * 4294967296);
+const pick = <T>(list: T[]) => list[Math.floor(rand() * list.length)];
+function shuffle<T>(list: T[]): T[] {
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  return list;
+}
+/** A point's place on screen, in world pixels. */
+const project = (p: Origin) => ({ x: (p.x + 0.5 + p.offsetX) * B, y: (p.y + 0.5 - p.offsetY) * B });
+const artLength = (a: Origin, b: Origin) => { const p = project(a), q = project(b); return Math.hypot(q.x - p.x, q.y - p.y) / ART; };
+
+/** The visualiser's `Ji`: effects played together. */
+function combine(effects: Effect[], impactMs: number): Effect {
+  return {
+    impactMs,
+    durationMs: Math.max(0, ...effects.map(e => e.durationMs)),
+    sample(ms) { for (const e of effects) e.sample(ms); },
+    dispose() { for (const e of effects) e.dispose(); },
+  };
+}
+
+// ------------------------------------------------------------------ settings (the visualiser's, by its names)
+
+type PathKind = 'straight' | 'wave' | 'homing' | 'arc' | 'wisp';
+interface FlightConfig { count: number; flightMs: number; launchIntervalMs: number; impactIntervalMs?: number; path: PathKind; height: number; spread: number; cycles: number }
+interface BurstConfig { count: number; durationMs: number; spread: number; scale?: number }
+
+const PROJECTILE: FlightConfig = { count: 1, flightMs: 500, launchIntervalMs: 0, path: 'straight', height: 0, spread: 0, cycles: 1.5 };
+const STELLAR_STARS: FlightConfig = { ...PROJECTILE, count: 3, flightMs: 650, launchIntervalMs: 60, path: 'wave', spread: 0.35 };
+const CASSI_STUN_WAVE: FlightConfig = { ...STELLAR_STARS, spread: 0.7 };
+/** `cassiBlue`, which `supportMissiles` (heals and shields) copies. */
+const CASSI_BLUE: FlightConfig = { ...PROJECTILE, count: 7, flightMs: 700, launchIntervalMs: 45, impactIntervalMs: 35, path: 'homing', spread: 2.5, height: 2.5 };
+const TAVI_SLEEP_ARROW: FlightConfig = { ...PROJECTILE, flightMs: 650 / 1.15, path: 'arc', height: 1.3 };
+const STELLAR_SHOWER = { count: 10, flightMs: 450, intervalMs: 65, height: 6, diagonal: 3, fadeInMs: 100 };
+const IMPACT_EXPLOSION: BurstConfig = { count: 12, durationMs: 450, spread: 0.55 };
+const BEAM_EXPLOSION: BurstConfig = { ...IMPACT_EXPLOSION, count: 18, scale: 1.7, spread: 0.85 };
+const RESET_FISTS = { height: 0.7, scale: 1.5, spread: 0.65, contact: 0.2, recoil: 0.08, appearMs: 70, bumpMs: 130, holdMs: 65, fadeMs: 180 };
+const SPELL_SLASH = { thickness: 9, curvature: 22, tipSharpness: 0.8, primaryColor: 13429503, coreColor: 16777215, coreWidth: 0.7, sweepMs: 120, trailDelayMs: 15, decayMs: 110 };
+
+interface Band { color: number; width: number }
+interface BeamConfig { thickness: number; fizzleNoise: number; holdMs: number; fizzleMs: number; travelMs?: number; startFade?: number; bands: Band[] }
+const PRISM_BEAM: BeamConfig = {
+  thickness: 14, holdMs: 100, fizzleMs: 220, fizzleNoise: 0.25,
+  bands: [{ color: 9522395, width: 2 }, { color: 13994751, width: 1 }, { color: 16774399, width: 3 }, { color: 13994751, width: 1 }, { color: 9522395, width: 2 }],
+};
+const STELLAR_BEAM: BeamConfig = {
+  ...PRISM_BEAM, thickness: 15,
+  bands: [{ color: 5846901, width: 2 }, { color: 10252976, width: 2 }, { color: 16774589, width: 2 }, { color: 16766603, width: 2 }, { color: 14455217, width: 2 }],
+};
+const RYTH_SKY_BEAMS = {
+  ...PRISM_BEAM, height: 3.5, startFade: 0.4, travelMs: 150, holdMs: 140, fizzleMs: 260,
+  bands: [{ color: 15115566, width: 1 }, { color: 16768896, width: 2 }, { color: 16777215, width: 8 }, { color: 16768896, width: 2 }, { color: 15115566, width: 1 }],
+  rubble: { count: 8, durationMs: PRISM_BARRAGE.rubbleMs, height: PRISM_BARRAGE.rubbleHeight, spread: PRISM_BARRAGE.rubbleSpread, scale: PRISM_BARRAGE.scale, spin: PRISM_BARRAGE.spin },
+};
+
+interface LightningConfig {
+  thickness: number; thicknessVariation: number; bendTaper: number; jaggedness: number; bendSpacing: number; roughness: number;
+  primaryColor: number; secondaryColor: number; glowColor: number; secondaryThickness: number; glowSize: number; glowOpacity: number;
+  strandOpacity: number; branchCount: number; travelMs: number; fadeMs: number;
+}
+const PRISM_LIGHTNING: LightningConfig = {
+  thickness: 1, thicknessVariation: 5, bendTaper: 0, jaggedness: 12, bendSpacing: 24, roughness: 0.55,
+  primaryColor: 16774399, secondaryColor: 13994751, glowColor: 9522395, secondaryThickness: 0, glowSize: 1, glowOpacity: 0.2,
+  strandOpacity: 0.4, branchCount: 2, travelMs: 60, fadeMs: 180,
+};
+/** Heart of Ruin's landing: a bolt from the sky onto each tile around, and spikes shaking at the tiles' corners. */
+const RUIN_BOLT = { ...PRISM_LIGHTNING, primaryColor: 16777215, secondaryColor: 16751160, glowColor: 15227412, secondaryThickness: 1, skyHeight: 2.1, fadeMs: 400 };
+const RUIN_SPIKES_FADE_MS = 220;
+const RUIN_SPIKES = {
+  padding: 0.24, positionJitter: 0.06, fadeMs: RUIN_SPIKES_FADE_MS, scale: 1,
+  chirp: { durationMs: 180, amplitude: 0.08, startHz: 14, endHz: 32, frequencyVariation: 0.25 },
+  rubble: { cornersPerTile: 1, count: 4, originSpread: 0.04, durationMs: Math.min(RUIN_SPIKES_FADE_MS, RUIN_BOLT.fadeMs) / 1.5, spread: 0.35, height: 0.4, scale: 1, spin: PRISM_BARRAGE.spin },
+};
+/** The camera's pitch, which flattens the stun stars' orbit. */
+const CAMERA_PITCH = Math.PI / 2.75;
+
+// ------------------------------------------------------------------ sprite effects
+
+/** The visualiser's `Cs`: a projectile's sprite (row 0) and its trail's (rows 1 to `rows`). */
+function withTrail(ctx: EffectContext, name: string, rows = 4) {
+  return {
+    sprite: ctx.atlases.sprite('effects', name, 0),
+    trail: { ...PRISM_BARRAGE.trail, sprites: Array.from({ length: rows }, (_, i) => ctx.atlases.sprite('effects', name, i + 1)) },
+  };
+}
+const rubbleFrames = (ctx: EffectContext) => [0, 1, 2, 3].map(r => ctx.atlases.sprite('effects', 'rubble', r));
+
+interface Flight { target: Point; startMs: number; landMs: number; fadeInMs?: number; path(n: number): Origin }
+
+/** The visualiser's `Xo`: `count` flights from one point to another along a kind of path. */
+function flights(from: Origin, to: Origin, c: FlightConfig): Flight[] {
+  const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+  return Array.from({ length: c.count }, (_, k) => {
+    const phase = k * 2.4 + rand() * 1.5, angle = rand() * Math.PI * 2, loop = c.spread * (0.5 + rand() * 0.5), lift = c.height * rand();
+    const jitter = k > 0 && (c.path === 'wave' || c.path === 'homing') ? rand() * c.launchIntervalMs * 0.25 : 0;
+    return {
+      target: { x: to.x, y: to.y },
+      startMs: Math.min(c.flightMs * 0.6, k * c.launchIntervalMs + jitter),
+      landMs: c.flightMs + k * (c.impactIntervalMs ?? 0),
+      path(r) {
+        const env = Math.sin(Math.PI * r);
+        const wave = c.path === 'wave' ? Math.sin(phase + r * Math.PI * 2 * c.cycles) * env * c.spread : 0;
+        const swing = c.path === 'homing' ? 3 * (1 - r) ** 2 * r : 0;
+        const p = c.path === 'homing' ? r * r * (3 - 2 * r) : r;
+        const rise = c.path === 'arc' ? c.height * 4 * r * (1 - r) : c.path === 'wisp' ? Math.sin(phase + r * Math.PI * 2 * c.cycles) * env * c.height : swing * lift;
+        return {
+          x: from.x + (to.x - from.x) * p + nx * wave + swing * Math.cos(angle) * loop,
+          y: from.y + (to.y - from.y) * p + ny * wave + swing * Math.sin(angle) * loop,
+          offsetX: from.offsetX * (1 - p) + to.offsetX * p,
+          offsetY: from.offsetY + (to.offsetY - from.offsetY) * p + rise,
+        };
+      },
+    };
+  });
+}
+
+/** The visualiser's `Zo`: rocks falling slantwise out of the sky onto every tile of an area. */
+function showerFlights(tiles: Point[], c: typeof STELLAR_SHOWER): Flight[] {
+  const order = shuffle([...tiles]);
+  if (!order.length) return [];
+  return Array.from({ length: Math.max(c.count, order.length) }, (_, k) => {
+    const tile = order[k % order.length], land = { x: tile.x + sym() * 0.35, y: tile.y + sym() * 0.35 };
+    const start = k === 0 ? 0 : (k + rand() * 0.4) * c.intervalMs, height = c.height * (0.85 + rand() * 0.3), diagonal = c.diagonal * (0.85 + rand() * 0.3);
+    return { target: tile, startMs: start, landMs: start + c.flightMs, fadeInMs: c.fadeInMs, path: n => ({ ...land, offsetX: -diagonal * (1 - n), offsetY: height * (1 - n) }) };
+  });
+}
+
+interface Trail { sprites: Frame[]; intervalMs: number; lifetimeMs: number; scale: number; opacity: number; drift: number; fall: number }
+interface Projectiles {
+  sprite: Frame; trail: Trail; scale: number; flights: Flight[]; faceTravel: boolean; burst?: BurstConfig;
+  rubble?: { sprites: Frame[]; count: number; durationMs: number; spread: number; height: number };
+}
+
+/** The visualiser's `Yo`: sprites flying along flights, shedding a trail, bursting or throwing rubble where they land. */
+function projectiles(ctx: EffectContext, o: Projectiles): Effect {
+  const t = o.trail;
+  const shots = o.flights.map(f => ({ f, fx: new Fx(ctx.layer, o.sprite, o.scale) }));
+  const parts: { fx: Fx; born: number; duration: number; point: Origin; dx: number; dy: number; height: number; fall: number; opacity: number; angle: number; spin: number }[] = [];
+  const bursts: Effect[] = [];
+  const add = (sprites: Frame[], born: number, duration: number, point: Origin, scale: number, dx: number, dy: number, height: number, fall: number, opacity: number, spin: boolean) => {
+    if (!sprites.length || duration <= 0) return;
+    parts.push({ fx: new Fx(ctx.layer, pick(sprites), scale), born, duration, point, dx, dy, height, fall, opacity, spin: spin ? sym() * Math.PI * 4 : 0, angle: spin ? sym() * Math.PI : 0 });
+  };
+  for (const { f } of shots) {
+    if (t.intervalMs > 0) for (let ms = f.startMs + t.intervalMs; ms < f.landMs; ms += t.intervalMs) {
+      const point = f.path((ms - f.startMs) / (f.landMs - f.startMs)), fade = f.fadeInMs ? Math.min(1, (ms - f.startMs) / f.fadeInMs) : 1;
+      add(t.sprites, ms, t.lifetimeMs, point, o.scale * t.scale * (0.8 + rand() * 0.4), sym() * t.drift, 0, 0, t.fall * (0.7 + rand() * 0.6), t.opacity * fade, false);
+    }
+    const land = f.path(1);
+    if (o.burst && t.sprites.length) bursts.push(burst(ctx, { ...o.burst, scale: o.scale * t.scale }, t.sprites, land, f.landMs));
+    const r = o.rubble;
+    if (r) for (let k = 0; k < r.count; k++) {
+      const a = ((k + rand()) / r.count) * Math.PI * 2, d = r.spread * (0.6 + rand() * 0.4);
+      add(r.sprites, f.landMs, r.durationMs, land, o.scale * (0.7 + rand() * 0.6), Math.cos(a) * d, Math.sin(a) * d, r.height * (0.6 + rand() * 0.8), 0, 1, true);
+    }
+  }
+  const first = Math.min(...o.flights.map(f => f.landMs));
+  return {
+    impactMs: Number.isFinite(first) ? first : 0,
+    durationMs: Math.max(0, ...o.flights.map(f => f.landMs), ...parts.map(p => p.born + p.duration), ...bursts.map(b => b.durationMs)),
+    sample(ms) {
+      for (const { f, fx } of shots) {
+        const r = clamp01((ms - f.startMs) / (f.landMs - f.startMs)), p = f.path(r);
+        Object.assign(fx, { x: p.x, y: p.y, xOffset: p.offsetX, yOffset: p.offsetY });
+        if (o.faceTravel) {
+          const a = project(f.path(Math.max(0, r - 0.001))), b = project(f.path(Math.min(1, r + 0.001)));
+          fx.rotation = Math.atan2(b.x - a.x, a.y - b.y);
+        } else fx.rotation = 0;
+        fx.opacity = ms < f.startMs || ms >= f.landMs || !ctx.visible(p) ? 0 : f.fadeInMs ? Math.min(1, (ms - f.startMs) / f.fadeInMs) : 1;
+        fx.draw();
+      }
+      for (const p of parts) {
+        const r = clamp01((ms - p.born) / p.duration), fx = p.fx;
+        fx.x = p.point.x + p.dx * r;
+        fx.y = p.point.y + p.dy * r;
+        fx.xOffset = p.point.offsetX;
+        fx.yOffset = Math.max(0, p.point.offsetY + p.height * 4 * r * (1 - r) - p.fall * r * r);
+        fx.rotation = p.angle + p.spin * r;
+        fx.opacity = ms < p.born || r === 1 || !ctx.visible(fx) ? 0 : p.opacity * (1 - r);
+        fx.draw();
+      }
+      for (const b of bursts) b.sample(ms);
+    },
+    dispose() {
+      for (const { fx } of [...shots, ...parts]) fx.sprite.destroy();
+      for (const b of bursts) b.dispose();
+    },
+  };
+}
+
+/** The visualiser's `Jo`: sparks flung out from a point, slowing and fading. */
+function burst(ctx: EffectContext, c: BurstConfig, sprites: Frame[], origin: Origin, startMs: number): Effect {
+  const n = Math.min(64, Math.max(0, Math.ceil(c.count))), scale = c.scale ?? 1;
+  const parts = Array.from({ length: n }, (_, i) => {
+    const a = ((i + rand()) / n) * Math.PI * 2, d = c.spread * (0.4 + rand() * 0.6);
+    return { fx: new Fx(ctx.layer, pick(sprites), scale * (0.65 + rand() * 0.7)), dx: Math.cos(a) * d, dy: Math.sin(a) * d };
+  });
+  return {
+    impactMs: startMs,
+    durationMs: startMs + c.durationMs,
+    sample(ms) {
+      const t = clamp01((ms - startMs) / c.durationMs), out = 1 - (1 - t) ** 3, opacity = ms < startMs || !ctx.visible(origin) ? 0 : (1 - t) ** 2;
+      for (const { fx, dx, dy } of parts) {
+        Object.assign(fx, { x: origin.x, y: origin.y, xOffset: origin.offsetX + dx * out, yOffset: origin.offsetY + dy * out, opacity });
+        fx.draw();
+      }
+    },
+    dispose() { for (const p of parts) p.fx.sprite.destroy(); },
+  };
+}
+
+interface RubbleConfig { count: number; durationMs: number; height: number; spread: number; scale: number; spin: number; originSpread?: number }
+
+/** The visualiser's `Go`: rubble thrown up around points on the ground. */
+function rubble(ctx: EffectContext, c: RubbleConfig, sprites: Frame[], points: Point[], startMs: number): Effect {
+  const spread = c.originSpread ?? 0.25;
+  const parts = points.flatMap(p => Array.from({ length: c.count }, (_, k) => {
+    const a = ((k + rand()) / c.count) * Math.PI * 2, d = c.spread * (0.6 + rand() * 0.4);
+    const origin = { x: p.x + sym() * spread, y: p.y + sym() * spread };
+    return {
+      fx: new Fx(ctx.layer, pick(sprites), c.scale), origin, dx: Math.cos(a) * d, dy: Math.sin(a) * d,
+      height: c.height * (0.6 + rand() * 0.8), angle: rand() * Math.PI * 2, spin: sym() * c.spin,
+    };
+  }));
+  return {
+    impactMs: startMs,
+    durationMs: startMs + c.durationMs,
+    sample(ms) {
+      const n = clamp01((ms - startMs) / Math.max(1, c.durationMs));
+      for (const p of parts) {
+        Object.assign(p.fx, { x: p.origin.x + p.dx * n, y: p.origin.y + p.dy * n, yOffset: 4 * n * (1 - n) * p.height, rotation: p.angle + p.spin * n });
+        p.fx.opacity = ms < startMs || !ctx.visible(p.fx) ? 0 : 1 - n;
+        p.fx.draw();
+      }
+    },
+    dispose() { for (const p of parts) p.fx.sprite.destroy(); },
+  };
+}
+
+// ------------------------------------------------------------------ procedural strips
+
+interface Shape { width: number; height: number; paint(rgba: Uint8ClampedArray): void }
+
+/**
+ * The visualiser's procedural sprites as `Ro` lays them: painted once, stretched so `span` texels run from one point
+ * to another, revealed up to `clip` of the width, and hidden in fogged stretches. `threshold` strips read alpha as a
+ * removal time (the `ALPHA_THRESHOLD` shader): a texel shows while dissolve < alpha <= reveal, at full alpha.
+ */
+class Strip {
+  private readonly source: Uint8ClampedArray;
+  private readonly canvas = document.createElement('canvas');
+  private readonly image: ImageData;
+  private readonly texture: Texture;
+  private readonly sprite: Sprite;
+  constructor(private ctx: EffectContext, private shape: Shape, private span: number, private threshold: boolean, private startFade = 0) {
+    this.canvas.width = shape.width;
+    this.canvas.height = shape.height;
+    this.source = new Uint8ClampedArray(shape.width * shape.height * 4);
+    shape.paint(this.source);
+    this.image = new ImageData(shape.width, shape.height);
+    this.texture = Texture.from(this.canvas);
+    this.texture.source.scaleMode = 'nearest';
+    this.sprite = new Sprite(this.texture);
+    this.sprite.anchor.set(0.5);
+    this.sprite.visible = false;
+    ctx.layer.addChild(this.sprite);
+  }
+
+  draw(from: Origin, to: Origin, opacity: number, clip = 1, dissolve = 0, reveal = 1) {
+    const a = project(from), b = project(to), d = Math.hypot(b.x - a.x, b.y - a.y), s = this.sprite;
+    s.visible = opacity > 0 && d >= 0.01 * B;
+    if (!s.visible) return;
+    s.position.set((a.x + b.x) / 2, (a.y + b.y) / 2);
+    s.rotation = Math.atan2(b.y - a.y, b.x - a.x);
+    s.scale.set(d / this.span, ART);
+    s.alpha = opacity;
+    s.zIndex = (Math.max(from.y, to.y) + 0.75) * B;
+    const { width: w, height: h } = this.shape, src = this.source, out = this.image.data;
+    const segments = clamp(Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) * 4), 1, 64);
+    const seen = Array.from({ length: segments }, (_, i) => {
+      const m = (i + 0.5) / segments;
+      return this.ctx.visible({ x: from.x + (to.x - from.x) * m, y: from.y + (to.y - from.y) * m });
+    });
+    for (let x = 0; x < w; x++) {
+      const u = (x + 0.5) / w, shown = u <= clip && seen[Math.min(segments - 1, Math.floor(u * segments))];
+      const fade = this.startFade > 0 ? smoothstep(0, this.startFade, u) : 1;
+      for (let y = 0; y < h; y++) {
+        const i = (y * w + x) * 4, alpha = src[i + 3] / 255;
+        let keep = shown && alpha > 0;
+        if (keep) keep = this.threshold ? alpha > dissolve && alpha <= reveal : alpha >= 0.5;
+        out[i] = src[i]; out[i + 1] = src[i + 1]; out[i + 2] = src[i + 2];
+        out[i + 3] = keep ? Math.round(255 * (this.threshold ? fade : alpha)) : 0;
+      }
+    }
+    this.canvas.getContext('2d')!.putImageData(this.image, 0, 0);
+    this.texture.source.update();
+  }
+
+  destroy() { this.sprite.destroy(); this.texture.destroy(true); }
+}
+
+function smoothstep(a: number, b: number, x: number) { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); }
+
+/** The visualiser's `Bo`: bands of colour across a beam, alpha seeding each texel's fizzle. */
+function beamShape(c: BeamConfig, length: number, seedValue: number): Shape {
+  const width = clamp(Math.round(length), 1, 512), height = clamp(Math.round(c.thickness), 1, 64);
+  const bands = c.bands.filter(b => b.width > 0), total = bands.reduce((s, b) => s + b.width, 0), noise = clamp01(c.fizzleNoise), key = seedValue >>> 0;
+  return {
+    width, height,
+    paint(e) {
+      if (!total) return;
+      for (let y = 0; y < height; y++) {
+        const v = (y + 0.5) / height;
+        let band = 0, edge = bands[0].width;
+        while (band + 1 < bands.length && v * total > edge) edge += bands[++band].width;
+        const color = bands[band].color, f = Math.abs(v * 2 - 1);
+        for (let x = 0; x < width; x++) {
+          let r = Math.imul((x + y * width) ^ key, 569420461);
+          r = Math.imul(r ^ (r >>> 16), 1935289751);
+          const n = ((r ^ (r >>> 15)) >>> 0) / 4294967296, i = (y * width + x) * 4;
+          e[i] = color >>> 16; e[i + 1] = (color >>> 8) & 255; e[i + 2] = color & 255;
+          e[i + 3] = 1 + Math.round(254 * (f * (1 - noise) + n * noise));
+        }
+      }
+    },
+  };
+}
+
+/** The visualiser's `Uo`: a crescent whose alpha runs along it, so a threshold sweeps it in and erases it tail first. */
+function slashShape(c: typeof SPELL_SLASH, length: number): Shape & { span: number } {
+  const t = clamp(Math.round(c.thickness), 1, 16), pad = Math.ceil(t / 2) + 1, span = clamp(Math.round(length), 1, 512 - 2 * pad);
+  const bow = clamp(Math.round(Math.abs(c.curvature)), 2, 30 - pad), width = span + 2 * pad, height = 2 * (bow + pad);
+  const sharp = Math.max(0.1, c.tipSharpness), core = clamp01(c.coreWidth);
+  return {
+    width, height, span,
+    paint(e) {
+      const steps = Math.ceil((span + bow) * 4);
+      for (let k = 0; k <= steps; k++) {
+        const f = k / steps, p = (f - 0.5) * Math.PI, mx = pad + span * Math.cos(p), my = height / 2 + bow * Math.sin(p);
+        const g = Math.max(0.75, t * 0.5 * Math.sin(Math.PI * f) ** sharp);
+        for (let y = Math.max(0, Math.floor(my - g)); y < Math.min(height, Math.ceil(my + g)); y++)
+          for (let x = Math.max(0, Math.floor(mx - g)); x < Math.min(width, Math.ceil(mx + g)); x++) {
+            const r = Math.hypot(x + 0.5 - mx, y + 0.5 - my);
+            if (r > g) continue;
+            const color = r <= g * core ? c.coreColor : c.primaryColor, i = (y * width + x) * 4;
+            e[i] = color >>> 16; e[i + 1] = (color >>> 8) & 255; e[i + 2] = color & 255; e[i + 3] = 1 + Math.round(254 * f);
+          }
+      }
+    },
+  };
+}
+
+const bendPoints = new Int16Array(260), spine = new Int16Array(130), corners = new Float32Array(325);
+let field = new Uint8Array(0);
+
+/** The visualiser's `pa`: zeroes the distance field inside a triangle. */
+function fillTriangle(e: Uint8Array, w: number, h: number, ax: number, ay: number, bx: number, by: number, cx: number, cy: number) {
+  const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  if (Math.abs(area) < 0.01) return;
+  const s = Math.sign(area);
+  const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))), x1 = Math.min(w - 1, Math.ceil(Math.max(ax, bx, cx)));
+  const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))), y1 = Math.min(h - 1, Math.ceil(Math.max(ay, by, cy)));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++)
+    if (s * ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) >= 0 && s * ((cx - bx) * (y - by) - (cy - by) * (x - bx)) >= 0 && s * ((ax - cx) * (y - cy) - (ay - cy) * (x - cx)) >= 0)
+      e[y * w + x] = 0;
+}
+
+/** The visualiser's `fa`: a polyline of `count` points as a ribbon, widened by `variation` at its bends. */
+function ribbon(e: Uint8Array, w: number, h: number, pts: Int16Array, count: number, thickness: number, variation: number, taper: number) {
+  const half = thickness / 2 - 0.001, shift = thickness % 2 === 0 ? -0.5 : 0;
+  for (let k = 0; k < count; k++) {
+    const px = pts[k * 2] + shift, py = pts[k * 2 + 1] + shift, prev = Math.max(0, k - 1), next = Math.min(count - 1, k + 1);
+    let ux = pts[k * 2] - pts[prev * 2], uy = pts[k * 2 + 1] - pts[prev * 2 + 1], vx = pts[next * 2] - pts[k * 2], vy = pts[next * 2 + 1] - pts[k * 2 + 1];
+    const m = Math.hypot(ux, uy), n = Math.hypot(vx, vy);
+    if (m) { ux /= m; uy /= m; }
+    if (n) { vx /= n; vy /= n; }
+    if (!m) { ux = vx; uy = vy; }
+    if (!n) { vx = ux; vy = uy; }
+    const g = Math.hypot(ux - vx, uy - vy), j = k * 5;
+    corners[j + 4] = 0;
+    if (g > 0.15 && m && n) {
+      const bx = (ux - vx) / g, by = (uy - vy) / g, extra = Math.min(variation * Math.min(1.5, g), Math.min(m, n) * 0.36);
+      const outer = ux * vy - uy * vx > 0 ? 2 : 0, inner = 2 - outer;
+      corners[j + outer] = px + bx * (half + extra);
+      corners[j + outer + 1] = py + by * (half + extra);
+      corners[j + inner] = px - bx * half;
+      corners[j + inner + 1] = py - by * half;
+      corners[j + 4] = extra;
+    } else {
+      corners[j] = px - uy * half; corners[j + 1] = py + ux * half; corners[j + 2] = px + uy * half; corners[j + 3] = py - ux * half;
+    }
+  }
+  for (let k = 1; k < count; k++) {
+    const a = (k - 1) * 5, b = k * 5, dx = pts[k * 2] - pts[(k - 1) * 2], dy = pts[k * 2 + 1] - pts[(k - 1) * 2 + 1], d = Math.hypot(dx, dy);
+    if (!d) continue;
+    const mx = (pts[k * 2] + pts[(k - 1) * 2]) / 2 + shift, my = (pts[k * 2 + 1] + pts[(k - 1) * 2 + 1]) / 2 + shift;
+    const r = half + Math.min(corners[a + 4], corners[b + 4]) * taper * 0.5;
+    const lx = mx - (dy / d) * r, ly = my + (dx / d) * r, rx = mx + (dy / d) * r, ry = my - (dx / d) * r;
+    fillTriangle(e, w, h, corners[a], corners[a + 1], corners[a + 2], corners[a + 3], lx, ly);
+    fillTriangle(e, w, h, corners[a + 2], corners[a + 3], rx, ry, lx, ly);
+    fillTriangle(e, w, h, lx, ly, rx, ry, corners[b], corners[b + 1]);
+    fillTriangle(e, w, h, rx, ry, corners[b + 2], corners[b + 3], corners[b], corners[b + 1]);
+  }
+}
+
+/** The visualiser's `ma`: a jagged seeded bolt with strands and branches, coloured by distance from its core. */
+function lightningShape(c: LightningConfig, length: number, seedValue: number): Shape & { length: number; padding: number } {
+  const t = clamp(Math.round(c.thickness), 1, 8), vary = clamp(c.thicknessVariation, 0, 8 - t), taper = clamp01(c.bendTaper);
+  const second = clamp(Math.round(c.secondaryThickness), 0, 3), glow = clamp(Math.round(c.glowSize), 0, 4);
+  const pad = Math.ceil(t + vary * 1.5) + second + glow + 1, len = clamp(Math.round(length), 1, 511 - 2 * pad);
+  const jag = Math.max(0, Math.min(31 - pad, 26, Math.round(c.jaggedness))), bends = clamp(Math.ceil(len / Math.max(2, c.bendSpacing)), 1, 64);
+  const width = len + 2 * pad + 1, height = 2 * (jag + pad) + 1;
+  const glowAlpha = clamp01(c.glowOpacity), strand = clamp01(c.strandOpacity), rough = clamp01(c.roughness), branches = clamp(Math.round(c.branchCount), 0, 6);
+  return {
+    width, height, length: len, padding: pad,
+    paint(e) {
+      const size = width * height;
+      if (field.length < size) field = new Uint8Array(size);
+      field.fill(255, 0, size);
+      let x = seedValue >>> 0;
+      const next = () => (x = Math.imul(x ^ (x >>> 16), 569420461), x = (Math.imul(x ^ (x >>> 15), 1935289751) + 1) | 0, ((x ^ (x >>> 15)) >>> 0) / 4294967296);
+      const mid = (height - 1) / 2;
+      let w = 1, side = next() < 0.5 ? -1 : 1;
+      bendPoints[0] = pad; bendPoints[1] = mid; spine[0] = pad; spine[1] = mid;
+      for (let k = 1; k <= bends; k++) {
+        const f = k === bends ? 1 : (k - 0.3 + next() * 0.6) / bends, px = pad + Math.round(len * f);
+        if (next() < 0.8) side *= -1;
+        const env = Math.min(1, f * 4, (1 - f) * 4), py = mid + Math.round(side * jag * (0.5 + next() * 0.5) * env);
+        spine[k * 2] = px; spine[k * 2 + 1] = py;
+        const ax = bendPoints[(w - 1) * 2], ay = bendPoints[(w - 1) * 2 + 1];
+        if (px - ax > 3 && rough > 0) {
+          const along = 0.35 + next() * 0.3, off = Math.min(jag, Math.hypot(px - ax, py - ay) * 0.12) * rough;
+          bendPoints[w * 2] = Math.round(ax + (px - ax) * along);
+          bendPoints[w++ * 2 + 1] = clamp(Math.round(ay + (py - ay) * along + (next() * 2 - 1) * off), mid - jag, mid + jag);
+        }
+        bendPoints[w * 2] = px; bendPoints[w++ * 2 + 1] = py;
+      }
+      const sc = c.secondaryColor & 0xffffff;
+      // Bresenham: stamps the core into the field, or paints a strand of the secondary colour.
+      const line = (x0: number, y0: number, x1: number, y1: number, stamp: boolean, alpha = 0) => {
+        const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+        let err = dx + dy;
+        for (;;) {
+          if (stamp) { for (let j = 0; j < t; j++) for (let i = 0; i < t; i++) field[(y0 + j - (t >> 1)) * width + x0 + i - (t >> 1)] = 0; }
+          else { const i = (y0 * width + x0) * 4; e[i] = sc >>> 16; e[i + 1] = (sc >>> 8) & 255; e[i + 2] = sc & 255; e[i + 3] = alpha; }
+          if (x0 === x1 && y0 === y1) break;
+          const e2 = err * 2;
+          if (e2 >= dy) { err += dy; x0 += sx; }
+          if (e2 <= dx) { err += dx; y0 += sy; }
+        }
+      };
+      for (let k = 1; k < w; k++) {
+        const ax = bendPoints[(k - 1) * 2], ay = bendPoints[(k - 1) * 2 + 1], bx = bendPoints[k * 2], by = bendPoints[k * 2 + 1];
+        if (vary === 0 || jag === 0) line(ax, ay, bx, by, true);
+        if (strand > 0) line(ax, mid - Math.round((ay - mid) * 0.55), bx, mid - Math.round((by - mid) * 0.55), false, Math.round(strand * 255));
+      }
+      ribbon(field, width, height, spine, bends + 1, t, vary, taper);
+      for (let b = 0; b < branches && w > 2; b++) {
+        const k = 1 + Math.floor(next() * (w - 2)), bx = bendPoints[k * 2], by = bendPoints[k * 2 + 1];
+        line(bx, by, Math.min(pad + len, bx + Math.round(6 + next() * 14)), clamp(by + Math.round((next() * 2 - 1) * jag), mid - jag, mid + jag), false, Math.round(strand * 255));
+      }
+      // A two-pass chamfer distance from the core.
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        let d = field[i];
+        if (x) d = Math.min(d, field[i - 1] + 1);
+        if (y) {
+          d = Math.min(d, field[i - width] + 1);
+          if (x) d = Math.min(d, field[i - width - 1] + 1);
+          if (x + 1 < width) d = Math.min(d, field[i - width + 1] + 1);
+        }
+        field[i] = d;
+      }
+      const colors = [c.primaryColor & 0xffffff, sc, c.glowColor & 0xffffff];
+      for (let y = height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--) {
+        const i = y * width + x;
+        let d = field[i];
+        if (x + 1 < width) d = Math.min(d, field[i + 1] + 1);
+        if (y + 1 < height) {
+          d = Math.min(d, field[i + width] + 1);
+          if (x) d = Math.min(d, field[i + width - 1] + 1);
+          if (x + 1 < width) d = Math.min(d, field[i + width + 1] + 1);
+        }
+        field[i] = d;
+        if (d > second + glow) continue;
+        const alpha = d <= second ? 255 : Math.round(255 * glowAlpha * ((second + glow - d + 1) / glow) ** 2), j = i * 4;
+        const color = colors[d === 0 ? 0 : d <= second ? 1 : 2];
+        if (alpha < e[j + 3]) continue;
+        e[j] = color >>> 16; e[j + 1] = (color >>> 8) & 255; e[j + 2] = color & 255; e[j + 3] = alpha;
+      }
+    },
+  };
+}
+
+/** The visualiser's `Vo`: a beam drawn out from one point to another, held, then fizzling away. */
+function beam(ctx: EffectContext, c: BeamConfig, from: Origin, to: Origin, seedValue = seed()): Effect {
+  const strip = new Strip(ctx, beamShape(c, artLength(from, to), seedValue), Math.max(1, Math.round(artLength(from, to))), true, c.startFade ?? 0);
+  const travel = Math.max(0, c.travelMs ?? 0), hold = Math.max(0, c.holdMs), fizzle = Math.max(1, c.fizzleMs);
+  return {
+    impactMs: travel,
+    durationMs: travel + hold + fizzle,
+    sample(ms) {
+      const t = clamp01((ms - travel - hold) / fizzle), n = travel > 0 ? clamp01(ms / travel) : 1;
+      strip.draw(from, to, ms < 0 || t === 1 ? 0 : 1, n, t);
+    },
+    dispose: () => strip.destroy(),
+  };
+}
+
+/** The visualiser's `zo`: a bolt racing from one point to another, then fading. */
+function lightning(ctx: EffectContext, c: LightningConfig, from: Origin, to: Origin, seedValue = seed()): Effect {
+  const shape = lightningShape(c, artLength(from, to), seedValue), strip = new Strip(ctx, shape, shape.length, false);
+  return {
+    impactMs: c.travelMs,
+    durationMs: c.travelMs + c.fadeMs,
+    sample(ms) {
+      const t = clamp01(ms / c.travelMs), clip = (shape.padding + 0.5 + shape.length * t) / shape.width;
+      strip.draw(from, to, ms <= 0 ? 0 : 1 - clamp01((ms - c.travelMs) / c.fadeMs), clip);
+    },
+    dispose: () => strip.destroy(),
+  };
+}
+
+// ------------------------------------------------------------------ spells
+
+export type UnitEffect = (ctx: EffectContext, origin: Origin, target: Origin) => Effect;
+export type SelfEffect = (ctx: EffectContext, centre: Origin) => Effect;
+
+/** The visualiser's `ws`: a projectile spell at a unit. */
+const shot = (name: string, c: FlightConfig, faceTravel: boolean, withBurst: boolean, rows = 4): UnitEffect => (ctx, origin, target) =>
+  projectiles(ctx, { ...withTrail(ctx, name, rows), scale: 1.4, flights: flights(origin, target, c), faceTravel, burst: withBurst ? IMPACT_EXPLOSION : undefined });
+
+/** Cassi's damage spell: seven blue blasts curling in on the target. */
+export const cassiBlueBlast = shot('cassi-blue-blast', CASSI_BLUE, true, true);
+/** Cassi's stun: three waves weaving toward the target. */
+export const cassiStunWave = shot('cassi-stun-wave', CASSI_STUN_WAVE, false, true, 3);
+/** Tavi's stun: a sleep arrow lobbed onto the target. */
+export const taviSleepArrow = shot('tavi-sleep-arrow', TAVI_SLEEP_ARROW, true, false);
+
+/** The visualiser's `Ts`: a beam onto the target, which bursts into the spell's sparks. */
+const beamSpell = (c: BeamConfig, sparks: string): UnitEffect => (ctx, origin, target) => combine([
+  beam(ctx, c, origin, target),
+  burst(ctx, BEAM_EXPLOSION, withTrail(ctx, sparks).trail.sprites, target, 0),
+], 0);
+/** Prism's stun. */
+export const prismBeam = beamSpell(PRISM_BEAM, 'prism-crystal-barrage');
+/** Stellar's damage spell. */
+export const stellarBeam = beamSpell(STELLAR_BEAM, 'stellar-star');
+
+/** The visualiser's `castSlash` (`Wo`), Marcella's and Ren's unit spells: a crescent swept from the caster to the target. */
+export const castSlash: UnitEffect = (ctx, origin, target) => {
+  const c = SPELL_SLASH, sweep = Math.max(1, c.sweepMs), delay = Math.max(0, c.trailDelayMs), decay = Math.max(1, c.decayMs);
+  const shape = slashShape(c, Math.max(1, Math.round(artLength(origin, target)))), strip = new Strip(ctx, shape, shape.span, true);
+  return {
+    impactMs: sweep / 2,
+    durationMs: sweep + delay + decay,
+    sample(ms) {
+      const v = clamp01((ms - sweep - delay) / decay);
+      strip.draw(origin, target, ms < 0 ? 0 : 1 - v, 1, v, clamp01(ms / sweep));
+    },
+    dispose: () => strip.destroy(),
+  };
+};
+
+/** Ryth's stun: a beam down out of the sky onto every tile of the area, throwing up rubble. */
+export function rythSkyBeams(ctx: EffectContext, _origin: Origin, tiles: Point[]): Effect {
+  const c = RYTH_SKY_BEAMS, s = seed();
+  const beams = tiles.map((t, i) => beam(ctx, c, { ...t, offsetX: 0, offsetY: c.height }, { ...t, offsetX: 0, offsetY: 0 }, s ^ Math.imul(i + 1, 83492791)));
+  const impact = beams[0]?.impactMs ?? 0;
+  return combine([...beams, rubble(ctx, c.rubble, rubbleFrames(ctx), tiles, impact)], impact);
+}
+
+/** Stellar's ground spell: asteroids raining slantwise onto the area. */
+export function stellarShower(ctx: EffectContext, _origin: Origin, tiles: Point[]): Effect {
+  const b = PRISM_BARRAGE;
+  return projectiles(ctx, {
+    ...withTrail(ctx, 'stellar-asteroid'), scale: 1.4, flights: showerFlights(tiles, STELLAR_SHOWER), faceTravel: true,
+    rubble: { sprites: rubbleFrames(ctx), count: b.rubblePerImpact, durationMs: b.rubbleMs, spread: b.rubbleSpread, height: b.rubbleHeight },
+  });
+}
+
+/** The visualiser's `resetFists`, every attack reset: two fists bumping over the champion. */
+export const resetFists: SelfEffect = (ctx, centre) => {
+  const c = RESET_FISTS, bump = c.appearMs + c.bumpMs, hold = bump + c.holdMs;
+  const fists = [0, 1].map(i => Object.assign(new Fx(ctx.layer, ctx.atlases.sprite('effects', 'fists', 0, i), c.scale), { front: true }));
+  return {
+    impactMs: bump,
+    durationMs: hold + c.fadeMs,
+    sample(ms) {
+      const a = clamp01((ms - c.appearMs) / c.bumpMs), fade = clamp01((ms - hold) / c.fadeMs), back = clamp01((ms - bump) / c.holdMs);
+      const gap = c.spread + (c.contact - c.spread) * a * a + c.recoil * back;
+      const opacity = ms < 0 || !ctx.visible(centre) ? 0 : Math.min(1, ms / c.appearMs) * (1 - fade);
+      fists.forEach((fx, i) => {
+        Object.assign(fx, { x: centre.x, y: centre.y, xOffset: centre.offsetX + (i === 0 ? -gap : gap), yOffset: centre.offsetY + c.height, opacity });
+        fx.draw();
+      });
+    },
+    dispose() { for (const fx of fists) fx.sprite.destroy(); },
+  };
+};
+
+/** The visualiser's heal and shield (`Os`, its `supportMissiles`): motes looping out and homing in on the champion. */
+const support = (name: 'heal' | 'shield'): SelfEffect => (ctx, centre) =>
+  projectiles(ctx, { ...withTrail(ctx, name, name === 'shield' ? 3 : 4), scale: 1.4, flights: flights(centre, centre, CASSI_BLUE), faceTravel: false, burst: IMPACT_EXPLOSION });
+export const healMotes = support('heal');
+export const shieldMotes = support('shield');
+
+/**
+ * Heart of Ruin's dash landing, after the dash's own slide: spikes shaking at the corners of each tile around, a bolt
+ * from the sky onto each (onto the camp standing there, if any), and rubble. `targets` pairs with `tiles`.
+ */
+export function ruinSlam(ctx: EffectContext, tiles: Point[], targets: Origin[]): Effect {
+  const c = RUIN_SPIKES, land = DASH_MOTION.durationMs, pad = clamp(c.padding, 0, 0.49), jitter = Math.min(c.positionJitter, pad, 0.49 - pad);
+  const spikes = tiles.flatMap(t => {
+    const frames = shuffle([0, 1, 2, 3].map(r => ctx.atlases.sprite('effects', 'heart-of-ruin-spikes', r)));
+    return [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([i, j], k) => {
+      const fx = new Fx(ctx.layer, frames[k], c.scale);
+      fx.x = t.x + i * pad + sym() * jitter;
+      fx.y = t.y + j * pad + sym() * jitter;
+      return { fx, tile: t, frequency: 1 + sym() * c.chirp.frequencyVariation, direction: rand() < 0.5 ? -1 : 1 };
+    });
+  });
+  const debris = tiles.flatMap((_, n) => shuffle(spikes.slice(n * 4, n * 4 + 4).map(s => ({ x: s.fx.x, y: s.fx.y }))).slice(0, c.rubble.cornersPerTile));
+  const thrown = rubble(ctx, c.rubble, rubbleFrames(ctx), debris, land);
+  const bolts = tiles.map((t, n) => lightning(ctx, RUIN_BOLT, { ...t, offsetX: 0, offsetY: RUIN_BOLT.skyHeight }, targets[n]));
+  return {
+    impactMs: land,
+    durationMs: Math.max(land + c.fadeMs, thrown.durationMs, land + RUIN_BOLT.fadeMs),
+    sample(ms) {
+      thrown.sample(ms);
+      for (const b of bolts) b.sample(ms < land ? 0 : ms - land + b.impactMs);
+      const a = ms < land ? 0 : Math.max(0, 1 - (ms - land) / c.fadeMs), h = c.chirp;
+      for (const s of spikes) {
+        s.fx.opacity = ctx.visible(s.tile) ? a : 0;
+        s.fx.xOffset = chirp((ms - land) / 1000, h.durationMs / 1000, h.amplitude * s.direction, h.startHz * s.frequency, h.endHz * s.frequency);
+        s.fx.draw();
+      }
+    },
+    dispose() {
+      thrown.dispose();
+      for (const b of bolts) b.dispose();
+      for (const s of spikes) s.fx.sprite.destroy();
+    },
+  };
+}
+
+/**
+ * The visualiser's stun orbit (`nv`): three comets of four stars on a flattened ring over a stunned unit's head. It
+ * holds them still; they only move with the unit.
+ */
+export class StunOrbit {
+  private stars: { fx: Fx; dx: number; dy: number; opacity: number }[] = [];
+  constructor(private ctx: EffectContext) {
+    const tilt = Math.sin(CAMERA_PITCH), start = Math.PI / 6, at = (a: number) => ({ x: Math.cos(a + start), y: Math.sin(a + start) * tilt });
+    // The ring's arc lengths, so the stars sit evenly along it as seen.
+    const lengths = [0];
+    let prev = at(start);
+    for (let k = 1; k <= 96; k++) { const p = at(start + (k * Math.PI * 2) / 96); lengths.push(lengths[k - 1] + Math.hypot(p.x - prev.x, p.y - prev.y)); prev = p; }
+    for (let r = 0; r < 3; r++) for (const [row, lag, opacity] of [[0, 0, 1], [3, 0.1, 0.85], [1, 0.17, 0.65], [2, 0.24, 0.4]]) {
+      const progress = (r / 3 - lag + 1) % 1, target = lengths[96] * progress;
+      let k = 1;
+      while (k < 96 && lengths[k] < target) k++;
+      const f = start + (k - 1 + (target - lengths[k - 1]) / (lengths[k] - lengths[k - 1])) * ((Math.PI * 2) / 96);
+      const radius = 0.22;
+      this.stars.push({ fx: new Fx(ctx.layer, ctx.atlases.sprite('effects', 'stun', row), 1), dx: Math.cos(f + start) * radius, dy: Math.sin(f + start) * radius * tilt, opacity });
+    }
+  }
+
+  /** Over a unit whose feet are at `feet` (tiles) and whose sprite stands `height` tiles tall. */
+  place(feet: Point, height: number) {
+    const seen = this.ctx.visible(feet);
+    for (const s of this.stars) {
+      Object.assign(s.fx, { x: feet.x + s.dx, y: feet.y + s.dy, yOffset: height + 0.12, opacity: seen ? s.opacity : 0 });
+      s.fx.draw();
+    }
+  }
+
+  destroy() { for (const s of this.stars) s.fx.sprite.destroy(); }
+}

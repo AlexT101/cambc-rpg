@@ -8,8 +8,9 @@ import { clamp, lerp, periodicFbm } from './noise';
 import { buildCliffs, buildWalls, buildWallShadows } from './terrain';
 import { Body } from './breath';
 import { champion } from './champions';
-import { abilitiesFor, COOLDOWN_STEPS, type Ability, type AbilityState, type DashAbility, type GroundAbility } from './abilities';
-import { chirp, dashTrail, DASH_MOTION, IMPACT_SHAKE, type Effect, type EffectContext, type Point } from './effects';
+import { abilitiesFor, COOLDOWN_STEPS, type Ability, type AbilityState, type DashAbility, type GroundAbility, type SelfAbility, type UnitAbility } from './abilities';
+import { chirp, dashTrail, DASH_MOTION, IMPACT_SHAKE, type Effect, type EffectContext, type Origin, type Point } from './effects';
+import { ruinSlam, StunOrbit } from './spells';
 import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
 import { THEMES } from './themes';
 import { generateWorld, type Entity, type World } from './world';
@@ -25,6 +26,8 @@ const BREATH_PERIOD = 3.2;
 /** Camps, which the game's area spells hit; the monsters among them also flinch red. */
 const CAMPS = new Set(['wolf', 'elk', 'golem-sprite', 'monolith', 'gem-cluster', 'gold-cluster']);
 const MONSTERS = new Set(['wolf', 'elk', 'golem-sprite', 'monolith']);
+/** A stun takes the target's next turn; its stars stay up a few of the cooldown's 0.75 s rounds, long enough to read. */
+const STUN_SECONDS = 2.25;
 
 export interface GameCallbacks {
   onStatus(status: string | null): void;
@@ -88,6 +91,10 @@ export class Game {
   private effects: { effect: Effect; t: number; onImpact?: () => void }[] = [];
   /** Units hit, with the game time the hit landed. */
   private hits = new Map<Unit, number>();
+  /** Stunned units' stars, with the game time they wear off. */
+  private stuns = new Map<Unit, { orbit: StunOrbit; until: number }>();
+  /** The pointer's last place on screen, which keyed casts aim at. */
+  private pointer: { x: number; y: number } | null = null;
 
   constructor(private host: HTMLElement, private callbacks: GameCallbacks) {
     this.start().catch(e => {
@@ -172,6 +179,7 @@ export class Game {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
     this.app.canvas.addEventListener('pointerdown', this.onPointerDown);
+    this.app.canvas.addEventListener('pointermove', this.onPointerMove);
     this.app.canvas.addEventListener('contextmenu', this.onContextMenu);
     this.app.ticker.add(t => this.update(t.deltaMS / 1000));
     this.updateFov(true);
@@ -187,6 +195,7 @@ export class Game {
     window.removeEventListener('blur', this.onBlur);
     try {
       this.app.canvas.removeEventListener('pointerdown', this.onPointerDown);
+      this.app.canvas.removeEventListener('pointermove', this.onPointerMove);
       this.app.canvas.removeEventListener('contextmenu', this.onContextMenu);
       this.app.destroy(true, { children: true });
     } catch { /* not initialised yet */ }
@@ -344,8 +353,13 @@ export class Game {
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
     // Not on auto-repeat, so holding the key that closed a dialogue doesn't reopen it.
-    if ((k === 'e' || k === ' ' || k === 'enter') && !e.repeat && !this.paused && this.prompt) {
+    if ((k === 'e' || k === 'enter') && !e.repeat && !this.paused && this.prompt) {
       this.callbacks.onInteract(this.prompt);
+      return;
+    }
+    const ability = abilitiesFor(this.sprite).find(a => a.key === k);
+    if (ability) {
+      if (!e.repeat && !this.paused) this.trigger(ability, this.keyTarget(ability));
       return;
     }
     if (k === '=' || k === '+') this.zoom = clamp(this.zoom * 1.15, 0.4, 2.5);
@@ -358,14 +372,30 @@ export class Game {
   private onContextMenu = (e: Event) => e.preventDefault();
 
   private onPointerDown = (e: PointerEvent) => {
+    this.pointer = { x: e.clientX, y: e.clientY };
     const ability = abilitiesFor(this.sprite).find(a => a.button === e.button);
     if (!ability || this.paused) return;
     e.preventDefault();
+    this.trigger(ability, this.tileAt(this.pointer));
+  };
+  private onPointerMove = (e: PointerEvent) => { this.pointer = { x: e.clientX, y: e.clientY }; };
+
+  private tileAt(p: { x: number; y: number }): Point {
     const r = this.app.canvas.getBoundingClientRect(), s = this.camera.scale.x;
-    const tile = { x: Math.floor((e.clientX - r.left - this.camera.position.x) / s / B), y: Math.floor((e.clientY - r.top - this.camera.position.y) / s / B) };
+    return { x: Math.floor((p.x - r.left - this.camera.position.x) / s / B), y: Math.floor((p.y - r.top - this.camera.position.y) / s / B) };
+  }
+
+  /** A keyed dash goes the held way, else toward the pointer, else ahead; other keyed spells aim at the pointer. */
+  private keyTarget(ability: Ability): Point {
+    const [dx, dy] = this.heldDirection(), { x, y } = this.tile;
+    if (ability.kind === 'dash' && (dx || dy)) return { x: x + dx * ability.range, y: y + dy * ability.range };
+    return this.pointer ? this.tileAt(this.pointer) : { x: x + this.facing * ability.range, y };
+  }
+
+  private trigger(ability: Ability, tile: Point) {
     if (this.move) this.queued = { ability, tile };
     else this.cast(ability, tile);
-  };
+  }
 
   private heldDirection(): [number, number] {
     const k = this.keys;
@@ -385,6 +415,7 @@ export class Game {
     this.animateUnits(dt);
     this.updateEffects(dt);
     this.updateHits();
+    this.updateStuns();
     this.updateAbilityHud();
     const view = this.viewRect();
     this.foliage.update(this.time, dt, { x: this.player.x, y: this.player.y }, view);
@@ -509,8 +540,70 @@ export class Game {
   /** Casts toward a tile if the ability is ready; returns whether it went off. */
   cast(ability: Ability, tile: Point): boolean {
     if (this.time < (this.readyAt.get(ability.id) ?? 0)) return false;
-    if (!(ability.kind === 'ground' ? this.castGround(ability, tile) : this.dash(ability, tile))) return false;
+    const done = ability.kind === 'ground' ? this.castGround(ability, tile)
+      : ability.kind === 'unit' ? this.castUnit(ability, tile)
+      : ability.kind === 'self' ? this.castSelf(ability)
+      : this.dash(ability, tile);
+    if (!done) return false;
     this.readyAt.set(ability.id, this.time + ability.cooldown);
+    return true;
+  }
+
+  /** A unit's feet, in tiles with tile centres on whole numbers. */
+  private feet(u: Unit): Point { return { x: u.x / B - 0.5, y: u.y / B - 0.5 }; }
+
+  /** A unit's sprite centre, the visualiser's origin and destination for spells; `live` follows the unit as it moves. */
+  private centre(u: Unit, live = false): Origin {
+    const f = u.frame, at = () => this.feet(u);
+    const offsetX = ((f.width / 2 - f.anchorX) / 40) * Math.sign(u.sprite.scale.x), offsetY = (f.anchorY - f.height / 2) / 40;
+    return live ? { get x() { return at().x; }, get y() { return at().y; }, offsetX, offsetY } : { ...at(), offsetX, offsetY };
+  }
+
+  private campAt(x: number, y: number): Unit | undefined {
+    return this.units.find(u => u.entity && CAMPS.has(u.entity.sprite) && u.entity.x === x && u.entity.y === y);
+  }
+
+  /** Stars over a unit until the stun wears off; a second stun only extends it. */
+  private stun(u: Unit) {
+    const s = this.stuns.get(u);
+    if (s) s.until = this.time + STUN_SECONDS;
+    else this.stuns.set(u, { orbit: new StunOrbit(this.effectContext), until: this.time + STUN_SECONDS });
+  }
+
+  private updateStuns() {
+    for (const [u, s] of this.stuns) {
+      if (this.time >= s.until) { s.orbit.destroy(); this.stuns.delete(u); continue; }
+      s.orbit.place({ x: u.sprite.position.x / B - 0.5, y: u.sprite.position.y / B - 0.5 }, u.frame.anchorY / 40);
+    }
+  }
+
+  /** The camp in range and in sight nearest the click; with none, the spell fails. */
+  private castUnit(ability: UnitAbility, click: Point): boolean {
+    const { x, y } = this.tile, w = this.world;
+    let target: Unit | null = null, best = Infinity;
+    for (const u of this.units) {
+      const e = u.entity;
+      if (!e || !CAMPS.has(e.sprite) || Math.max(Math.abs(e.x - x), Math.abs(e.y - y)) > ability.range || !this.visible[e.y * w.width + e.x]) continue;
+      const d = Math.hypot(e.x - click.x, e.y - click.y);
+      if (d < best) { best = d; target = u; }
+    }
+    if (!target) return false;
+    const e = target.entity!;
+    if (e.x !== x) this.facing = Math.sign(e.x - x);
+    // Turned now, so the origin is on the side it faces.
+    this.player.sprite.scale.x = this.facing * Math.abs(this.player.sprite.scale.x);
+    const hit = target;
+    this.effects.push({
+      effect: ability.effect(this.effectContext, this.centre(this.player), this.centre(target)), t: 0,
+      onImpact: () => { if (ability.damage) this.hits.set(hit, this.time); if (ability.stun) this.stun(hit); },
+    });
+    return true;
+  }
+
+  private castSelf(ability: SelfAbility): boolean {
+    const caster = ability.partner ? this.partner?.unit : this.player;
+    if (!caster) return false;
+    this.effects.push({ effect: ability.effect(this.effectContext, this.centre(caster, true)), t: 0 });
     return true;
   }
 
@@ -539,7 +632,10 @@ export class Game {
     const f = this.player.frame;
     const origin = { x, y: y + 0.22, offsetX: ((f.width / 2 - f.anchorX) / 40) * this.facing, offsetY: (f.anchorY - f.height / 2) / 40 };
     const hit = this.units.filter(u => u.entity && CAMPS.has(u.entity.sprite) && tiles.some(t => t.x === u.entity!.x && t.y === u.entity!.y));
-    this.effects.push({ effect: ability.effect(this.effectContext, origin, tiles), t: 0, onImpact: () => { for (const u of hit) this.hits.set(u, this.time); } });
+    this.effects.push({
+      effect: ability.effect(this.effectContext, origin, tiles), t: 0,
+      onImpact: () => { for (const u of hit) { this.hits.set(u, this.time); if (ability.stun) this.stun(u); } },
+    });
     return true;
   }
 
@@ -574,16 +670,33 @@ export class Game {
     this.follow(from.x, from.y, DASH_MOTION.durationMs, true);
     const feet = (t: Point) => ({ x: t.x, y: t.y + 0.22 });
     this.effects.push({ effect: dashTrail(this.effectContext, p.frame, this.facing, feet(from), feet(best)), t: 0 });
+    if (ability.slam) this.slam(best);
     return true;
+  }
+
+  /** Heart of Ruin's landing: the land around the tile, each struck onto the camp standing there or the ground. */
+  private slam(at: Point) {
+    const tiles: Point[] = [], targets: Origin[] = [], hit: Unit[] = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const t = { x: at.x + dx, y: at.y + dy };
+      if ((!dx && !dy) || !this.world.isLand(t.x, t.y)) continue;
+      const camp = this.campAt(t.x, t.y);
+      if (camp) hit.push(camp);
+      tiles.push(t);
+      targets.push(camp ? this.centre(camp) : { ...t, offsetX: 0, offsetY: 0 });
+    }
+    this.effects.push({
+      effect: ruinSlam(this.effectContext, tiles, targets), t: 0,
+      onImpact: () => { for (const u of hit) { this.hits.set(u, this.time); this.stun(u); } },
+    });
   }
 
   private updateEffects(dt: number) {
     for (let i = this.effects.length - 1; i >= 0; i--) {
       const e = this.effects[i];
-      const before = e.t;
       e.t += dt * 1000;
       e.effect.sample(e.t);
-      if (e.onImpact && before < e.effect.impactMs && e.t >= e.effect.impactMs) e.onImpact();
+      if (e.onImpact && e.t >= e.effect.impactMs) { e.onImpact(); e.onImpact = undefined; }
       if (e.t >= e.effect.durationMs) { e.effect.dispose(); this.effects.splice(i, 1); }
     }
   }

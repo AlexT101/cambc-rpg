@@ -28,10 +28,10 @@ const ART = B / 40;
 const snap = (v: number) => Math.round(v / ART) * ART;
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
-/** One of the visualiser's effect entities: a sprite on a ground point. */
-class Fx {
+/** One of the visualiser's effect entities: a sprite on a ground point. `front` draws it over everything (`foreground`). */
+export class Fx {
   readonly sprite: Sprite;
-  x = 0; y = 0; xOffset = 0; yOffset = 0; rotation = 0; opacity = 0;
+  x = 0; y = 0; xOffset = 0; yOffset = 0; rotation = 0; opacity = 0; front = false;
   constructor(layer: Container, frame: Frame, scale: number, flip = 1) {
     this.sprite = new Sprite(frame.texture);
     this.sprite.anchor.set(frame.anchorX / frame.width, frame.anchorY / frame.height);
@@ -45,7 +45,7 @@ class Fx {
     if (!s.visible) return;
     s.position.set(snap((this.x + 0.5 + this.xOffset) * B), snap((this.y + 0.5 - this.yOffset) * B));
     // Just in front of a unit standing on the same tile, so a crystal landing on a camp shows over it.
-    s.zIndex = (this.y + 0.75) * B;
+    s.zIndex = this.front ? 1e9 : (this.y + 0.75) * B;
     s.rotation = this.rotation;
     s.alpha = this.opacity;
   }

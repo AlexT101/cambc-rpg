@@ -222,7 +222,7 @@ export default function App() {
       {!status && !choosing && (
         <div className="hud">
           <div className="title">Pantheon <span>· Cambridge Battlecode Autumn 2026</span></div>
-          <div className="keys">WASD to move · Click to cast · Right-click to dash · E to talk · C to change champion · F to toggle fog · +/− to zoom</div>
+          <div className="keys">WASD to move · Click, right-click and Space to cast · E to talk · C to change champion · F to toggle fog · +/− to zoom</div>
         </div>
       )}
       {prompt && !talking && !choosing && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
