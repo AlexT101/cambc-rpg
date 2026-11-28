@@ -48,17 +48,14 @@ kbd {
 
 .abilities {
   position: fixed; left: 50%; bottom: 4%; transform: translateX(-50%);
-  display: flex; gap: calc(12 * var(--px)); pointer-events: none;
-  /* Too wide (three boxes at a large scale), the boxes give up their right padding, then their names' ends. */
-  max-width: 96vw;
+  display: flex; gap: calc(12 * var(--px)); pointer-events: none; width: max-content;
 }
 .ability {
-  position: relative; display: flex; align-items: center; overflow: hidden; min-width: 0;
+  position: relative; display: flex; align-items: center; overflow: hidden;
   font-family: var(--pixel); font-size: calc(14.4 * var(--px)); letter-spacing: 0.06em; white-space: nowrap;
   padding: calc(8 * var(--px)) calc(17 * var(--px)) calc(8 * var(--px)) calc(12 * var(--px));
   background: var(--panel); border: var(--px) solid var(--gold-dim);
 }
-.ability kbd { flex-shrink: 0; }
 .ability:not(.cooling) { animation: ready 0.36s steps(3) both; }
 @keyframes ready { from { border-color: var(--gold); box-shadow: 0 0 0 calc(2 * var(--px)) rgba(201, 168, 106, 0.45); } }
 .ability-icon {

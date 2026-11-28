@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ABILITY_ATLAS, COOLDOWN_STEPS, type AbilityState } from './game/abilities';
 import { Game } from './game/Game';
 import { CHAMPIONS, type Champion } from './game/champions';
@@ -100,8 +100,22 @@ function ChampionMenu({ current, onPick, onClose }: { current: string; onPick: (
 /** One box per ability, styled as the interaction prompt; a grey cover recedes downward in steps over the cooldown. */
 function Abilities({ abilities }: { abilities: AbilityState[] }) {
   const { src, cell, columns, rows } = ABILITY_ATLAS, k = ICON_SIZE / cell;
+  const bar = useRef<HTMLDivElement>(null);
+  const names = abilities.map(a => a.name).join();
+  // A bar wider than the window (four boxes at a large UI scale) shrinks whole, rather than clipping its names.
+  useLayoutEffect(() => {
+    const el = bar.current!;
+    const fit = () => {
+      el.style.zoom = '';
+      const room = window.innerWidth * 0.96, width = el.getBoundingClientRect().width;
+      if (width > room) el.style.zoom = String(room / width);
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [names]);
   return (
-    <div className="abilities">
+    <div className="abilities" ref={bar}>
       {abilities.map(a => (
         <div key={a.id} className={a.step ? 'ability cooling' : 'ability'}>
           <kbd>{a.input}</kbd>
