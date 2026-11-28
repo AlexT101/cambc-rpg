@@ -1,0 +1,43 @@
+// Headless screenshots for checking the renderer: node scripts/shot.mjs [query] [out-prefix] [keys...]
+// Each key arg holds that key for ~0.6 s before the next screenshot (e.g. "d" "w+d").
+import { chromium } from 'playwright-core';
+
+const [query = '', prefix = 'shot', ...moves] = process.argv.slice(2);
+const browser = await chromium.launch({ channel: 'chrome', args: (process.env.SWIFTSHADER ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=d3d11', '--enable-gpu']).concat(['--ignore-gpu-blocklist']) });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/GPU stall/.test(m.text())) console.log(`[${m.type()}]`, m.text()); });
+page.on('requestfailed', r => console.log('[requestfailed]', r.url()));
+page.on('response', r => { if (r.status() >= 400) console.log('[http', r.status() + ']', r.url()); });
+page.on('pageerror', e => console.log('[pageerror]', e.message));
+await page.goto(`http://localhost:5173/${query}`);
+const t0 = Date.now();
+try {
+  await page.waitForFunction(() => window.game && !document.querySelector('.loading'), null, { timeout: 90000 });
+} catch (e) {
+  console.log('stuck at:', await page.evaluate(() => document.querySelector('.loading')?.textContent));
+  await page.screenshot({ path: `${prefix}-stuck.png` });
+  throw e;
+}
+console.log('loaded in', Date.now() - t0, 'ms');
+await page.waitForTimeout(1800);
+await page.screenshot({ path: `${prefix}-0.png` });
+let i = 1;
+for (const move of moves) {
+  if (move.startsWith('press:')) {
+    await page.keyboard.press(move.slice(6));
+    await page.waitForTimeout(1600);
+    await page.screenshot({ path: `${prefix}-${i++}.png` });
+    continue;
+  }
+  if (move.startsWith('eval:')) {
+    console.log(await page.evaluate(move.slice(5)));
+    continue;
+  }
+  const keys = move.split('+');
+  for (const k of keys) await page.keyboard.down(k);
+  await page.waitForTimeout(600);
+  for (const k of keys) await page.keyboard.up(k);
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${prefix}-${i++}.png` });
+}
+await browser.close();

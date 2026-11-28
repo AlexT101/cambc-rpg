@@ -1,0 +1,6 @@
+node_modules/
+dist/
+# Extracted from the local cambc visualiser by `npm run extract`
+public/assets/
+public/vendor/
+*.tsbuildinfo

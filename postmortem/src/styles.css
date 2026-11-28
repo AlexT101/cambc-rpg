@@ -1,0 +1,61 @@
+:root {
+  --void: #0d0e12;
+  --gold: #c9a86a;
+  --gold-dim: #7d6741;
+  --ink: #ece6d6;
+  --panel: rgba(14, 15, 20, 0.92);
+  --pixel: 'Silkscreen', ui-monospace, monospace;
+  --serif: 'Cormorant Garamond', Georgia, serif;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; background: var(--void); overflow: hidden; }
+body { color: var(--ink); font-family: var(--serif); -webkit-font-smoothing: antialiased; }
+
+.stage, .stage canvas { position: fixed; inset: 0; display: block; }
+.vignette {
+  position: fixed; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 85% 80% at 50% 50%, transparent 70%, rgba(5, 6, 9, 0.3) 100%);
+}
+
+.loading {
+  position: fixed; inset: 0; display: grid; place-items: center;
+  font-family: var(--pixel); font-size: 14px; letter-spacing: 0.08em; color: var(--gold);
+}
+.loading span { animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+
+.hud { position: fixed; left: 28px; top: 22px; pointer-events: none; }
+.title { font-size: 26px; font-weight: 600; letter-spacing: 0.02em; }
+.title span { font-size: 16px; color: var(--gold); font-weight: 500; }
+.keys { margin-top: 4px; font-family: var(--pixel); font-size: 10px; letter-spacing: 0.06em; opacity: 0.55; }
+
+.prompt {
+  position: fixed; left: 50%; bottom: 13%; transform: translateX(-50%);
+  font-family: var(--pixel); font-size: 12px; letter-spacing: 0.06em;
+  padding: 8px 14px; background: var(--panel); border: 1px solid var(--gold-dim);
+  animation: rise 0.25s ease-out;
+}
+kbd {
+  display: inline-block; min-width: 20px; padding: 1px 5px; margin-right: 6px; text-align: center;
+  border: 1px solid var(--gold); color: var(--gold); font-family: var(--pixel); font-size: 11px;
+}
+
+.dialogue {
+  position: fixed; left: 50%; bottom: 5%; transform: translateX(-50%);
+  width: min(860px, 92vw); display: flex; gap: 18px; align-items: stretch;
+  padding: 16px; background: var(--panel);
+  border: 2px solid var(--gold-dim); box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(201, 168, 106, 0.25);
+  animation: rise 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.portrait {
+  position: relative; flex: 0 0 112px; height: 112px; border-radius: 50%; overflow: hidden;
+  border: 3px solid var(--gold); box-shadow: 0 0 0 3px #1a1710;
+}
+.portrait img { position: absolute; max-width: none; }
+.speech { position: relative; flex: 1; min-height: 112px; }
+.speaker { font-family: var(--pixel); font-size: 13px; letter-spacing: 0.1em; color: var(--gold); text-transform: uppercase; }
+.speech p { margin: 8px 0 0; font-size: 22px; line-height: 1.35; }
+.next { position: absolute; right: 2px; bottom: 0; color: var(--gold); font-size: 12px; animation: pulse 0.9s infinite; }
+
+@keyframes rise { from { opacity: 0; transform: translate(-50%, 10px); } }
