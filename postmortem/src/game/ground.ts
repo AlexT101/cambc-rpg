@@ -1,4 +1,5 @@
 import { ART_RES, CLIFF_ROWS, type LandMask } from './landmask';
+import { rng } from './noise';
 import { Tile, type Island, type World } from './world';
 
 export interface BakedGround {
@@ -13,14 +14,14 @@ const RIM = 0.62;
 const RIM_EAST = 0.74;
 
 /** Bump when the bake or the coastline cut changes, so stale pre-baked images are ignored. */
-const BAKE_VERSION = 3;
+const BAKE_VERSION = 4;
 
 /** A key for an island's ground image: its place, tiles and palette, and the resolution (FNV-1a). */
 export function groundKey(world: World, island: Island, resolution: number): string {
   let h = 0x811c9dc5;
   const mix = (v: number) => { h ^= v & 255; h = Math.imul(h, 0x01000193); };
   const { x0, y0, width, height, theme } = island;
-  for (const c of `${BAKE_VERSION}|${resolution}|${width}x${height}@${x0},${y0}|${JSON.stringify(theme.palette)}`) mix(c.charCodeAt(0));
+  for (const c of `${BAKE_VERSION}|${resolution}|${width}x${height}@${x0},${y0}|${JSON.stringify(theme.palette)}|${JSON.stringify(world.seam)}`) mix(c.charCodeAt(0));
   for (let y = y0; y < y0 + height; y++) for (let x = x0; x < x0 + width; x++) mix(world.at(x, y));
   return (h >>> 0).toString(16).padStart(8, '0');
 }
@@ -74,40 +75,128 @@ export async function bakeGround(world: World, land: LandMask, island: Island, r
 
   const { width, height, data } = result.pixels;
   const tpt = result.texelsPerTile;
-  // Darken the coast's outermost pixel on the art-pixel grid where it faces north, east or west; south-facing coast
-  // runs on into the cliff's grass lip. The game cuts the coast with a stencil on the same grid, which stays crisp
-  // at any zoom; here one art pixel past it is filled with its neighbour's colour, so filtering never reaches
-  // transparent texels inside the cut.
   const R = ART_RES, AW = island.width * R, AH = island.height * R;
-  const art = land.raster(x0, y0, island.width, island.height + CLIFF_ROWS);
-  const solid = (ax: number, ay: number) => ax >= 0 && ay >= 0 && ax < AW && ay < AH && art[ay * AW + ax] === 1;
-  const artX = (px: number) => Math.floor(((px + 0.5) / tpt) * R);
-  for (let py = 0; py < height; py++) {
-    const ay = artX(py);
-    for (let px = 0; px < width; px++) {
-      const ax = artX(px), i = (py * width + px) * 4;
-      if (!solid(ax, ay)) continue;
-      const rim = !solid(ax - 1, ay) || !solid(ax, ay - 1) ? RIM : !solid(ax + 1, ay) ? RIM_EAST : 1;
-      data[i] *= rim; data[i + 1] *= rim; data[i + 2] *= Math.min(1, rim * 1.08);
+  // The worker paints at up to twice the art grid. Each art pixel keeps the one of its texels that stands out most
+  // from the texels round it, so the grass's one-texel strokes survive as one-pixel strokes rather than averaging
+  // away; the result is then snapped to a small palette fitted to the image, so it steps in flat colours.
+  const lum = new Float32Array(width * height);
+  for (let i = 0; i < width * height; i++) lum[i] = data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11;
+  const rgb = new Float32Array(AW * AH * 3);
+  const span = (a: number, size: number) => {
+    const lo = Math.min(size - 1, Math.floor((a * tpt) / R));
+    return [lo, Math.max(lo + 1, Math.min(size, Math.floor(((a + 1) * tpt) / R)))];
+  };
+  for (let ay = 0; ay < AH; ay++) {
+    const [ty0, ty1] = span(ay, height), [my0] = span(ay - 1, height), [, my2] = span(ay + 1, height);
+    for (let ax = 0; ax < AW; ax++) {
+      const [tx0, tx1] = span(ax, width), [mx0] = span(ax - 1, width), [, mx2] = span(ax + 1, width);
+      let around = 0, n = 0;
+      for (let ty = Math.max(0, my0); ty < my2; ty++) for (let tx = Math.max(0, mx0); tx < mx2; tx++) { around += lum[ty * width + tx]; n++; }
+      around /= n;
+      let best = ty0 * width + tx0, far = -1;
+      for (let ty = ty0; ty < ty1; ty++) for (let tx = tx0; tx < tx1; tx++) {
+        const d = Math.abs(lum[ty * width + tx] - around);
+        if (d > far) { far = d; best = ty * width + tx; }
+      }
+      const o = (ay * AW + ax) * 3;
+      rgb[o] = data[best * 4]; rgb[o + 1] = data[best * 4 + 1]; rgb[o + 2] = data[best * 4 + 2];
     }
   }
-  const step = Math.round(tpt / R);
-  for (let py = 0; py < height; py++) {
-    const ay = artX(py);
-    for (let px = 0; px < width; px++) {
-      const ax = artX(px), i = (py * width + px) * 4;
-      if (solid(ax, ay)) continue;
-      const [dx, dy] = solid(ax + 1, ay) ? [1, 0] : solid(ax - 1, ay) ? [-1, 0] : solid(ax, ay + 1) ? [0, 1] : solid(ax, ay - 1) ? [0, -1] : [0, 0];
-      const sx = px + dx * step, sy = py + dy * step;
-      if ((!dx && !dy) || sx < 0 || sy < 0 || sx >= width || sy >= height) { data[i + 3] = 0; continue; }
-      const j = (sy * width + sx) * 4;
-      data[i] = data[j]; data[i + 1] = data[j + 1]; data[i + 2] = data[j + 2]; data[i + 3] = 255;
-    }
+
+  const WW = world.width * R, art = land.raster(0, 0, world.width, world.height + CLIFF_ROWS);
+  const solid = (ax: number, ay: number) => {
+    const wx = ax + x0 * R, wy = ay + y0 * R;
+    return wx >= 0 && wy >= 0 && wx < WW && art[wy * WW + wx] === 1;
+  };
+  // The texture is cut to the art-pixel coastline, and to the pixels this island owns across a land bridge.
+  const owned = new Uint8Array(AW * AH);
+  for (let ay = 0; ay < AH; ay++) for (let ax = 0; ax < AW; ax++)
+    owned[ay * AW + ax] = +(solid(ax, ay) && world.islandAt(x0 + (ax + 0.5) / R, y0 + (ay + 0.5) / R) === island);
+  const flat = quantize(rgb, owned, PALETTE_SIZE);
+
+  // Darken the coast's outermost pixel where it faces north, east or west; south-facing coast runs on into the
+  // cliff's grass lip.
+  const pixels = new Uint8ClampedArray(AW * AH * 4);
+  for (let ay = 0; ay < AH; ay++) for (let ax = 0; ax < AW; ax++) {
+    const i = ay * AW + ax;
+    if (!owned[i]) continue;
+    const rim = !solid(ax - 1, ay) || !solid(ax, ay - 1) ? RIM : !solid(ax + 1, ay) ? RIM_EAST : 1;
+    pixels[i * 4] = flat[i * 3] * rim; pixels[i * 4 + 1] = flat[i * 3 + 1] * rim; pixels[i * 4 + 2] = flat[i * 3 + 2] * Math.min(1, rim * 1.08);
+    pixels[i * 4 + 3] = 255;
   }
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const image = new ImageData(new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength), width, height);
-  canvas.getContext('2d')!.putImageData(image, 0, 0);
-  return { image: canvas, texelsPerTile: tpt };
+  canvas.width = AW;
+  canvas.height = AH;
+  canvas.getContext('2d')!.putImageData(new ImageData(pixels, AW, AH), 0, 0);
+  return { image: canvas, texelsPerTile: R };
+}
+
+/** Colours in each island's ground palette. */
+const PALETTE_SIZE = 20;
+
+/** sRGB (0-255) to OKLab, where distances track perceived difference. */
+function oklab(r: number, g: number, b: number, out: Float32Array, o: number) {
+  const lin = (c: number) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  const R = lin(r), G = lin(g), B = lin(b);
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  out[o] = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  out[o + 1] = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  out[o + 2] = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+}
+
+/**
+ * Snaps every masked pixel to the nearest of `k` colours found by k-means in OKLab over a sample of them. Each
+ * colour is the mean of the pixels it took, so the palette is the image's own.
+ */
+function quantize(rgb: Float32Array, mask: Uint8Array, k: number): Float32Array {
+  const n = mask.length, lab = new Float32Array(n * 3), out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) if (mask[i]) oklab(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], lab, i * 3);
+  const sample: number[] = [];
+  for (let i = 0, step = Math.max(1, Math.floor(n / 80000)); i < n; i += step) if (mask[i]) sample.push(i);
+  if (!sample.length) return out;
+  const cent = new Float32Array(k * 3);
+  const d2 = (i: number, c: number) => {
+    const a = lab[i * 3] - cent[c * 3], b = lab[i * 3 + 1] - cent[c * 3 + 1], d = lab[i * 3 + 2] - cent[c * 3 + 2];
+    return a * a + b * b + d * d;
+  };
+  const nearest = (i: number) => {
+    let best = 0, bd = Infinity;
+    for (let c = 0; c < k; c++) { const d = d2(i, c); if (d < bd) { bd = d; best = c; } }
+    return best;
+  };
+  // k-means++ seeding on a fixed sequence, so a rebake reproduces the image.
+  const rand = rng(0x5eed);
+  const far = new Float32Array(sample.length).fill(Infinity);
+  for (let c = 0; c < k; c++) {
+    let pick = sample[0];
+    if (c) {
+      let r = rand() * far.reduce((a, v) => a + v, 0);
+      for (let j = 0; j < sample.length; j++) if ((r -= far[j]) <= 0) { pick = sample[j]; break; }
+    }
+    cent.set(lab.subarray(pick * 3, pick * 3 + 3), c * 3);
+    for (let j = 0; j < sample.length; j++) far[j] = Math.min(far[j], d2(sample[j], c));
+  }
+  for (let iter = 0; iter < 12; iter++) {
+    const sum = new Float64Array(k * 4);
+    for (const i of sample) {
+      const c = nearest(i);
+      for (let j = 0; j < 3; j++) sum[c * 4 + j] += lab[i * 3 + j];
+      sum[c * 4 + 3]++;
+    }
+    for (let c = 0; c < k; c++) if (sum[c * 4 + 3]) for (let j = 0; j < 3; j++) cent[c * 3 + j] = sum[c * 4 + j] / sum[c * 4 + 3];
+  }
+  const assign = new Int32Array(n).fill(-1), colour = new Float64Array(k * 4);
+  for (let i = 0; i < n; i++) {
+    if (!mask[i]) continue;
+    const c = (assign[i] = nearest(i));
+    for (let j = 0; j < 3; j++) colour[c * 4 + j] += rgb[i * 3 + j];
+    colour[c * 4 + 3]++;
+  }
+  for (let i = 0; i < n; i++) {
+    const c = assign[i];
+    if (c >= 0) for (let j = 0; j < 3; j++) out[i * 3 + j] = Math.round(colour[c * 4 + j] / colour[c * 4 + 3]);
+  }
+  return out;
 }

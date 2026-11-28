@@ -7,7 +7,11 @@ import { bakeGround, groundKey, loadBakedGround, toCanvas, type BakedGround } fr
 import { clamp, lerp, periodicFbm } from './noise';
 import { buildCliffs, buildWalls, buildWallShadows } from './terrain';
 import { Body } from './breath';
+import { champion } from './champions';
+import { abilitiesFor, COOLDOWN_STEPS, type Ability, type AbilityState, type DashAbility, type GroundAbility } from './abilities';
+import { chirp, dashTrail, DASH_MOTION, IMPACT_SHAKE, type Effect, type EffectContext, type Point } from './effects';
 import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
+import { THEMES } from './themes';
 import { generateWorld, type Entity, type World } from './world';
 
 const VOID_COLOR = 0x0d0e12;
@@ -18,11 +22,16 @@ const SIGHT_RADIUS = 6.5;
 const STEP_MS = 180;
 /** Seconds per breath for creatures standing still. */
 const BREATH_PERIOD = 3.2;
+/** Camps, which the game's area spells hit; the monsters among them also flinch red. */
+const CAMPS = new Set(['wolf', 'elk', 'golem-sprite', 'monolith', 'gem-cluster', 'gold-cluster']);
+const MONSTERS = new Set(['wolf', 'elk', 'golem-sprite', 'monolith']);
 
 export interface GameCallbacks {
   onStatus(status: string | null): void;
   onPrompt(entity: Entity | null): void;
   onInteract(entity: Entity): void;
+  /** Called when the champion's abilities or a cooldown's step change. */
+  onAbilities(abilities: AbilityState[]): void;
 }
 
 interface Unit {
@@ -35,6 +44,8 @@ interface Unit {
   bob: number;
   extra?: Sprite;
 }
+
+type Move = { fx: number; fy: number; tx: number; ty: number; t: number; dur: number; dash?: boolean };
 
 export class Game {
   private app = new Application();
@@ -50,10 +61,15 @@ export class Game {
   private zoom = 1;
   private cam = { x: 0, y: 0 };
   private keys = new Set<string>();
-  private move: { fx: number; fy: number; tx: number; ty: number; t: number; dur: number } | null = null;
+  private move: Move | null = null;
+  /** Issac, walking a step behind Cassi. */
+  private partner: { unit: Unit; tile: { x: number; y: number }; facing: number; move: Move | null; breath: number } | null = null;
+  private champ = 'Prism';
   private tile = { x: 0, y: 0 };
   private facing = 1;
   private time = 0;
+  /** The player's breath, in cycles: it only advances while standing, so a step holds the breath where it is. */
+  private playerBreath = 0;
   private paused = false;
   private prompt: Entity | null = null;
   private fog!: FogOfWar;
@@ -64,6 +80,14 @@ export class Game {
   private clouds!: TilingSprite;
   private motes: { g: Graphics; x: number; y: number; vx: number; vy: number; phase: number; depth: number }[] = [];
   private sparkles: { g: Graphics; x: number; y: number; life: number; vy: number }[] = [];
+  /** Game time (s) each ability is ready again, by id. */
+  private readyAt = new Map<string, number>();
+  private shown: { character: string; steps: number[] } | null = null;
+  /** A cast clicked mid-step, made when the step lands. */
+  private queued: { ability: Ability; tile: Point } | null = null;
+  private effects: { effect: Effect; t: number; onImpact?: () => void }[] = [];
+  /** Units hit, with the game time the hit landed. */
+  private hits = new Map<Unit, number>();
 
   constructor(private host: HTMLElement, private callbacks: GameCallbacks) {
     this.start().catch(e => {
@@ -76,7 +100,9 @@ export class Game {
     const params = new URLSearchParams(location.search);
     this.fogEnabled = params.get('fog') !== '0';
     const resolution = Number(params.get('res') ?? 100);
-    this.world = generateWorld(Number(params.get('seed') ?? 7));
+    // ?theme=autumn,snow repaints the islands, in order, in other maps' themes (see themes.ts).
+    const themes = params.get('theme')?.split(',').map(n => THEMES[n.toLowerCase()]).filter(t => t);
+    this.world = generateWorld(Number(params.get('seed') ?? 7), themes?.length ? themes : undefined);
     const islands = this.world.islands;
     // Every download starts at once, overlapping each other and the renderer's start-up.
     const atlases = Atlases.load();
@@ -103,19 +129,21 @@ export class Game {
       }
       grounds.push(ground);
     }
-    // For scripts/bake.mjs.
-    this.exportGround = () => grounds.map((g, n) => ({ key: keys[n], url: toCanvas(g.image).toDataURL('image/webp', 0.92) }));
+    // For scripts/bake.mjs. Chrome writes WebP losslessly at quality 1, keeping the ground's flat palette exact.
+    this.exportGround = () => grounds.map((g, n) => ({ key: keys[n], url: toCanvas(g.image).toDataURL('image/webp', 1) }));
     if (this.destroyed) return;
 
     this.buildBackdrop();
     const stage = this.app.stage;
     stage.addChild(this.camera);
 
-    for (const island of islands) this.camera.addChild(buildCliffs(this.world, land, island));
+    this.camera.addChild(buildCliffs(this.world, land));
     const coast = this.coastline(land);
     const groundLayer = new Container();
     islands.forEach((island, n) => {
-      const sprite = new Sprite(Texture.from(grounds[n].image));
+      const texture = Texture.from(grounds[n].image);
+      texture.source.scaleMode = 'nearest';
+      const sprite = new Sprite(texture);
       sprite.scale.set(B / grounds[n].texelsPerTile);
       sprite.position.set(island.x0 * B, island.y0 * B);
       groundLayer.addChild(sprite);
@@ -143,6 +171,8 @@ export class Game {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    this.app.canvas.addEventListener('pointerdown', this.onPointerDown);
+    this.app.canvas.addEventListener('contextmenu', this.onContextMenu);
     this.app.ticker.add(t => this.update(t.deltaMS / 1000));
     this.updateFov(true);
     this.updatePrompt();
@@ -155,10 +185,52 @@ export class Game {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
-    try { this.app.destroy(true, { children: true }); } catch { /* not initialised yet */ }
+    try {
+      this.app.canvas.removeEventListener('pointerdown', this.onPointerDown);
+      this.app.canvas.removeEventListener('contextmenu', this.onContextMenu);
+      this.app.destroy(true, { children: true });
+    } catch { /* not initialised yet */ }
   }
 
-  setPaused(paused: boolean) { this.paused = paused; this.keys.clear(); }
+  setPaused(paused: boolean) { this.paused = paused; this.keys.clear(); this.queued = null; }
+
+  /** The player's champion, by its display name in `CHAMPIONS`. */
+  get character() { return this.champ; }
+  /** The player's sprite, which keys the ability table. */
+  private get sprite() { return champion(this.champ)!.sprite; }
+
+  /** Swaps the player's body for another champion's, keeping its place, facing and breath. */
+  setCharacter(name: string) {
+    const c = champion(name);
+    if (!c || !this.player || name === this.champ) return;
+    this.champ = name;
+    const old = this.player;
+    const p = this.addUnit(c.sprite, this.tile.x, this.tile.y);
+    Object.assign(p, { x: old.x, y: old.y, bob: old.bob });
+    this.placeUnit(p, 0);
+    p.sprite.scale.set(this.facing * (B / 40), B / 40);
+    this.dropUnit(old);
+    this.player = p;
+    this.setPartner(c.partner);
+  }
+
+  private setPartner(sprite?: string) {
+    if (this.partner) this.dropUnit(this.partner.unit);
+    this.partner = null;
+    if (!sprite) return;
+    // Behind the player if there's room, else beside it.
+    const { x, y } = this.tile, f = this.facing;
+    const spot = [[-f, 0], [-f, 1], [-f, -1], [0, 1], [0, -1], [f, 1], [f, -1], [f, 0]].find(([dx, dy]) => this.world.walkable(x + dx, y + dy));
+    if (!spot) return;
+    const tile = { x: x + spot[0], y: y + spot[1] };
+    this.partner = { unit: this.addUnit(sprite, tile.x, tile.y, f < 0), tile, facing: f, move: null, breath: 0 };
+  }
+
+  private dropUnit(u: Unit) {
+    u.sprite.destroy({ children: true });
+    u.shadow.destroy();
+    u.extra?.destroy();
+  }
 
   // ------------------------------------------------------------------ setup
 
@@ -212,35 +284,33 @@ export class Game {
   /** The islands' land on the art-pixel grid, the outline the ground is cut to, in runs along each row. */
   private coastline(land: LandMask): GraphicsContext {
     const g = new GraphicsContext();
-    const px = B / ART_RES;
-    for (const island of this.world.islands) {
-      const W = island.width * ART_RES, H = island.height * ART_RES;
-      const solid = land.raster(island.x0, island.y0, island.width, island.height + CLIFF_ROWS);
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        if (!solid[y * W + x]) continue;
-        const from = x;
-        while (x + 1 < W && solid[y * W + x + 1]) x++;
-        g.rect(island.x0 * B + from * px, island.y0 * B + y * px, (x + 1 - from) * px, px);
-      }
+    const px = B / ART_RES, W = this.world.width * ART_RES, H = (this.world.height + CLIFF_ROWS) * ART_RES;
+    const solid = land.raster(0, 0, this.world.width, this.world.height + CLIFF_ROWS);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (!solid[y * W + x]) continue;
+      const from = x;
+      while (x + 1 < W && solid[y * W + x + 1]) x++;
+      g.rect(from * px, y * px, (x + 1 - from) * px, px);
     }
     return g.fill(0xffffff);
   }
 
-  /** Slow cloud shadows drifting over the ground. */
+  /** Slow cloud shadows drifting over the ground, on the art-pixel grid in two flat steps like the ground. */
   private buildClouds(coast: GraphicsContext) {
-    const N = 256, period = 4;
+    const tiles = 16, N = tiles * ART_RES, period = 4;
     const c = document.createElement('canvas');
     c.width = c.height = N;
     const ctx = c.getContext('2d')!;
     const img = ctx.createImageData(N, N);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const v = periodicFbm((x / N) * period, (y / N) * period, period, 11, 5);
-      const a = clamp((v - 0.52) * 5, 0, 1);
-      img.data[(y * N + x) * 4 + 3] = a * 255;
+      img.data[(y * N + x) * 4 + 3] = v > 0.62 ? 255 : v > 0.55 ? 128 : 0;
     }
     ctx.putImageData(img, 0, 0);
-    this.clouds = new TilingSprite({ texture: Texture.from(c), width: this.world.width * B, height: this.world.height * B });
-    this.clouds.tileScale.set(B * 16 / N);
+    const texture = Texture.from(c);
+    texture.source.scaleMode = 'nearest';
+    this.clouds = new TilingSprite({ texture, width: this.world.width * B, height: this.world.height * B });
+    this.clouds.tileScale.set(B / ART_RES);
     this.clouds.tint = 0x0a1408;
     this.clouds.alpha = 0.16;
     // Only over land.
@@ -285,6 +355,17 @@ export class Game {
   };
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.key.toLowerCase());
   private onBlur = () => this.keys.clear();
+  private onContextMenu = (e: Event) => e.preventDefault();
+
+  private onPointerDown = (e: PointerEvent) => {
+    const ability = abilitiesFor(this.sprite).find(a => a.button === e.button);
+    if (!ability || this.paused) return;
+    e.preventDefault();
+    const r = this.app.canvas.getBoundingClientRect(), s = this.camera.scale.x;
+    const tile = { x: Math.floor((e.clientX - r.left - this.camera.position.x) / s / B), y: Math.floor((e.clientY - r.top - this.camera.position.y) / s / B) };
+    if (this.move) this.queued = { ability, tile };
+    else this.cast(ability, tile);
+  };
 
   private heldDirection(): [number, number] {
     const k = this.keys;
@@ -299,11 +380,17 @@ export class Game {
     dt = Math.min(dt, 0.05);
     this.time += dt;
     this.stepPlayer(dt);
+    this.stepPartner(dt);
     this.updateCamera(dt);
-    this.animateUnits();
+    this.animateUnits(dt);
+    this.updateEffects(dt);
+    this.updateHits();
+    this.updateAbilityHud();
     const view = this.viewRect();
     this.foliage.update(this.time, dt, { x: this.player.x, y: this.player.y }, view);
-    this.clouds.tilePosition.set(this.time * 9, this.time * 4);
+    // Whole art pixels, so the clouds' steps stay on the ground's grid as they drift.
+    const px = B / ART_RES;
+    this.clouds.tilePosition.set(Math.round((this.time * 9) / px) * px, Math.round((this.time * 4) / px) * px);
     this.fog.update(dt, this.time, view);
     this.updateMotes(dt);
     this.updateSparkles(dt, view);
@@ -317,14 +404,18 @@ export class Game {
       const t = Math.min(1, m.t);
       p.x = lerp(m.fx, m.tx, t);
       p.y = lerp(m.fy, m.ty, t);
-      const hop = Math.sin(Math.PI * t) * B * 0.16;
-      this.placeUnit(p, hop);
+      // A dash slides flat, as the visualiser's does; a step hops.
+      const bounce = m.dash ? 0 : Math.sin(Math.PI * t);
+      this.placeUnit(p, bounce * B * 0.16);
       const s = B / 40;
-      p.sprite.scale.set(this.facing * s * (1 + 0.06 * Math.sin(Math.PI * t)), s * (1 - 0.05 * Math.sin(Math.PI * t)));
+      p.sprite.scale.set(this.facing * s * (1 + 0.06 * bounce), s * (1 - 0.05 * bounce));
       if (m.t >= 1) {
         this.move = null;
         this.updateFov();
         this.updatePrompt();
+        const q = this.queued;
+        this.queued = null;
+        if (q && !this.paused) this.cast(q.ability, q.tile);
       }
       if (this.move) return;
     }
@@ -340,8 +431,29 @@ export class Game {
     }
     if (dx) this.facing = dx;
     this.tile = { x: x + dx, y: y + dy };
-    p.sprite.breathe(0);
     this.move = { fx: p.x, fy: p.y, tx: (this.tile.x + 0.5) * B, ty: (this.tile.y + 0.72) * B, t: 0, dur: dx && dy ? STEP_MS * 1.3 : STEP_MS };
+    this.follow(x, y, this.move.dur);
+  }
+
+  /** The partner steps into the tile the player just left, in time with it. */
+  private follow(x: number, y: number, dur: number, dash = false) {
+    const f = this.partner;
+    if (!f || (f.tile.x === x && f.tile.y === y)) return;
+    if (x !== f.tile.x) f.facing = Math.sign(x - f.tile.x);
+    f.tile = { x, y };
+    f.move = { fx: f.unit.x, fy: f.unit.y, tx: (x + 0.5) * B, ty: (y + 0.72) * B, t: 0, dur, dash };
+  }
+
+  private stepPartner(dt: number) {
+    const f = this.partner, m = f?.move;
+    if (!f || !m) return;
+    m.t += (dt * 1000) / m.dur;
+    const t = Math.min(1, m.t), u = f.unit, s = B / 40, arc = m.dash ? 0 : Math.sin(Math.PI * t);
+    u.x = lerp(m.fx, m.tx, t);
+    u.y = lerp(m.fy, m.ty, t);
+    this.placeUnit(u, arc * B * 0.16);
+    u.sprite.scale.set(f.facing * s * (1 + 0.06 * arc), s * (1 - 0.05 * arc));
+    if (m.t >= 1) f.move = null;
   }
 
   private updateCamera(dt: number) {
@@ -360,15 +472,22 @@ export class Game {
     return { x0: x0 - B, y0: y0 - B, x1: x0 + width / s + B, y1: y0 + height / s + 2 * B };
   }
 
-  private animateUnits() {
+  private animateUnits(dt: number) {
     for (const u of this.units) {
       if (u.entity?.sprite === 'altar') u.sprite.position.y = u.y - B * (0.08 + 0.05 * Math.cos(this.time * 1.6));
-      else this.breathe(u, this.time / BREATH_PERIOD);
+      // Each creature breathes at its own tempo, within 8% of the period, so neighbours drift in and out of step.
+      else this.breathe(u, this.time / (BREATH_PERIOD * (0.92 + 0.016 * u.bob)));
     }
-    // The player holds its breath mid-step.
     if (!this.move) {
       this.player.sprite.scale.set(this.facing * (B / 40), B / 40);
-      this.breathe(this.player, this.time / (BREATH_PERIOD * 0.85));
+      this.playerBreath += dt / (BREATH_PERIOD * 0.85);
+      this.breathe(this.player, this.playerBreath);
+    }
+    const f = this.partner;
+    if (f && !f.move) {
+      f.unit.sprite.scale.set(f.facing * (B / 40), B / 40);
+      f.breath += dt / (BREATH_PERIOD * 0.85);
+      this.breathe(f.unit, f.breath);
     }
   }
 
@@ -383,6 +502,115 @@ export class Game {
     for (const e of this.world.entities)
       if (e.label && Math.max(Math.abs(e.x - this.tile.x), Math.abs(e.y - this.tile.y)) <= 1) found = e;
     if (found !== this.prompt) { this.prompt = found; this.callbacks.onPrompt(found); }
+  }
+
+  // ------------------------------------------------------------------ abilities
+
+  /** Casts toward a tile if the ability is ready; returns whether it went off. */
+  cast(ability: Ability, tile: Point): boolean {
+    if (this.time < (this.readyAt.get(ability.id) ?? 0)) return false;
+    if (!(ability.kind === 'ground' ? this.castGround(ability, tile) : this.dash(ability, tile))) return false;
+    this.readyAt.set(ability.id, this.time + ability.cooldown);
+    return true;
+  }
+
+  private get effectContext(): EffectContext {
+    const w = this.world;
+    return {
+      atlases: this.atlases,
+      layer: this.sorted,
+      visible: p => !this.fogEnabled || !!this.visible[Math.round(p.y) * w.width + Math.round(p.x)],
+    };
+  }
+
+  /** Clicks beyond range land at the range's edge, on the line toward the click. Walls and sight don't block it. */
+  private castGround(ability: GroundAbility, click: Point): boolean {
+    const { x, y } = this.tile;
+    let dx = click.x - x, dy = click.y - y;
+    const d = Math.max(Math.abs(dx), Math.abs(dy));
+    if (d > ability.range) { dx = Math.round((dx * ability.range) / d); dy = Math.round((dy * ability.range) / d); }
+    const tx = x + dx, ty = y + dy;
+    if (!this.world.isLand(tx, ty)) return false;
+    if (dx) this.facing = Math.sign(dx);
+    const tiles: Point[] = [];
+    for (let j = -ability.radius; j <= ability.radius; j++)
+      for (let i = -ability.radius; i <= ability.radius; i++) if (this.world.isLand(tx + i, ty + j)) tiles.push({ x: tx + i, y: ty + j });
+    // From the caster's sprite centre, as the visualiser's origin; the feet sit 0.22 of a tile below the tile centre.
+    const f = this.player.frame;
+    const origin = { x, y: y + 0.22, offsetX: ((f.width / 2 - f.anchorX) / 40) * this.facing, offsetY: (f.anchorY - f.height / 2) / 40 };
+    const hit = this.units.filter(u => u.entity && CAMPS.has(u.entity.sprite) && tiles.some(t => t.x === u.entity!.x && t.y === u.entity!.y));
+    this.effects.push({ effect: ability.effect(this.effectContext, origin, tiles), t: 0, onImpact: () => { for (const u of hit) this.hits.set(u, this.time); } });
+    return true;
+  }
+
+  /**
+   * The game's dash: up to `range` king steps to a free tile, crossing anything but walls and camps (the void counts
+   * as a hole). Lands on the tile clicked or, failing that, the reachable one nearest it.
+   */
+  private dash(ability: DashAbility, click: Point): boolean {
+    const w = this.world, from = this.tile;
+    const camp = (x: number, y: number) => { const id = w.entityAt(x, y); return id >= 0 && CAMPS.has(w.entities[id].sprite); };
+    const seen = new Set([`${from.x},${from.y}`]);
+    let frontier = [from], best: Point | null = null, bestScore = Infinity;
+    const far = (p: Point) => Math.hypot(p.x - click.x, p.y - click.y);
+    for (let step = 0; step < ability.range; step++) {
+      const next: Point[] = [];
+      for (const p of frontier) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const q = { x: p.x + dx, y: p.y + dy }, key = `${q.x},${q.y}`;
+        if (seen.has(key) || !w.inBounds(q.x, q.y) || w.isWall(q.x, q.y) || camp(q.x, q.y)) continue;
+        seen.add(key);
+        next.push(q);
+        // Nearest the click first, then farthest from the start.
+        const score = far(q) - Math.hypot(q.x - from.x, q.y - from.y) * 1e-3;
+        if (w.walkable(q.x, q.y) && score < bestScore) { best = q; bestScore = score; }
+      }
+      frontier = next;
+    }
+    if (!best || far(best) >= far(from)) return false;
+    const p = this.player;
+    if (best.x !== from.x) this.facing = Math.sign(best.x - from.x);
+    this.tile = best;
+    this.move = { fx: p.x, fy: p.y, tx: (best.x + 0.5) * B, ty: (best.y + 0.72) * B, t: 0, dur: DASH_MOTION.durationMs, dash: true };
+    this.follow(from.x, from.y, DASH_MOTION.durationMs, true);
+    const feet = (t: Point) => ({ x: t.x, y: t.y + 0.22 });
+    this.effects.push({ effect: dashTrail(this.effectContext, p.frame, this.facing, feet(from), feet(best)), t: 0 });
+    return true;
+  }
+
+  private updateEffects(dt: number) {
+    for (let i = this.effects.length - 1; i >= 0; i--) {
+      const e = this.effects[i];
+      const before = e.t;
+      e.t += dt * 1000;
+      e.effect.sample(e.t);
+      if (e.onImpact && before < e.effect.impactMs && e.t >= e.effect.impactMs) e.onImpact();
+      if (e.t >= e.effect.durationMs) { e.effect.dispose(); this.effects.splice(i, 1); }
+    }
+  }
+
+  /**
+   * The visualiser's hit shake, in whole sprite pixels, plus a red flash in two steps on monsters. Prism's barrage
+   * (1x Focus) is under 14% of every camp's health, so the shake takes the visualiser's floor.
+   */
+  private updateHits() {
+    const s = IMPACT_SHAKE, art = B / 40;
+    for (const [u, at] of this.hits) {
+      const age = this.time - at, done = age >= s.durationMs / 1000;
+      const shake = chirp(age, s.durationMs / 1000, s.minDamageFraction, s.startHz, s.endHz) * s.amplitude * 40;
+      u.sprite.position.x = u.x + Math.round(shake) * art;
+      if (MONSTERS.has(u.entity!.sprite)) u.sprite.tint = done ? 0xffffff : age < 0.09 ? 0xff4a4a : age < 0.18 ? 0xff9a9a : 0xffffff;
+      if (done) this.hits.delete(u);
+    }
+  }
+
+  /** Tells the HUD when the champion changes or a cooldown passes one of its steps. */
+  private updateAbilityHud() {
+    const abilities = abilitiesFor(this.sprite);
+    const steps = abilities.map(a => clamp(Math.ceil((((this.readyAt.get(a.id) ?? 0) - this.time) / a.cooldown) * COOLDOWN_STEPS), 0, COOLDOWN_STEPS));
+    const shown = this.shown;
+    if (shown && shown.character === this.sprite && shown.steps.every((v, i) => v === steps[i])) return;
+    this.shown = { character: this.sprite, steps };
+    this.callbacks.onAbilities(abilities.map((a, i) => ({ id: a.id, name: a.name, input: a.input, icon: a.icon, step: steps[i] })));
   }
 
   // ------------------------------------------------------------------ fog

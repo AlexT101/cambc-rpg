@@ -41,6 +41,27 @@ kbd {
   border: 1px solid var(--gold); color: var(--gold); font-family: var(--pixel); font-size: 13.2px;
 }
 
+.abilities {
+  position: fixed; left: 50%; bottom: 4%; transform: translateX(-50%);
+  display: flex; gap: 12px; pointer-events: none;
+}
+.ability {
+  position: relative; display: flex; align-items: center; overflow: hidden;
+  font-family: var(--pixel); font-size: 14.4px; letter-spacing: 0.06em; white-space: nowrap;
+  padding: 8px 17px 8px 12px; background: var(--panel); border: 1px solid var(--gold-dim);
+}
+.ability:not(.cooling) { animation: ready 0.36s steps(3) both; }
+@keyframes ready { from { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(201, 168, 106, 0.45); } }
+.ability-icon {
+  width: 32px; height: 32px; margin-right: 10px; flex-shrink: 0;
+  background-repeat: no-repeat; image-rendering: pixelated; box-shadow: 0 0 0 1px rgba(201, 168, 106, 0.35);
+}
+/* The panel is nearly as dark as the cover, so a gold edge marks where the cover ends. */
+.ability .cooldown {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  background: rgba(5, 6, 9, 0.74); border-top: 1px solid rgba(201, 168, 106, 0.6);
+}
+
 .dialogue {
   position: fixed; left: 50%; bottom: 5%; transform: translateX(-50%);
   width: min(860px, 92vw); display: flex; gap: 18px; align-items: stretch;
@@ -59,3 +80,51 @@ kbd {
 .next { position: absolute; right: 2px; bottom: 0; color: var(--gold); font-size: 12px; animation: pulse 0.9s infinite; }
 
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 10px); } }
+
+.champ-menu {
+  position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px;
+  background: rgba(5, 6, 9, 0.66); animation: fade 0.2s ease-out;
+  /* Six across and two rows down (each about 1.25 cards plus its name), with the title and key hint. */
+  --card: clamp(80px, min(calc((96vw - 5 * 18px) / 6), calc((86vh - 230px) / 2.5)), 156px);
+}
+.champ-title { font-family: var(--pixel); font-size: 15px; letter-spacing: 0.14em; color: var(--gold); text-transform: uppercase; }
+.champ-keys { font-family: var(--pixel); font-size: 10px; letter-spacing: 0.06em; opacity: 0.55; }
+.champ-grid { display: grid; grid-template-columns: repeat(6, var(--card)); gap: 36px 18px; animation: pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.champ {
+  position: relative; display: flex; flex-direction: column; gap: 8px; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; cursor: pointer; transition: transform 0.12s steps(3);
+}
+.champ:focus { outline: none; }
+.champ-art {
+  position: relative; aspect-ratio: 4 / 5; overflow: hidden; background: var(--void);
+  border: 3px solid var(--gold-dim); box-shadow: 0 0 0 3px #1a1710, 0 0 0 5px rgba(0, 0, 0, 0.6);
+}
+.champ-art img {
+  position: absolute; max-width: none; transition: transform 0.18s ease-out, filter 0.18s ease-out;
+  filter: brightness(0.7) saturate(0.8);
+}
+.champ-name {
+  padding: 7px 4px 6px; text-align: center; background: var(--panel);
+  border: 2px solid var(--gold-dim); box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(201, 168, 106, 0.25);
+  font-family: var(--pixel); font-size: 11px; letter-spacing: 0.08em; color: var(--gold); text-transform: uppercase; white-space: nowrap;
+}
+/* Hard-edged rings, stepping out from the gold frame, in place of a soft glow. */
+.champ.focused { transform: translateY(-4px); }
+.champ.focused .champ-art {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px #1a1710, 0 0 0 5px var(--gold), 0 0 0 7px #1a1710, 0 0 0 9px rgba(201, 168, 106, 0.35);
+}
+.champ.focused .champ-art img { transform: scale(1.05); filter: none; }
+.champ.focused .champ-name { border-color: var(--gold); color: var(--ink); }
+.champ.focused::before {
+  content: '▼'; position: absolute; left: 50%; top: -25px; transform: translateX(-50%);
+  color: var(--gold); font-size: 12px; animation: pulse 0.9s infinite;
+}
+.champ.current .champ-name { background: #2a2314; }
+.champ.current .champ-art::after {
+  content: ''; position: absolute; right: 7px; top: 7px; width: 9px; height: 9px; transform: rotate(45deg);
+  background: var(--gold); box-shadow: 0 0 0 2px #1a1710;
+}
+
+@keyframes fade { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: translateY(10px); } }

@@ -8,7 +8,7 @@ const sep = query.includes('?') ? '&' : '?';
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 page.on('pageerror', e => console.log('[pageerror]', e.message));
-await page.goto(`http://localhost:5173/${query}${sep}rebake`);
+await page.goto(`http://localhost:${process.env.PORT ?? 5173}/${query}${sep}rebake`);
 await page.waitForFunction(() => window.game?.exportGround, null, { timeout: 120000 });
 const grounds = await page.evaluate(() => window.game.exportGround());
 fs.mkdirSync('public/baked', { recursive: true });

@@ -1,4 +1,4 @@
-import { fbm, rng } from './noise';
+import { clamp, fbm, hash, rng } from './noise';
 import { BARREN, MEADOW, type Theme } from './themes';
 
 export const Tile = { Void: 0, Ground: 1, Wall: 2, Bush: 3 } as const;
@@ -16,7 +16,10 @@ export interface Entity {
   lines?: string[];
 }
 
-/** A rectangle of the world holding one island, painted in its own theme. */
+/**
+ * A rectangle of the world holding one island, painted in its own theme. Neighbours' rectangles overlap across the
+ * land bridge between them, where `World.islandAt` decides which one owns each point.
+ */
 export interface Island { x0: number; y0: number; width: number; height: number; theme: Theme }
 
 export class World {
@@ -25,6 +28,8 @@ export class World {
   readonly islands: Island[] = [];
   readonly occupied: Int32Array;
   start = { x: 0, y: 0 };
+  /** Columns (in tiles) over which the land bridge turns from the western island's theme to the eastern one's. */
+  seam = { x0: 0, x1: 0 };
 
   constructor(readonly width: number, readonly height: number) {
     this.tiles = new Uint8Array(width * height);
@@ -40,8 +45,16 @@ export class World {
   /** Walls block sight; so do bushes, though their own tiles stay visible. */
   blocksSight(x: number, y: number) { const t = this.at(x, y); return t === Tile.Wall || t === Tile.Bush; }
   entityAt(x: number, y: number) { return this.inBounds(x, y) ? this.occupied[y * this.width + x] : -1; }
-  islandAt(x: number, y: number): Island | undefined {
-    return this.islands.find(i => x >= i.x0 && y >= i.y0 && x < i.x0 + i.width && y < i.y0 + i.height);
+  /**
+   * The island whose theme paints a point (in tiles; fractional for art pixels). West of the seam it is the first,
+   * east of it the second; across it the second takes over in ragged clumps, thickening eastward.
+   */
+  islandAt(x: number, y: number): Island {
+    if (this.islands.length < 2) return this.islands[0];
+    const t = clamp((x - this.seam.x0) / (this.seam.x1 - this.seam.x0), 0, 1);
+    if (t <= 0 || t >= 1) return this.islands[t >= 1 ? 1 : 0];
+    const clumps = fbm(x * 0.45, y * 0.45, 41, 3), speckle = hash(Math.floor(x * 25), Math.floor(y * 25), 43);
+    return this.islands[clumps * 0.88 + speckle * 0.12 < 0.06 + t * 0.88 ? 1 : 0];
   }
   walkable(x: number, y: number) {
     const t = this.at(x, y);
@@ -56,21 +69,52 @@ export class World {
   }
 }
 
-/** Gap between the islands, in tiles. */
+/** Gap between the islands' rectangles, in tiles. */
 const GAP = 5;
 
 /**
  * The world: the first island (ruined walls, bush patches, camps, an altar and Tavi's cart) and, to its east, a
- * smaller one in the finals' barren theme.
+ * smaller one in the finals' barren theme, joined by a neck of land.
  */
-export function generateWorld(seed = 7): World {
-  const first = { x0: 0, y0: 0, width: 72, height: 58, theme: MEADOW };
-  const second = { x0: first.width + GAP, y0: 9, width: 46, height: 40, theme: BARREN };
+export function generateWorld(seed = 7, themes: Theme[] = [MEADOW, BARREN]): World {
+  const first: Island = { x0: 0, y0: 0, width: 72, height: 58, theme: themes[0] };
+  const second: Island = { x0: first.width + GAP, y0: 9, width: 46, height: 40, theme: themes[1] ?? BARREN };
   const w = new World(second.x0 + second.width, first.height);
   w.islands.push(first, second);
   firstIsland(w, first, seed);
   secondIsland(w, second, seed + 1);
+  const bridge = landBridge(w, { x: 56, y: 32.5 }, { x: 85, y: 29.5 }, seed + 2);
+  // The theme turns over the bridge's open middle; each island's rectangle (its ground image) stretches over it.
+  w.seam = { x0: bridge.x0 + 6, x1: bridge.x1 - 6 };
+  first.width = Math.ceil(w.seam.x1) + 1;
+  const east = Math.floor(w.seam.x0) - 1;
+  second.width += second.x0 - east;
+  second.x0 = east;
   return w;
+}
+
+/**
+ * A neck of land from `a` to `b`, drawn after both coasts: wide where it leaves each shore, pinched in the middle,
+ * wandering a little, with scrub where it meets the land. Returns its span in columns.
+ */
+function landBridge(w: World, a: { x: number; y: number }, b: { x: number; y: number }, seed: number) {
+  const x0 = Math.floor(a.x), x1 = Math.ceil(b.x);
+  let top = Infinity, bottom = -Infinity;
+  for (let x = x0; x <= x1; x++) {
+    const u = (x - a.x) / (b.x - a.x);
+    const mid = a.y + (b.y - a.y) * (u * u * (3 - 2 * u)) + Math.sin(u * Math.PI * 2) * 1.1;
+    const half = 2.1 + 2.6 * Math.pow(Math.abs(2 * u - 1), 2.5);
+    // Each shore wanders on its own, so the neck isn't a ribbon.
+    const north = mid - half - (fbm(x * 0.22, 3.1, seed, 3) - 0.5) * 2.6, south = mid + half + (fbm(x * 0.22, 7.7, seed, 3) - 0.5) * 2.6;
+    top = Math.min(top, Math.floor(north)); bottom = Math.max(bottom, Math.ceil(south));
+    for (let y = Math.floor(north); y <= Math.ceil(south); y++) {
+      if (y + 0.5 < north || y + 0.5 > south || w.isLand(x, y)) continue;
+      w.set(x, y, fbm(x * 0.25, y * 0.25, seed + 99, 3) > 0.62 && Math.abs(2 * u - 1) > 0.5 ? Tile.Bush : Tile.Ground);
+    }
+  }
+  // Rounds the corners where the neck meets each shore.
+  smoothLand(w, { x0: x0 - 2, y0: top - 2, width: x1 - x0 + 5, height: bottom - top + 5 }, 2);
+  return { x0, x1 };
 }
 
 /** A coastline in the island's rectangle: an ellipse pushed around by noise, with bays bitten out. */
@@ -182,13 +226,18 @@ function secondIsland(w: World, r: Island, seed: number) {
   for (const [dx, dy] of [[0, 0], [1, 1]]) place('wolf', cx + 4 + dx, cy + 9 + dy, { flip: dx > 0 });
 }
 
-function smoothLand(w: World, r: Island, passes: number) {
+type Rect = Pick<Island, 'x0' | 'y0' | 'width' | 'height'>;
+
+function smoothLand(w: World, r: Rect, passes: number) {
   for (let p = 0; p < passes; p++) {
     const next = w.tiles.slice();
     for (let y = r.y0; y < r.y0 + r.height; y++) for (let x = r.x0; x < r.x0 + r.width; x++) {
       let n = 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && w.isLand(x + dx, y + dy)) n++;
-      next[y * w.width + x] = n >= 5 ? Tile.Ground : n <= 3 ? Tile.Void : w.tiles[y * w.width + x];
+      // Only open ground and void flip, so walls, scrub and anything standing there survive.
+      const t = w.at(x, y);
+      if (t === Tile.Void && n >= 5) next[y * w.width + x] = Tile.Ground;
+      else if (t === Tile.Ground && n <= 3 && w.entityAt(x, y) < 0) next[y * w.width + x] = Tile.Void;
     }
     w.tiles.set(next);
   }

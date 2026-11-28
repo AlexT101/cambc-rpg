@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { ABILITY_ATLAS, COOLDOWN_STEPS, type AbilityState } from './game/abilities';
 import { Game } from './game/Game';
+import { CHAMPIONS, type Champion } from './game/champions';
 import type { Entity } from './game/world';
 
 /** Splash art per speaker: where the face sits in the 1920x1080 image (fractions) and how far to zoom. */
@@ -14,6 +16,104 @@ function Portrait({ src, x, y, zoom }: (typeof PORTRAITS)[string]) {
   return (
     <div className="portrait">
       <img src={src} alt="" style={{ width: w, height: h, left: PORTRAIT_SIZE / 2 - x * w, top: PORTRAIT_SIZE / 2 - y * h }} />
+    </div>
+  );
+}
+
+/** Champion cards: the splash point (fractions of the 1920x1080 art) put at the card's centre, and the art's height in card heights. */
+const CROPS: Record<string, { x: number; y: number; zoom: number }> = {
+  'Cassi & Issac': { x: 0.56, y: 0.5, zoom: 1.45 },
+  Ryth: { x: 0.52, y: 0.33, zoom: 1.7 },
+  'Vesper Vale': { x: 0.42, y: 0.33, zoom: 1.7 },
+  Prism: { x: 0.27, y: 0.27, zoom: 2 },
+  Stellar: { x: 0.6, y: 0.32, zoom: 1.7 },
+  Vendetta: { x: 0.53, y: 0.3, zoom: 1.7 },
+  Marcella: { x: 0.5, y: 0.37, zoom: 1.8 },
+  Tavi: { x: 0.7, y: 0.45, zoom: 1.7 },
+  Willow: { x: 0.52, y: 0.42, zoom: 1.6 },
+  Ren: { x: 0.56, y: 0.33, zoom: 1.6 },
+  Varg: { x: 0.66, y: 0.35, zoom: 1.6 },
+  'Heart of Ruin': { x: 0.5, y: 0.47, zoom: 2.3 },
+};
+/** Card art width over height, as in `.champ-art`. */
+const CARD_ASPECT = 4 / 5;
+const COLS = 6, ROWS = 2;
+
+function ChampionArt({ champ }: { champ: Champion }) {
+  const { x, y, zoom } = CROPS[champ.name] ?? { x: 0.5, y: 0.4, zoom: 1.5 };
+  // In card widths and heights; clamped so the art always covers the card.
+  const w = (zoom * 16) / 9 / CARD_ASPECT;
+  const left = Math.min(0, Math.max(1 - w, 0.5 - x * w)), top = Math.min(0, Math.max(1 - zoom, 0.5 - y * zoom));
+  const pct = (v: number) => `${v * 100}%`;
+  return (
+    <div className="champ-art">
+      <img src={`/assets/splash/${champ.splash}.png`} alt="" draggable={false}
+        style={{ width: pct(w), height: pct(zoom), left: pct(left), top: pct(top), transformOrigin: `${pct(x)} ${pct(y)}` }} />
+    </div>
+  );
+}
+
+const STEPS: Record<string, [number, number]> = {
+  arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0], arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1],
+};
+
+function ChampionMenu({ current, onPick, onClose }: { current: string; onPick: (name: string) => void; onClose: () => void }) {
+  const [focus, setFocus] = useState(() => Math.max(0, CHAMPIONS.findIndex(c => c.name === current)));
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Every key stops here, so none reaches the game while the menu is up.
+      e.stopPropagation();
+      const k = e.key.toLowerCase(), step = STEPS[k];
+      if (step) {
+        e.preventDefault();
+        setFocus(i => ((Math.floor(i / COLS) + step[1] + ROWS) % ROWS) * COLS + ((i % COLS) + step[0] + COLS) % COLS);
+        return;
+      }
+      if (e.repeat) return;
+      if (['e', ' ', 'enter'].includes(k)) { e.preventDefault(); onPick(CHAMPIONS[focus].name); }
+      else if (k === 'c' || k === 'escape') { e.preventDefault(); onClose(); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [focus, onPick, onClose]);
+
+  return (
+    <div className="champ-menu" onClick={onClose}>
+      <div className="champ-title">Choose your champion</div>
+      <div className="champ-grid" onClick={e => e.stopPropagation()}>
+        {CHAMPIONS.map((c, i) => (
+          <button key={c.name} className={`champ${i === focus ? ' focused' : ''}${c.name === current ? ' current' : ''}`}
+            onMouseEnter={() => setFocus(i)} onClick={() => onPick(c.name)}>
+            <ChampionArt champ={c} />
+            <div className="champ-name">{c.name}</div>
+          </button>
+        ))}
+      </div>
+      <div className="champ-keys">Arrows to choose · E or click to select · C to close</div>
+    </div>
+  );
+}
+
+const ICON_SIZE = 32;
+
+/** One box per ability, styled as the interaction prompt; a dark cover recedes downward in steps over the cooldown. */
+function Abilities({ abilities }: { abilities: AbilityState[] }) {
+  const { src, cell, columns, rows } = ABILITY_ATLAS, k = ICON_SIZE / cell;
+  return (
+    <div className="abilities">
+      {abilities.map(a => (
+        <div key={a.id} className={a.step ? 'ability cooling' : 'ability'}>
+          <kbd>{a.input}</kbd>
+          <span className="ability-icon" style={{
+            backgroundImage: `url("${src}")`, backgroundSize: `${columns * cell * k}px ${rows * cell * k}px`,
+            backgroundPosition: `${-a.icon.column * ICON_SIZE}px ${-a.icon.row * ICON_SIZE}px`,
+          }} />
+          {a.name}
+          {a.step > 0 && <span className="cooldown" style={{ height: `${(a.step / COOLDOWN_STEPS) * 100}%` }} />}
+        </div>
+      ))}
     </div>
   );
 }
@@ -70,32 +170,52 @@ export default function App() {
   const [status, setStatus] = useState<string | null>('Starting…');
   const [prompt, setPrompt] = useState<Entity | null>(null);
   const [talking, setTalking] = useState<Entity | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [abilities, setAbilities] = useState<AbilityState[]>([]);
 
   useEffect(() => {
     const g = new Game(host.current!, {
       onStatus: setStatus,
       onPrompt: setPrompt,
       onInteract: e => { g.setPaused(true); setTalking(e); },
+      onAbilities: setAbilities,
     });
     game.current = g;
     return () => g.destroy();
   }, []);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey) return;
+      // Kept from the game's own key handler even when it can't open the menu.
+      e.stopPropagation();
+      if (e.repeat || talking || choosing || status) return;
+      game.current?.setPaused(true);
+      setChoosing(true);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [talking, choosing, status]);
+
   const close = () => { setTalking(null); game.current?.setPaused(false); };
+  const closeMenu = () => { setChoosing(false); game.current?.setPaused(false); };
+  const pick = (name: string) => { game.current?.setCharacter(name); closeMenu(); };
 
   return (
     <>
       <div ref={host} className="stage" />
       <div className="vignette" />
       {status && <div className="loading"><span>{status}</span></div>}
-      {!status && (
+      {!status && !choosing && (
         <div className="hud">
           <div className="title">Pantheon <span>· Cambridge Battlecode Autumn 2026</span></div>
-          <div className="keys">WASD to move · E to talk · F to toggle fog · +/− to zoom</div>
+          <div className="keys">WASD to move · Click to cast · Right-click to dash · E to talk · C to change champion · F to toggle fog · +/− to zoom</div>
         </div>
       )}
-      {prompt && !talking && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
+      {prompt && !talking && !choosing && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
+      {!status && !talking && !choosing && <Abilities abilities={abilities} />}
       {talking && <Dialogue entity={talking} onClose={close} />}
+      {choosing && <ChampionMenu current={game.current?.character ?? 'Prism'} onPick={pick} onClose={closeMenu} />}
     </>
   );
 }

@@ -1,5 +1,6 @@
 // Headless screenshots for checking the renderer: node scripts/shot.mjs [query] [out-prefix] [keys...]
-// Each key arg holds that key for ~0.6 s before the next screenshot (e.g. "d" "w+d").
+// Each key arg holds that key for ~0.6 s before the next screenshot (e.g. "d" "w+d"). Other steps: "press:KEY",
+// "eval:JS", "click:X,Y" and "rclick:X,Y" (screen pixels), "wait:MS" and "shot" (a screenshot now).
 import { chromium } from 'playwright-core';
 
 const [query = '', prefix = 'shot', ...moves] = process.argv.slice(2);
@@ -9,7 +10,7 @@ page.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/GPU s
 page.on('requestfailed', r => console.log('[requestfailed]', r.url()));
 page.on('response', r => { if (r.status() >= 400) console.log('[http', r.status() + ']', r.url()); });
 page.on('pageerror', e => console.log('[pageerror]', e.message));
-await page.goto(`http://localhost:5173/${query}`);
+await page.goto(`http://localhost:${process.env.PORT ?? 5173}/${query}`);
 const t0 = Date.now();
 try {
   await page.waitForFunction(() => window.game && !document.querySelector('.loading'), null, { timeout: 90000 });
@@ -29,6 +30,15 @@ for (const move of moves) {
     await page.screenshot({ path: `${prefix}-${i++}.png` });
     continue;
   }
+  // click:X,Y / rclick:X,Y / hover:X,Y act at viewport pixels without a screenshot; pair them with wait:MS and shot.
+  const click = /^(r?)click:(\d+),(\d+)$/.exec(move);
+  if (click) {
+    await page.mouse.click(Number(click[2]), Number(click[3]), { button: click[1] ? 'right' : 'left' });
+    continue;
+  }
+  if (move.startsWith('wait:')) { await page.waitForTimeout(Number(move.slice(5))); continue; }
+  if (move === 'shot') { await page.screenshot({ path: `${prefix}-${i++}.png` }); continue; }
+  if (move.startsWith('hover:')) { await page.mouse.move(...move.slice(6).split(',').map(Number)); continue; }
   if (move.startsWith('eval:')) {
     console.log(await page.evaluate(move.slice(5)));
     continue;

@@ -3,7 +3,7 @@ import type { Atlases, Frame } from './atlas';
 import { B } from './foliage';
 import { ART_RES, CLIFF_ROWS, type LandMask } from './landmask';
 import { clamp, fbm, mixColor, scaleColor } from './noise';
-import type { Island, World } from './world';
+import type { World } from './world';
 
 /** Wall height and cliff depth, in tiles. */
 export const WALL_HEIGHT = 0.42;
@@ -124,29 +124,36 @@ function soilProfile(W: number, seed: number): Int8Array {
 }
 
 /**
- * Pixel-art rock under every south-facing stretch of an island's coast, on the coast's art-pixel grid: a grass
- * lip with hanging tufts, a band of soil of uneven depth with roots and stones, then stone pillars split into
- * blocks, darkening with depth and ending in points and drips, with moss on some ledges, a dark outline and the
- * odd hanging vine. Greens come from the island's theme.
+ * Pixel-art rock under every south-facing stretch of coast, on the coast's art-pixel grid: a grass lip with
+ * hanging tufts, a band of soil of uneven depth with roots and stones, then stone pillars split into blocks,
+ * darkening with depth and ending in points and drips, with moss on some ledges, a dark outline and the odd
+ * hanging vine. Greens come from the theme of the island owning each column, so they turn over a land bridge.
  */
-export function buildCliffs(world: World, land: LandMask, island: Island): Container {
+export function buildCliffs(world: World, land: LandMask): Container {
   const layer = new Container();
-  const R = ART_RES, { x0: ix, y0: iy, theme } = island;
-  const W = island.width * R, H = (island.height + CLIFF_ROWS) * R;
-  const solid = land.raster(ix, iy, island.width, island.height + CLIFF_ROWS);
-  const pal = theme.palette;
-  const grass = [scaleColor(pal.shade, 0.32), scaleColor(pal.shade, 0.6), pal.shade, pal.grass, pal.highlight, pal.highlight];
-  // Moss: the theme's moss colour, darkened down the ramp and half blended into the stone it grows on.
-  const moss = ROCK.map((c, t) => mixColor(c, scaleColor(pal.dirtMoss, [0.45, 0.6, 0.75, 0.9, 1, 1.1][t]), 0.5));
-  const ramps = [ROCK, grass, SOIL, ROCK, grass, moss];
-  const seed = ix * 131 + iy;
-  // Columns hashed by world art pixel, so islands don't share a pattern.
-  const gx = (x: number) => x + ix * R;
+  const R = ART_RES;
+  const W = world.width * R, H = (world.height + CLIFF_ROWS) * R;
+  const solid = land.raster(0, 0, world.width, world.height + CLIFF_ROWS);
+  // Per island: grass and moss ramps from its theme.
+  const themed = world.islands.map(({ theme: { palette: pal } }) => ({
+    grass: [scaleColor(pal.shade, 0.32), scaleColor(pal.shade, 0.6), pal.shade, pal.grass, pal.highlight, pal.highlight],
+    // Moss: the theme's moss colour, darkened down the ramp and half blended into the stone it grows on.
+    moss: ROCK.map((c, t) => mixColor(c, scaleColor(pal.dirtMoss, [0.45, 0.6, 0.75, 0.9, 1, 1.1][t]), 0.5)),
+  }));
+  // A column's theme: the island owning the land just above its cliff, in two-pixel clumps like the grass lip.
+  const owner = new Uint8Array(W);
+  for (let x = 0; x < W; x++) {
+    let y = 0;
+    while (y < H - 1 && !(solid[y * W + x] && !solid[(y + 1) * W + x])) y++;
+    owner[x] = Math.max(0, world.islands.indexOf(world.islandAt(((x >> 1) * 2 + 1) / R, y / R)));
+  }
+  const seed = 0;
+  const gx = (x: number) => x;
 
-  // Soft shadow the island casts on the void below it.
-  const shadow = blurredRects(island.width, island.height + 3, 4, B * 0.55, 0.45, add => {
-    for (let y = 0; y < island.height; y++) for (let x = 0; x < island.width; x++)
-      if (world.isLand(ix + x, iy + y)) add(x + 0.3, y + 1.4, 1, 1);
+  // Soft shadow the islands cast on the void below them.
+  const shadow = blurredRects(world.width, world.height + 3, 4, B * 0.55, 0.45, add => {
+    for (let y = 0; y < world.height; y++) for (let x = 0; x < world.width; x++)
+      if (world.isLand(x, y)) add(x + 0.3, y + 1.4, 1, 1);
   });
   layer.addChild(shadow);
 
@@ -275,7 +282,8 @@ export function buildCliffs(world: World, land: LandMask, island: Island): Conta
   const img = ctx.createImageData(W, H);
   for (let i = 0; i < W * H; i++) {
     if (!mat[i]) continue;
-    const c = ramps[mat[i]][tone[i]];
+    const m = mat[i], t = themed[owner[i % W]];
+    const c = (m === Mat.Grass || m === Mat.Vine ? t.grass : m === Mat.Moss ? t.moss : m === Mat.Soil ? SOIL : ROCK)[tone[i]];
     img.data[i * 4] = (c >> 16) & 255; img.data[i * 4 + 1] = (c >> 8) & 255; img.data[i * 4 + 2] = c & 255;
     img.data[i * 4 + 3] = 255;
   }
@@ -285,15 +293,15 @@ export function buildCliffs(world: World, land: LandMask, island: Island): Conta
   const cliffs = new Sprite(texture);
   cliffs.scale.set(B / R);
   layer.addChild(cliffs);
-  layer.position.set(ix * B, iy * B);
   return layer;
 }
 
 /**
  * Black rectangles (in tiles) blurred by `blur` world pixels, pre-rendered at `res` pixels a tile: a Pixi blur
- * filter over the whole world needs textures past the GPU's limit when zoomed in.
+ * filter over the whole world needs textures past the GPU's limit when zoomed in. With `steps`, the blur's alpha
+ * is cut to that many flat levels and drawn unfiltered, as pixel art.
  */
-function blurredRects(cols: number, rows: number, res: number, blur: number, alpha: number, draw: (add: (x: number, y: number, w: number, h: number) => void) => void): Sprite {
+function blurredRects(cols: number, rows: number, res: number, blur: number, alpha: number, draw: (add: (x: number, y: number, w: number, h: number) => void) => void, steps = 0): Sprite {
   const pad = Math.ceil((blur * 3) / B);
   const c = document.createElement('canvas');
   c.width = (cols + 2 * pad) * res;
@@ -307,7 +315,14 @@ function blurredRects(cols: number, rows: number, res: number, blur: number, alp
   const ctx = c.getContext('2d')!;
   ctx.filter = `blur(${(blur / B) * res}px)`;
   ctx.drawImage(sharp, 0, 0);
-  const sprite = new Sprite(Texture.from(c));
+  if (steps) {
+    const img = ctx.getImageData(0, 0, c.width, c.height);
+    for (let i = 3; i < img.data.length; i += 4) img.data[i] = Math.round(Math.round((img.data[i] / 255) * steps) * (255 / steps));
+    ctx.putImageData(img, 0, 0);
+  }
+  const texture = Texture.from(c);
+  if (steps) texture.source.scaleMode = 'nearest';
+  const sprite = new Sprite(texture);
   sprite.scale.set(B / res);
   sprite.position.set(-pad * B, -pad * B);
   sprite.alpha = alpha;
@@ -316,10 +331,10 @@ function blurredRects(cols: number, rows: number, res: number, blur: number, alp
 
 /** Ambient-occlusion shadow on the ground round each wall, offset away from the light. */
 export function buildWallShadows(world: World): Container {
-  return blurredRects(world.width, world.height, 10, 6, 0.32, add => {
+  return blurredRects(world.width, world.height, ART_RES, 6, 0.32, add => {
     for (let y = 0; y < world.height; y++) for (let x = 0; x < world.width; x++)
       if (world.isWall(x, y)) add(x - 3 / B, y - 2 / B, 1 + 10 / B, 1 + 12 / B);
-  });
+  }, 3);
 }
 
 /** Each wall: a stone top raised by WALL_HEIGHT and, where open to the south, a lit brick face. */

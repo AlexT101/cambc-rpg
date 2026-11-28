@@ -82,6 +82,7 @@ export class Foliage {
     const tuftTints = Array.from({ length: 4 }, (_, i) => mixColor(pal.grass, pal.highlight, 0.35 + i * 0.2));
     const tufts = bakeBlades(shrubImage, atlases, tuftTints, pal.shade, 3);
     const X0 = island.x0, Y0 = island.y0, X1 = X0 + island.width, Y1 = Y0 + island.height;
+    const mine = (tx: number, ty: number) => world.islandAt(tx + 0.5, ty + 0.5) === island;
 
     const add = (tex: Texture, frameIndex: number, x: number, y: number, inBush: boolean, scale: number) => {
       const f = frames[frameIndex];
@@ -105,7 +106,7 @@ export class Foliage {
     // Bushes: blades round the tile's edge, as the visualiser's bush factory lays them out.
     const count = C.BUSH_SHRUB_COUNT, padding = C.BUSH_PADDING;
     for (let ty = Y0; ty < Y1; ty++) for (let tx = X0; tx < X1; tx++) {
-      if (world.at(tx, ty) !== Tile.Bush) continue;
+      if (world.at(tx, ty) !== Tile.Bush || !mine(tx, ty)) continue;
       const u = rand();
       const order = Array.from({ length: count }, (_, i) => i % frames.length).sort(() => rand() - 0.5);
       for (let i = 0; i < count + 2; i++) {
@@ -124,7 +125,7 @@ export class Foliage {
     }
     // Sparse tufts on open grass, thinner near walls.
     for (let ty = Y0; ty < Y1; ty++) for (let tx = X0; tx < X1; tx++) {
-      if (world.at(tx, ty) !== Tile.Ground || world.entityAt(tx, ty) >= 0) continue;
+      if (world.at(tx, ty) !== Tile.Ground || world.entityAt(tx, ty) >= 0 || !mine(tx, ty)) continue;
       if (rand() > 0.22) continue;
       const n = 1 + Math.floor(rand() * 3);
       const cx = tx + 0.2 + rand() * 0.6, cy = ty + 0.25 + rand() * 0.6;

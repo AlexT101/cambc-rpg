@@ -76,7 +76,9 @@ for (const name of Object.keys(wanted)) {
   const file = files.find(f => f.startsWith(name + '-') && f.endsWith('.png'));
   fs.copyFileSync(path.join(src, file), path.join(out, 'assets', `${name}.png`));
 }
-const shrubVar = /"\.\/foliage\/shrubs\.png":\s*([\w$]+)/.exec(bundle)[1];
+// Ability icons: a plain grid of 16 px cells, a row per champion and a column per slot, with no descriptor.
+fs.copyFileSync(path.join(src, files.find(f => /^ability-atlas-.*\.png$/.test(f))), path.join(out, 'assets', 'ability-atlas.png'));
+const shrubVar =/"\.\/foliage\/shrubs\.png":\s*([\w$]+)/.exec(bundle)[1];
 const shrubUrl = new RegExp(`[,;\\s]${shrubVar.replace('$', '\\$')}=\`(data:image/png;base64,[^\`]+)\``).exec(bundle)[1];
 fs.writeFileSync(path.join(out, 'assets', 'shrubs.png'), Buffer.from(shrubUrl.split(',')[1], 'base64'));
 
