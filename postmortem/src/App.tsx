@@ -19,18 +19,16 @@ function Portrait({ src, x, y, zoom }: (typeof PORTRAITS)[string]) {
 }
 
 function useTypewriter(text: string, speed = 28) {
-  const [shown, setShown] = useState('');
+  // Keyed by the text, so a new line starts from nothing on its first render.
+  const [state, setState] = useState({ text, count: 0 });
+  const count = state.text === text ? state.count : 0;
+  const done = count >= text.length;
   useEffect(() => {
-    setShown('');
-    let i = 0;
-    const id = setInterval(() => {
-      i++;
-      setShown(text.slice(0, i));
-      if (i >= text.length) clearInterval(id);
-    }, speed);
-    return () => clearInterval(id);
-  }, [text, speed]);
-  return { shown, done: shown.length >= text.length, finish: () => setShown(text) };
+    if (done) return;
+    const id = setTimeout(() => setState({ text, count: count + 1 }), speed);
+    return () => clearTimeout(id);
+  }, [text, count, done, speed]);
+  return { shown: text.slice(0, count), done, finish: () => setState({ text, count: text.length }) };
 }
 
 function Dialogue({ entity, onClose }: { entity: Entity; onClose: () => void }) {
@@ -44,6 +42,7 @@ function Dialogue({ entity, onClose }: { entity: Entity; onClose: () => void }) 
       if (!['e', ' ', 'enter', 'escape'].includes(e.key.toLowerCase())) return;
       e.preventDefault();
       e.stopPropagation();
+      if (e.repeat) return;
       if (e.key === 'Escape') return onClose();
       if (!done) return finish();
       if (index + 1 < lines.length) setIndex(index + 1);

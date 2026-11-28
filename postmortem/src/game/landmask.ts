@@ -2,6 +2,12 @@ import { clamp, fbm } from './noise';
 import type { World } from './world';
 
 /**
+ * Art pixels a tile for the coast and cliffs: two of the ground's 50 texels, so the coast steps in whole texels
+ * and reads as pixel art beside the sprites.
+ */
+export const ART_RES = 25;
+
+/**
  * A smooth island outline: the tile grid blurred and pushed around by noise, so coasts curve instead of
  * stepping. Tile centres on land stay on land; only corners and edges move.
  */
@@ -46,6 +52,14 @@ export class LandMask {
     const v = this.value;
     const a = v[y0 * this.w + x0], b = v[y0 * this.w + x1], c = v[y1 * this.w + x0], d = v[y1 * this.w + x1];
     return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  }
+
+  /** The outline on the art-pixel grid: 1 for land, `cols` x `rows` tiles from the origin. */
+  raster(cols: number, rows: number, res = ART_RES): Uint8Array {
+    const W = cols * res, H = rows * res, out = new Uint8Array(W * H);
+    for (let py = 0; py < H; py++) for (let px = 0; px < W; px++)
+      out[py * W + px] = +(this.sample((px + 0.5) / res, (py + 0.5) / res) > 0.5);
+    return out;
   }
 
   /** Antialiased coverage, `soft` tiles wide. */

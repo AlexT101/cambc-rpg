@@ -1,4 +1,4 @@
-import type { LandMask } from './landmask';
+import { ART_RES, type LandMask } from './landmask';
 import { Tile, type World } from './world';
 
 export interface BakedGround {
@@ -7,8 +7,11 @@ export interface BakedGround {
   texelsPerTile: number;
 }
 
+/** The coast's outermost pixel, darkened. */
+const RIM = 0.62;
+
 /** Bump when the bake or the coastline cut changes, so stale pre-baked images are ignored. */
-const BAKE_VERSION = 1;
+const BAKE_VERSION = 2;
 
 /** A key for the ground image: the island, the palette and the resolution (FNV-1a). */
 export function groundKey(world: World, palette: Record<string, number | boolean>, resolution: number): string {
@@ -61,12 +64,20 @@ export async function bakeGround(world: World, land: LandMask, palette: Record<s
 
   const { width, height, data } = result.pixels;
   const tpt = result.texelsPerTile;
-  // Cut the island out along the smooth coastline.
+  // Cut the island out along the coastline on the art-pixel grid, darkening the outermost pixel where the coast
+  // faces north, east or west; south-facing coast runs on into the cliff's grass lip.
+  const R = ART_RES, AW = world.width * R, AH = world.height * R;
+  const art = land.raster(world.width, world.height);
+  const solid = (ax: number, ay: number) => ax >= 0 && ay >= 0 && ax < AW && ay < AH && art[ay * AW + ax] === 1;
   for (let py = 0; py < height; py++) {
-    const ty = (py + 0.5) / tpt;
+    const ay = Math.floor(((py + 0.5) / tpt) * R);
     for (let px = 0; px < width; px++) {
-      const i = (py * width + px) * 4 + 3;
-      data[i] = Math.round(data[i] * land.alpha((px + 0.5) / tpt, ty));
+      const ax = Math.floor(((px + 0.5) / tpt) * R);
+      const i = (py * width + px) * 4;
+      if (!solid(ax, ay)) { data[i + 3] = 0; continue; }
+      if (!solid(ax - 1, ay) || !solid(ax + 1, ay) || !solid(ax, ay - 1)) {
+        data[i] *= RIM; data[i + 1] *= RIM; data[i + 2] *= RIM * 1.08;
+      }
     }
   }
   const canvas = document.createElement('canvas');

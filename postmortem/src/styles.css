@@ -32,13 +32,13 @@ body { color: var(--ink); font-family: var(--serif); -webkit-font-smoothing: ant
 
 .prompt {
   position: fixed; left: 50%; bottom: 13%; transform: translateX(-50%);
-  font-family: var(--pixel); font-size: 12px; letter-spacing: 0.06em;
-  padding: 8px 14px; background: var(--panel); border: 1px solid var(--gold-dim);
+  font-family: var(--pixel); font-size: 14.4px; letter-spacing: 0.06em;
+  padding: 10px 17px; background: var(--panel); border: 1px solid var(--gold-dim);
   animation: rise 0.25s ease-out;
 }
 kbd {
-  display: inline-block; min-width: 20px; padding: 1px 5px; margin-right: 6px; text-align: center;
-  border: 1px solid var(--gold); color: var(--gold); font-family: var(--pixel); font-size: 11px;
+  display: inline-block; min-width: 24px; padding: 1px 6px; margin-right: 7px; text-align: center;
+  border: 1px solid var(--gold); color: var(--gold); font-family: var(--pixel); font-size: 13.2px;
 }
 
 .dialogue {

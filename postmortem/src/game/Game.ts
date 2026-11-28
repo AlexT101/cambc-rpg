@@ -14,7 +14,7 @@ const VOID_COLOR = 0x0d0e12;
 const VIEW_TILES = 11;
 /** Sight is a circle, closer than the game's 17-tile square, so the fog shows on screen. */
 const SIGHT_RADIUS = 6.5;
-const STEP_MS = 150;
+const STEP_MS = 180;
 
 export interface GameCallbacks {
   onStatus(status: string | null): void;
@@ -120,7 +120,7 @@ export class Game {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
     this.app.ticker.add(t => this.update(t.deltaMS / 1000));
-    this.updateFov();
+    this.updateFov(true);
     this.updatePrompt();
     this.callbacks.onStatus(null);
     (window as unknown as { game: Game }).game = this;
@@ -217,7 +217,7 @@ export class Game {
     const n = this.world.width * this.world.height;
     this.explored = new Uint8Array(n);
     this.visible = new Uint8Array(n);
-    this.fog = new FogOfWar(this.world, this.camera, this.fogEnabled);
+    this.fog = new FogOfWar(this.world, this.camera);
   }
 
   /** Dust motes and fireflies drifting in screen space, at three parallax depths. */
@@ -236,7 +236,8 @@ export class Game {
   private onKeyDown = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
-    if ((k === 'e' || k === ' ' || k === 'enter') && !this.paused && this.prompt) {
+    // Not on auto-repeat, so holding the key that closed a dialogue doesn't reopen it.
+    if ((k === 'e' || k === ' ' || k === 'enter') && !e.repeat && !this.paused && this.prompt) {
       this.callbacks.onInteract(this.prompt);
       return;
     }
@@ -266,7 +267,7 @@ export class Game {
     const view = this.viewRect();
     this.foliage.update(this.time, dt, { x: this.player.x, y: this.player.y }, view);
     this.clouds.tilePosition.set(this.time * 9, this.time * 4);
-    this.fog.update(dt, this.time, this.explored, this.fogEnabled);
+    this.fog.update(dt, this.time, view);
     this.updateMotes(dt);
     this.updateSparkles(dt, view);
   }
@@ -343,7 +344,7 @@ export class Game {
 
   // ------------------------------------------------------------------ fog
 
-  private updateFov() {
+  private updateFov(snap = false) {
     const w = this.world;
     this.visible.fill(0);
     computeFov(this.tile.x, this.tile.y, Math.ceil(SIGHT_RADIUS), (x, y) => !w.inBounds(x, y) || w.isWall(x, y), (x, y) => {
@@ -352,6 +353,7 @@ export class Game {
       this.visible[i] = 1;
       this.explored[i] = 1;
     });
+    this.fog.retarget(this.explored, this.fogEnabled, snap);
   }
 
   // ------------------------------------------------------------------ ambience
