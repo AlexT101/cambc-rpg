@@ -8,17 +8,17 @@ import type { Entity, World } from '../world';
 
 /**
  * Effects layered over the visualiser's look, each its own module and `?fx=` flag. A plain URL runs them all but the
- * opt-in ones (the far islets and the title card); `?fx=-grade,-birds` drops some, `?fx=glow,impact` picks some,
- * `?fx=all,deep` adds one, `?fx=none` turns them all off.
+ * opt-in one (the title card); `?fx=-grade,-birds` drops some, `?fx=glow,impact` picks some,
+ * `?fx=all,title` adds it, `?fx=none` turns them all off.
  */
 export const FX_NAMES = [
-  'deep', 'debris', 'ambient', 'birds', 'dust', 'rustle', 'glow', 'glints', 'impact', 'idle', 'shafts',
+  'debris', 'ambient', 'birds', 'dust', 'rustle', 'glow', 'glints', 'impact', 'idle', 'shafts',
   'fogedge', 'grade',
   // DOM effects, read by App.tsx.
   'title', 'frames',
 ] as const;
 export type FxName = (typeof FX_NAMES)[number];
-const OPT_IN = new Set<FxName>(['deep', 'title']);
+const OPT_IN = new Set<FxName>(['title']);
 
 export function parseFx(search = location.search): Set<FxName> {
   const raw = (new URLSearchParams(search).get('fx') ?? 'all').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
@@ -37,10 +37,6 @@ export interface FxUnit { name: string; x: number; y: number; body: Body; entity
 
 /** Layers the effects draw into, back to front. */
 export interface FxLayers {
-  /** Screen space, between the void's backdrop and the world. */
-  back: Container;
-  /** World space, under the cliffs. */
-  under: Container;
   /** World space, on the ground: over its shadows and clouds, under walls and sprites. */
   ground: Container;
   /** The world's depth-sorted sprites (zIndex is the feet's y). */
@@ -103,7 +99,6 @@ type Factory = (host: FxHost) => FxModule;
 /** Builds the enabled in-canvas effects, in a fixed order so layers stack the same way whatever the flag order. */
 export async function createFx(names: Set<FxName>, host: FxHost): Promise<FxModule[]> {
   const loaders: Partial<Record<FxName, () => Promise<Factory>>> = {
-    deep: async () => (await import('./deep')).deep,
     debris: async () => (await import('./debris')).debris,
     ambient: async () => (await import('./ambient')).ambient,
     birds: async () => (await import('./birds')).birds,

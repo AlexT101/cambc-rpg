@@ -202,7 +202,6 @@ export class Game {
   /** Where the teleport to Fish lands: on the walk in from the spawn, just short of waking the crew. */
   private fishSpot: Point | null = null;
   private iris = new Iris(VOID_COLOR);
-  private fxLayers?: FxLayers;
   /** Outdoor buildings' own motion. */
   private buildings: ((time: number) => void)[] = [];
   private player!: Unit;
@@ -353,11 +352,9 @@ export class Game {
     // Effect layers exist only when an effect is on, so the plain game's scene is untouched.
     const fxOn = this.fxNames.size > 0;
     const layer = (parent: Container) => { const c = new Container(); if (fxOn) parent.addChild(c); return c; };
-    const back = layer(stage);
     stage.addChild(this.camera);
     const view = this.outdoor.view;
 
-    const under = layer(view);
     view.addChild(buildCliffs(this.world, land));
     const coast = this.coastline(land);
     const groundLayer = new Container();
@@ -412,8 +409,7 @@ export class Game {
     if (!this.fxNames.has('ambient')) this.buildMotes();
     const screen = layer(stage);
     if (fxOn) {
-      const layers: FxLayers = { back, under, ground: onGround, sorted: this.sorted, over, top, screen };
-      this.fxLayers = layers;
+      const layers: FxLayers = { ground: onGround, sorted: this.sorted, over, top, screen };
       this.fx = await createFx(this.fxNames, {
         app: this.app, world: this.world, atlases: this.atlases, land, coast, foliage: this.foliage, fog: this.fog, layers,
         camera: this.camera, units: () => this.fxUnitList(), shake: this.fxShake,
@@ -951,7 +947,6 @@ export class Game {
     from.view.visible = false;
     to.view.visible = true;
     this.level = to;
-    if (this.fxLayers) this.fxLayers.back.visible = to === this.outdoor;
     this.tile = { x: p.x, y: p.y };
     if (p.facing) this.facing = p.facing;
     this.carry(this.player, this.tile);
