@@ -45,6 +45,10 @@ const MONSTER_STATS: Record<string, { strength: number; range: number }> = {
 const MONSTERS = new Set(Object.keys(MONSTER_STATS));
 /** Gems each camp pays when its group is cleared, from the game's stats. */
 const CAMP_GEMS: Record<string, number> = { wolf: 4, elk: 15, 'golem-sprite': 36, 'gem-cluster': 7, monolith: 200 };
+/** And gold. */
+const CAMP_GOLD: Record<string, number> = { wolf: 40, elk: 90, 'golem-sprite': 160, 'gold-cluster': 20, monolith: 300 };
+/** The pink and gold of the bits flying to the champion. */
+const GEM_COLOR = 0xff9df2, GOLD_COLOR = 0xffd56a;
 const PRISM_FOCUS = 90;
 /** Camps whose attacks are warned and dodgeable (see `slowAttack`): seconds of windup, and whether a line. */
 const SLOW_ATTACKS: Record<string, { windup: number; line: boolean }> = {
@@ -81,8 +85,9 @@ export interface GameCallbacks {
   /** The boss bar, or null when no fight is on. */
   onBoss?(bar: BossBar | null): void;
   onBanner?(title: string, subtitle?: string, victory?: boolean): void;
-  /** The gems the champion carries. */
+  /** The gems the champion carries, and its gold (whole coins, as the game's gold_count). */
   onGems?(gems: number): void;
+  onGold?(gold: number): void;
   onStatus(status: string | null): void;
   onPrompt(entity: Entity | null): void;
   onInteract(entity: Entity): void;
@@ -213,7 +218,7 @@ export class Game {
   private fxUnitsAt = -1;
   /** Game seconds of play: stops while paused, dead or changing level, so a boss's windups wait too. */
   private fightTime = 0;
-  private lair?: { home: Point; checkpoint: Point } | null;
+  private lair?: { home: Point } | null;
   /** The fight camera's zoom, over the player's own. */
   private fightZoom = 1;
   private arenas = new Map<Level, Arena>();
@@ -233,6 +238,8 @@ export class Game {
   private rings = new Map<Foe, Graphics>();
   /** Gems carried: lost on death, and Prism's Focus while carried. */
   private gems = 0;
+  /** Gold earned: kept through death, as in the game. */
+  private gold = 0;
   private gemFlights: { g: Graphics; from: Point; t: number; lift: number }[] = [];
 
   constructor(private host: HTMLElement, private callbacks: GameCallbacks) {
@@ -1122,24 +1129,31 @@ export class Game {
     this.world.vacate(u.entity!);
     this.stuns.get(u)?.orbit.destroy();
     this.stuns.delete(u);
-    // A group cleared pays out its gems to the champion, as a capture would.
+    // A group cleared pays out its gems and gold to the champion, as a capture would.
     const group = u.group ?? [u];
-    if (group.every(m => m.dead)) this.takeGems(group);
+    if (group.every(m => m.dead)) this.takeRewards(group);
   }
 
-  /** Gems flying from a cleared group's camps to the player, counted as they arrive. */
-  private takeGems(group: Unit[]) {
-    const n = group.reduce((s, m) => s + (CAMP_GEMS[m.entity!.sprite] ?? 0), 0);
-    if (!n) return;
-    for (const m of group) for (let k = 0; k < Math.min(6, Math.ceil((CAMP_GEMS[m.entity!.sprite] ?? 0) / 4)); k++) {
-      const g = new Graphics().rect(-1.5, -1.5, 3, 3).fill(0xff9df2);
-      g.rotation = Math.PI / 4;
-      g.zIndex = 1e9;
-      this.sorted.addChild(g);
-      this.gemFlights.push({ g, from: { x: m.x + (Math.random() - 0.5) * B * 0.6, y: m.y - B * 0.4 }, t: -k * 0.06 - Math.random() * 0.1, lift: 0.6 + Math.random() * 0.8 });
+  /** Gems (pink diamonds) and gold (squares) flying from a cleared group's camps to the player. */
+  private takeRewards(group: Unit[]) {
+    const gems = group.reduce((s, m) => s + (CAMP_GEMS[m.entity!.sprite] ?? 0), 0);
+    // Vesper Vale's passive: +33% gold.
+    const gold = group.reduce((s, m) => s + (CAMP_GOLD[m.entity!.sprite] ?? 0), 0) * (this.sprite === 'xayah' ? 1.33 : 1);
+    for (const m of group) {
+      const bits = [
+        ...Array<number>(Math.min(6, Math.ceil((CAMP_GEMS[m.entity!.sprite] ?? 0) / 4))).fill(GEM_COLOR),
+        ...Array<number>(Math.min(6, Math.ceil((CAMP_GOLD[m.entity!.sprite] ?? 0) / 10))).fill(GOLD_COLOR),
+      ];
+      bits.forEach((color, k) => {
+        const g = new Graphics().rect(-1.5, -1.5, 3, 3).fill(color);
+        if (color === GEM_COLOR) g.rotation = Math.PI / 4;
+        g.zIndex = 1e9;
+        this.sorted.addChild(g);
+        this.gemFlights.push({ g, from: { x: m.x + (Math.random() - 0.5) * B * 0.6, y: m.y - B * 0.4 }, t: -k * 0.05 - Math.random() * 0.1, lift: 0.6 + Math.random() * 0.8 });
+      });
     }
-    this.gems += n;
-    this.callbacks.onGems?.(this.gems);
+    if (gems) { this.gems += gems; this.callbacks.onGems?.(this.gems); }
+    if (gold) { this.gold += gold; this.callbacks.onGold?.(Math.floor(this.gold)); }
   }
 
   private updateGemFlights(dt: number) {
@@ -1340,19 +1354,15 @@ export class Game {
     if (!this.dead) return;
     this.dead = false;
     this.deathScene?.leave();
-    // In a boss's room, the fight is tried again from its door.
-    const lvl = this.level, boss = lvl.boss;
-    const entry = boss && lvl.room ? lvl.room.entry : boss?.started && boss.checkpoint ? boss.checkpoint : null;
-    if (entry) { this.resetBoss(lvl); this.switchLevel({ level: lvl.name, ...entry }); }
-    else {
-      if (boss?.started) this.resetBoss(lvl);
-      if (lvl !== this.outdoor) this.switchLevel({ level: 'outdoor', ...this.spawn });
-    }
+    // A fight left half done waits, fresh, for the next visit.
+    const lvl = this.level;
+    if (lvl.boss?.started) this.resetBoss(lvl);
+    if (lvl !== this.outdoor) this.switchLevel({ level: 'outdoor', ...this.spawn });
     this.move = this.queued = null;
     this.empowered = false;
     this.readyAt.clear();
     this.stunnedUntil = 0;
-    this.tile = entry ? { x: entry.x, y: entry.y } : { ...this.spawn };
+    this.tile = { ...this.spawn };
     this.facing = 1;
     const old = this.player;
     this.player = this.addUnit(this.sprite, this.tile.x, this.tile.y);
@@ -1504,7 +1514,7 @@ export class Game {
   private makeBoss(level: Level) {
     if (level === this.outdoor) {
       const lair = (this.lair ??= this.fishLair());
-      if (lair) { level.boss = new Fish(this.arenaFor(level), lair.home); level.boss.checkpoint = lair.checkpoint; }
+      if (lair) level.boss = new Fish(this.arenaFor(level), lair.home);
       return;
     }
     if (level.name !== 'coliseum' || !level.room) return;
@@ -1733,9 +1743,9 @@ export class Game {
 
   /**
    * Fish's crew, waiting on the autumn island: the open tile with the most bush around it (Cassi hides in it) and
-   * room to fight, clear of the camps; and a checkpoint for retries, out of its sight.
+   * room to fight, clear of the camps.
    */
-  private fishLair(): { home: Point; checkpoint: Point } | null {
+  private fishLair(): { home: Point } | null {
     const w = this.outdoor.world, island = w.islands[3];
     if (!island) return null;
     const camps = w.entities.filter(e => CAMPS.has(e.sprite) || e.label);
@@ -1752,13 +1762,7 @@ export class Game {
         const s = Math.min(bush, 30) + open * 0.5 - Math.hypot(x - (island.area.x0 + island.area.width / 2), y - (island.area.y0 + island.area.height / 2)) * 0.2;
         if (s > score) { score = s; best = { x, y }; }
       }
-    if (!best) return null;
-    let checkpoint = best, far = 0;
-    for (let y = best.y - 12; y <= best.y + 12; y++) for (let x = best.x - 12; x <= best.x + 12; x++) {
-      const d = Math.max(Math.abs(x - best.x), Math.abs(y - best.y));
-      if (d >= 10 && d <= 12 && w.walkable(x, y) && !w.isBush(x, y) && d > far) { far = d; checkpoint = { x, y }; }
-    }
-    return { home: best, checkpoint };
+    return best && { home: best };
   }
 
   /** What the player's ability deals to a boss, in the game's units. */

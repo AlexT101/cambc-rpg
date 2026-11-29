@@ -42,10 +42,12 @@ kbd {
   border: var(--px) solid var(--gold); color: var(--gold); font-family: var(--pixel); font-size: calc(13.2 * var(--px));
 }
 
-.abilities {
+/* The ability bar, centred, with the purse over its right end. */
+.hotbar {
   position: fixed; left: 50%; bottom: 4%; transform: translateX(-50%);
-  display: flex; gap: calc(12 * var(--px)); pointer-events: none; width: max-content;
+  display: flex; flex-direction: column; align-items: flex-end; gap: calc(12 * var(--px)); pointer-events: none; width: max-content;
 }
+.abilities { display: flex; gap: calc(12 * var(--px)); }
 .ability {
   position: relative; display: flex; align-items: center; overflow: hidden;
   font-family: var(--pixel); font-size: calc(14.4 * var(--px)); letter-spacing: 0.06em; white-space: nowrap;
@@ -154,7 +156,6 @@ kbd {
   font-family: var(--pixel); font-size: calc(14 * var(--px)); letter-spacing: 0.14em; color: var(--gold); text-transform: uppercase;
   animation: fade 0.5s ease-out calc(var(--delay) + 0.4s) both, pulse 1.4s ease-in-out calc(var(--delay) + 0.9s) infinite;
 }
-.death-retry::before { content: '▸ '; }
 
 /* ---------------------------------------------------------------- boss fights */
 
@@ -170,7 +171,14 @@ kbd {
   border-top: calc(2 * var(--px)) solid var(--gold-dim); border-bottom: calc(2 * var(--px)) solid var(--gold-dim);
   animation: band-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both;
 }
-.reveal-band img { position: absolute; height: auto; animation: band-drift 3.4s linear both; }
+/* Each pick's panel slides in after the last. */
+.reveal-band { --slant: calc(60 * var(--px)); --gap: calc(8 * var(--px)); }
+.reveal-panel {
+  position: absolute; top: 0; bottom: 0; overflow: hidden; container-type: size;
+  animation: panel-in 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) calc(0.1s + var(--i) * 0.2s) both;
+}
+@keyframes panel-in { from { opacity: 0; transform: translateX(calc(30 * var(--px))); } }
+.reveal-panel img { position: absolute; width: var(--w); max-width: none; height: auto; animation: band-drift 3.4s linear both; }
 @keyframes band-in { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0 0 0 0); } }
 @keyframes band-drift { from { transform: translateX(2.5%); } to { transform: translateX(-1%); } }
 .reveal-name {
@@ -228,14 +236,24 @@ kbd {
   text-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 #0d0e12;
 }
 
-/* Gems carried, bottom left: a pink gem and the count, bumping as gems arrive. */
-.gems {
-  position: fixed; left: 3%; bottom: 4%; display: flex; align-items: center; gap: calc(10 * var(--px));
-  font-family: var(--pixel); font-size: calc(16 * var(--px)); letter-spacing: 0.08em; color: #ffd6f6;
-  padding: calc(8 * var(--px)) calc(14 * var(--px)); background: var(--panel); border: var(--px) solid #9c5a8e;
-  animation: ready 0.36s steps(3) both; pointer-events: none;
+/* Gems and gold carried, boxed as the abilities are (the gems pink, the gold gold), over the ability bar's right end. */
+.purse { display: flex; gap: calc(12 * var(--px)); }
+.purse-item {
+  --edge: var(--gold-dim); --flash: var(--gold); --glow: rgba(201, 168, 106, 0.45);
+  display: flex; align-items: center; white-space: nowrap; color: var(--gold);
+  font-family: var(--pixel); font-size: calc(14.4 * var(--px)); letter-spacing: 0.06em;
+  padding: calc(8 * var(--px)) calc(17 * var(--px)) calc(8 * var(--px)) calc(12 * var(--px));
+  background: var(--panel); border: var(--px) solid var(--edge);
+  animation: bump 0.36s steps(3) both;
 }
-.gems i { width: calc(10 * var(--px)); height: calc(10 * var(--px)); transform: rotate(45deg); background: #ff9df2; border: var(--px) solid #ffe4fb; }
+.purse-item.gems { --edge: #9c5a8e; --flash: #ff9df2; --glow: rgba(255, 157, 242, 0.45); color: #ffd6f6; }
+@keyframes bump { from { border-color: var(--flash); box-shadow: 0 0 0 calc(2 * var(--px)) var(--glow); } }
+/* The cluster's art scaled down to the ability icons' size, smoothly: its 42 px don't divide into them. */
+.purse-icon {
+  width: var(--icon); height: var(--icon); margin-right: calc(10 * var(--px)); flex-shrink: 0;
+  background: url('/assets/characters-atlas.png') no-repeat; image-rendering: auto;
+  box-shadow: 0 0 0 var(--px) var(--glow);
+}
 
 /* A won fight: larger, in gold, on a dark band between two gold rules, held for longer. */
 .banner.victory {

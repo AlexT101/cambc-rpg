@@ -136,8 +136,8 @@ Every champion has the visualiser's basic attack, one per round (0.75 s): melee 
 - **Camps fight back,** as in the game: damage or a stun wakes the camp's group (the camps cardinally connected to it). Once a round, each awake monster hits the nearest champion in its range (wolf 3, elk and golem 4, monolith 5; the player wins ties with Issac) with the visualiser's camp attack: wolves' lightning, elks' missiles, golems' rock, the monolith's beam. A monster with nobody in range for 2 rounds running falls asleep; a stunned one holds its attack. A hit takes the monster's Strength over the champion's base health (a wolf takes 20/700 of Prism).
 - **Heavy camps' attacks are dodgeable:** a golem's rock is warned on the champion's tile (0.6 s) and a monolith's beam on the whole line through it to the end of its range (0.7 s); wolves' and elks' still land at once.
 - **Being hit:** the champion flinches red, as monsters do, and the camera kicks a little.
-- **Gem carry,** Prism's strategy: a camp group cleared pays out its gems (the game's: wolf 4, elk 15, golem 36, gem cluster 7, monolith 200), flying to the champion and counted bottom left. Each carried gem is +1.5 Focus to Prism's spells, as her passive: they hit camps that much harder (on top of the eighth) and bosses too. Dying loses them all. There is no tribute and no race to 1000.
-- **Death** (`death.ts`): a champion at 0 falls (Cassi and Issac together) and the world pauses behind a death screen: the champion and its killer facing each other in the dark, each under a pixel-stepped spotlight that switches on in turn, then "Ryth was eviscerated by a golem.", the verb a different one each death, and a pulsing "Try again". Any key respawns the champion where the game started (`?at=` included), at full health with every ability ready and every monster asleep.
+- **Gem carry,** Prism's strategy: a camp group cleared pays out its gems (the game's: wolf 4, elk 15, golem 36, gem cluster 7, monolith 200) and gold (wolf 40, elk 90, golem 160, gold cluster 20, monolith 300; Vesper Vale's +33%), flying to the champion as pink diamonds and gold squares. Both are counted above the ability bar's right end, in boxes like the abilities' with the clusters' sprites as icons. Each carried gem is +1.5 Focus to Prism's spells, as her passive: they hit camps that much harder (on top of the eighth) and bosses too. Dying loses the gems, but not the gold, as in the game. Gold buys nothing. There is no tribute and no race to 1000.
+- **Death** (`death.ts`): a champion at 0 falls (Cassi and Issac together) and the world pauses behind a death screen: the champion and its killer facing each other in the dark, each under a pixel-stepped spotlight that switches on in turn, then "Ryth was eviscerated by a golem.", the verb a different one each death, and a pulsing "Try again". Any key respawns the champion where the game started (`?at=` included), from any room or fight, at full health with every ability ready and every monster asleep.
 - **Heal and shield** scale from the game's base stats: Willow heals 60% of her health, Varg shields 25% and Heart of Ruin 12%. A shield lasts 3.75 s, absorbs damage first, and shows as a bubble around the caster (ours; the visualiser shows shields only on the bar).
 
 ## Bosses
@@ -146,10 +146,10 @@ Code: `combat/` (`boss.ts` the framework, `mite.ts`, `fish.ts`, `damage.ts`, `vi
 
 A boss is a rival team's champions, scripted: its bodies (`Foe`s) are drawn and targeted as camps are, and its script moves them and lays warnings through its level's `Arena`. Each is built from what our replay studies found the team doing (`research/EXPERIMENTS.md`).
 
-- **Waking:** coming close plays its reveal once (the champion's splash art on a band sweeping across the dark, the team's name, draft-style), then the fight; retries skip it.
+- **Waking:** coming close plays its reveal once (a band sweeping across the dark with a slanted panel of splash art for each of the team's picks, sliding in one after another, and the team's name, draft-style), then the fight; retries skip it.
 - **Damage:** a player's blow deals its game damage (Strength, or the spell's multiple of Focus, `damage.ts`) over the body's health in the same units; a boss's blow is a share of a 1000-health champion, scaled by the champion's base health. Stuns on a boss last 1 s, call off what it was winding up, and leave it immune for 4 s.
 - **During a fight:** the boss bar shows across the top, the champion doesn't heal back, and the camera eases out (to 0.62×) to frame both the player and the nearest boss body. A fight with no boss body in sight for 5 s is off, and a fresh boss waits again. Moments are written large for 3 s; a win, in gold between two rules, for 6.
-- **Dying** to a boss retries at its room's door, or outdoors at its checkpoint.
+- **Dying** to a boss respawns at the start, as any death does; the boss waits again, fresh.
 
 **Mite** (coliseum), as its Vesper Vale, keeping to the floor (`RoomScene.arena`), never the passage:
 - keeps at range 3–4 and shoots a warned feather every 1.15 s at the player's body with the lowest health; fans feathers along 3–5 lines; dashes aside and resets for two quick shots;
@@ -159,8 +159,8 @@ A boss is a rival team's champions, scripted: its bodies (`Foe`s) are drawn and 
 
 **Intercontinental Fish** (autumn island, by the most bush clear of camps), as Cassi & Issac with Heart of Ruin:
 - Cassi waits in the bushes, unseen unless a body of the player's is next to her or in her patch, or walks into her (then 2.5 s); area spells hit her anyway. She fires warned blue blasts, and a stun wave along a line that does no damage; found, she slips off to another patch;
-- Issac chases, charges along a warned line, and strikes twice; Heart of Ruin shields once hurt, slams down (3×3, stunning) on whoever hits the pair or is stunned, hits harder as its health falls, and returns 20 s after dying;
-- one pick, two bodies: when Cassi or Issac falls both do and the fight is won. The crew chases no further than 18 tiles from its ground.
+- Issac chases, charges along a warned line, and strikes twice; Heart of Ruin shields once hurt, slams down (3×3, stunning) on whoever hits the pair or is stunned, and hits harder as its health falls;
+- one pick, two bodies: when Cassi or Issac falls both do. The fight is won only once both picks are down, the pair and Heart of Ruin. Each falls once, the other fights on alone, and the boss bar shows their health together and a diamond for each pick standing. The crew chases no further than 18 tiles from its ground.
 
 ## HUD
 

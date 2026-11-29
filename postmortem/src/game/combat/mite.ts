@@ -26,7 +26,7 @@ type State = 'waiting' | 'fight' | 'retreat' | 'recall' | 'capture' | 'down' | '
 
 export class Mite implements Boss {
   readonly name = 'Mite';
-  readonly reveal = { splash: '/assets/splash/vesper_vale.png', name: 'Mite', subtitle: 'Grand final', crop: { x: 0.45, y: 0.36, zoom: 1.15 } };
+  readonly reveal = { art: [{ splash: '/assets/splash/vesper_vale.png', crop: { x: 0.45, y: 0.36, zoom: 1.15 } }], name: 'Mite', subtitle: 'Grand final' };
   started = false;
   defeated = false;
   foes: Foe[] = [];

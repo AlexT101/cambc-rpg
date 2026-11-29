@@ -45,8 +45,12 @@ export interface Target { tile: Point; hp: number; dashing: boolean; partner: bo
 /** What the HUD shows of a boss: its name, its health, its lives left, and any stacks it holds. */
 export interface BossBar { name: string; hp: number; trail?: number; lives: number; livesMax: number; stacks: number; shield: number }
 
-/** A full-screen reveal, draft-style: the boss's splash art and name. */
-export interface Reveal { splash: string; name: string; subtitle: string; crop: { x: number; y: number; zoom: number } }
+/**
+ * A full-screen reveal, draft-style: a panel of splash art per pick, side by side, and the team's name. `crop` puts the
+ * splash point (fractions of the art) at the panel's centre, the art `zoom` panel widths wide.
+ */
+export interface RevealArt { splash: string; crop: { x: number; y: number; zoom: number } }
+export interface Reveal { art: RevealArt[]; name: string; subtitle: string }
 
 export interface Arena {
   readonly time: number;
@@ -93,8 +97,6 @@ export interface Boss {
   /** Won by the player. */
   defeated: boolean;
   foes: Foe[];
-  /** Where a champion it killed tries again, for a boss outdoors; rooms retry from their door. */
-  checkpoint?: Point;
   /** Whether the player has come close enough to wake it. */
   wakes(player: Point): boolean;
   start(arena: Arena): void;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TitleCard } from './fx-ui';
 import { ABILITY_ATLAS, COOLDOWN_STEPS, type AbilityState } from './game/abilities';
 import { Game, type Death } from './game/Game';
@@ -99,12 +99,15 @@ function ChampionMenu({ current, onPick, onClose }: { current: string; onPick: (
   );
 }
 
-/** One box per ability, styled as the interaction prompt; a grey cover recedes downward in steps over the cooldown. */
-function Abilities({ abilities }: { abilities: AbilityState[] }) {
+/**
+ * One box per ability, styled as the interaction prompt; a grey cover recedes downward in steps over the cooldown.
+ * What the champion carries sits over the bar's right end.
+ */
+function Abilities({ abilities, gems, gold }: { abilities: AbilityState[]; gems: number; gold: number }) {
   const { src, cell, columns, rows } = ABILITY_ATLAS, k = ICON_SIZE / cell;
   const bar = useRef<HTMLDivElement>(null);
   const names = abilities.map(a => a.name).join();
-  // A bar wider than the window (four boxes at a large UI scale) shrinks whole, rather than clipping its names.
+  // A bar wider than the window (four boxes at a large UI scale) shrinks whole, purse and all, rather than clipping its names.
   useLayoutEffect(() => {
     const el = bar.current!;
     const fit = () => {
@@ -117,20 +120,40 @@ function Abilities({ abilities }: { abilities: AbilityState[] }) {
     return () => window.removeEventListener('resize', fit);
   }, [names]);
   return (
-    <div className="abilities" ref={bar}>
-      {abilities.map(a => (
-        <div key={a.id} className={a.step ? 'ability cooling' : 'ability'}>
-          <kbd>{a.input}</kbd>
-          <span className="ability-icon" style={{
-            backgroundImage: `url("${src}")`, backgroundSize: `${columns * cell * k}px ${rows * cell * k}px`,
-            backgroundPosition: `${-a.icon.column * ICON_SIZE}px ${-a.icon.row * ICON_SIZE}px`,
-          }} />
-          {a.name}
-          {a.step > 0 && <span className="cooldown" style={{ height: `${(a.step / COOLDOWN_STEPS) * 100}%` }} />}
-        </div>
-      ))}
+    <div className="hotbar" ref={bar}>
+      {(gems > 0 || gold > 0) && <Purse gems={gems} gold={gold} />}
+      <div className="abilities">
+        {abilities.map(a => (
+          <div key={a.id} className={a.step ? 'ability cooling' : 'ability'}>
+            <kbd>{a.input}</kbd>
+            <span className="ability-icon" style={{
+              backgroundImage: `url("${src}")`, backgroundSize: `${columns * cell * k}px ${rows * cell * k}px`,
+              backgroundPosition: `${-a.icon.column * ICON_SIZE}px ${-a.icon.row * ICON_SIZE}px`,
+            }} />
+            {a.name}
+            {a.step > 0 && <span className="cooldown" style={{ height: `${(a.step / COOLDOWN_STEPS) * 100}%` }} />}
+          </div>
+        ))}
+      </div>
     </div>
   );
+}
+
+/** The gem and gold clusters' sprites in the characters atlas (117x1032): 43x42 frames, rows 9 and 10. */
+const PURSE_ICONS = { gems: 516, gold: 558 };
+
+/** What the champion carries, boxed as the abilities are: each bumps as it grows, and shows once earned. */
+function Purse({ gems, gold }: { gems: number; gold: number }) {
+  const k = ICON_SIZE / 42;
+  const item = (kind: keyof typeof PURSE_ICONS, n: number) => n > 0 && (
+    <div key={`${kind}${n}`} className={`purse-item ${kind}`}>
+      <span className="purse-icon" style={{
+        backgroundSize: `${117 * k}px ${1032 * k}px`, backgroundPosition: `${-0.5 * k}px ${-PURSE_ICONS[kind] * k}px`,
+      }} />
+      {n}
+    </div>
+  );
+  return <div className="purse">{item('gems', gems)}{item('gold', gold)}</div>;
 }
 
 function useTypewriter(text: string, speed = 28) {
@@ -196,7 +219,7 @@ function Dialogue({ entity, onClose }: { entity: Entity; onClose: () => void }) 
 /** Seconds the reveal holds before the fight, and before a key can skip it. */
 const REVEAL_SECONDS = 2.9, REVEAL_SKIP = 0.9;
 
-/** A boss's reveal, draft-style: its champion's splash art sweeping in on a band across the dark, and its name. */
+/** A boss's reveal, draft-style: its picks' splash art, a slanted panel each, sweeping in on a band across the dark, and its name. */
 function RevealCard({ reveal, onDone }: { reveal: Reveal; onDone: () => void }) {
   const [leaving, setLeaving] = useState(false);
   useEffect(() => {
@@ -213,13 +236,25 @@ function RevealCard({ reveal, onDone }: { reveal: Reveal; onDone: () => void }) 
     window.addEventListener('pointerdown', skip, true);
     return () => { clearTimeout(id); window.removeEventListener('keydown', skip, true); window.removeEventListener('pointerdown', skip, true); };
   }, [onDone]);
-  const { x, y, zoom } = reveal.crop;
-  // Clamped so the art always spans the band's width.
-  const left = Math.min(0, Math.max(1 - zoom, 0.5 - x * zoom));
+  const n = reveal.art.length;
   return (
     <div className={`reveal${leaving ? ' leaving' : ''}`}>
       <div className="reveal-band">
-        <img src={reveal.splash} alt="" style={{ width: `${zoom * 100}vw`, left: `${left * 100}vw`, top: `calc(50% - ${y * zoom * (9 / 16) * 100}vw)` }} />
+        {reveal.art.map(({ splash, crop: { x, y, zoom } }, i) => {
+          // Neighbouring panels share a slanted edge, a gap apart; the outer edges stay square.
+          const edge = (at: number) => `calc(${at * 100}% - var(--slant) / 2 + var(--gap) / 2)`;
+          const panel = {
+            left: i ? edge(i / n) : 0, right: i < n - 1 ? edge(1 - (i + 1) / n) : 0, '--i': i,
+            clipPath: `polygon(${i ? 'var(--slant)' : '0'} 0, 100% 0, ${i < n - 1 ? 'calc(100% - var(--slant))' : '100%'} 100%, 0 100%)`,
+          } as CSSProperties;
+          // In the panel's own units, clamped so the art always covers it, with room for its drift.
+          const art = {
+            '--w': `max(${zoom} * 100cqw, 104cqw, 100cqh * 16 / 9)`,
+            left: `clamp(100cqw - var(--w) * 0.99, 50cqw - ${x} * var(--w), var(--w) * -0.025)`,
+            top: `clamp(100cqh - var(--w) * 9 / 16, 50cqh - ${y} * var(--w) * 9 / 16, 0px)`,
+          } as CSSProperties;
+          return <div key={splash} className="reveal-panel" style={panel}><img src={splash} alt="" style={art} /></div>;
+        })}
       </div>
       <div className="reveal-name">
         <span className="reveal-sub">{reveal.subtitle}</span>
@@ -313,6 +348,7 @@ export default function App() {
   const [death, setDeath] = useState<Death | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const [gems, setGems] = useState(0);
+  const [gold, setGold] = useState(0);
   const [bossBar, setBossBar] = useState<BossBar | null>(null);
   const [banner, setBanner] = useState<{ title: string; subtitle?: string; victory?: boolean; n: number } | null>(null);
   useEffect(() => {
@@ -340,6 +376,7 @@ export default function App() {
       onReveal: setReveal,
       onBoss: setBossBar,
       onGems: setGems,
+      onGold: setGold,
       onBanner: (title, subtitle, victory) => setBanner(b => ({ title, subtitle, victory, n: (b?.n ?? 0) + 1 })),
     });
     game.current = g;
@@ -372,9 +409,8 @@ export default function App() {
       <div className="vignette" />
       {status && !title && <div className="loading"><span>{status}</span></div>}
       {prompt && hud && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
-      {hud && <Abilities abilities={abilities} />}
+      {hud && <Abilities abilities={abilities} gems={gems} gold={gold} />}
       {hud && bossBar && <BossBarView bar={bossBar} />}
-      {hud && gems > 0 && <div className="gems" key={gems}><i />{gems}</div>}
       {hud && banner && <Banner key={banner.n} title={banner.title} subtitle={banner.subtitle} victory={banner.victory} />}
       {reveal && <RevealCard reveal={reveal} onDone={revealed} />}
       {talking && <Dialogue entity={talking} onClose={close} />}

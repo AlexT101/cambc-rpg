@@ -11,6 +11,7 @@ import { DANGER, lineTiles, squareTiles } from './telegraph';
  * - Issac charges in with his dash, and resets his attack for a second blow;
  * - Heart of Ruin slams down on whoever is stunned or hitting the pair, and hits harder the lower it gets;
  * - Cassi and Issac share a fate, as one pick: when either falls both do, so the fragile one hiding is the way in.
+ * Both picks must fall to win: each falls once, so the pair or Heart of Ruin may fight on alone.
  */
 
 /** Health in the game's damage units: their base health, scaled so the fight runs about a minute. */
@@ -20,14 +21,15 @@ const CASSI = 600 * SCALE, ISSAC = 900 * SCALE, RUIN = 1000 * SCALE;
 const BLAST = 0.11, STRIKE = 0.08, CHARGE = 0.1, SLAM = 0.13, RUIN_HIT = 0.07;
 /** Seconds a step takes; tiles from home the crew will chase before giving up the ground. */
 const STEP = 0.3, TETHER = 18;
-/** Heart of Ruin comes back this long after falling, while the pair stands. */
-const RUIN_RESPAWN = 20;
 
 export class Fish implements Boss {
   readonly name = 'Intercontinental Fish';
   readonly reveal = {
-    splash: '/assets/splash/cassi_issac.png', name: 'Intercontinental Fish', subtitle: 'Cassi & Issac, Heart of Ruin',
-    crop: { x: 0.56, y: 0.42, zoom: 1.1 },
+    art: [
+      { splash: '/assets/splash/cassi_issac.png', crop: { x: 0.56, y: 0.45, zoom: 1.6 } },
+      { splash: '/assets/splash/heart_of_ruin.png', crop: { x: 0.5, y: 0.42, zoom: 1.6 } },
+    ],
+    name: 'Intercontinental Fish', subtitle: 'Cassi & Issac, Heart of Ruin',
   };
   started = false;
   defeated = false;
@@ -41,7 +43,6 @@ export class Fish implements Boss {
   private ready = { blast: 0, wave: 0, charge: 0, slam: 0, shield: 0, relocate: 0 };
   /** Where Cassi is headed: a bush tile in another patch, after she's found. */
   private hideout: Point | null = null;
-  private ruinDownAt = -1;
 
   constructor(arena: Arena, private home: Point) {
     const bush = nearestBush(arena, home) ?? home;
@@ -60,9 +61,13 @@ export class Fish implements Boss {
     this.ready = { blast: t + 2.5, wave: t + 5, charge: t + 1.5, slam: t + 3.5, shield: t, relocate: t };
   }
 
+  private get pairDown() { return this.cassi.dead; }
+
+  /** Both picks' health together, and a life diamond for each pick standing. */
   bar(): BossBar | null {
     if (!this.started || this.defeated) return null;
-    return { name: this.name, hp: Math.max(0, Math.min(this.cassi.hp, this.issac.hp)), lives: 0, livesMax: 0, stacks: 0, shield: 0 };
+    const pair = this.pairDown ? 0 : Math.max(0, Math.min(this.cassi.hp, this.issac.hp)), ruin = this.ruin.dead ? 0 : Math.max(0, this.ruin.hp);
+    return { name: this.name, hp: (pair + ruin) / 2, lives: +!this.pairDown + +!this.ruin.dead, livesMax: 2, stacks: 0, shield: 0 };
   }
 
   private later(owner: Foe, delay: number, fn: () => void, time: number) { this.timers.push({ at: time + delay, owner, fn }); }
@@ -88,7 +93,6 @@ export class Fish implements Boss {
     }
     this.updateHidden(arena);
     if (!this.started || this.defeated) return;
-    if (this.ruin.dead && this.ruinDownAt >= 0 && time - this.ruinDownAt >= RUIN_RESPAWN) this.ruinReturns(arena);
     for (const f of this.foes) {
       const t = this.nearest(arena, f);
       if (t && !f.motion && t.tile.x !== f.tile.x && !f.dead) f.facing = Math.sign(t.tile.x - f.tile.x);
@@ -211,7 +215,7 @@ export class Fish implements Boss {
       this.later(r, 5 * 0.75, () => { r.shield = 0; }, time);
     }
     // It peels for the pair: whoever is nearest them, else nearest it.
-    const t = this.nearest(arena, this.cassi.hidden ? this.issac : this.cassi) ?? this.nearest(arena, r);
+    const t = this.pairDown ? this.nearest(arena, r) : this.nearest(arena, this.cassi.hidden ? this.issac : this.cassi);
     if (!t) return;
     const d = cheb(r.tile, t.tile);
     if (time >= this.ready.slam && d <= 3 && d >= 1) { this.slam(arena, t); return; }
@@ -239,15 +243,6 @@ export class Fish implements Boss {
     }, time);
   }
 
-  private ruinReturns(arena: Arena) {
-    this.ruinDownAt = -1;
-    const spot = freeNear(arena, this.home);
-    if (!spot) return;
-    const r = arena.spawn('heart-of-ruin-sprite', spot, RUIN, 'boss', 'Heart of Ruin');
-    this.foes[this.foes.indexOf(this.ruin)] = r;
-    this.ruin = r;
-  }
-
   // ------------------------------------------------------------------ shared
 
   private chase(arena: Arena, f: Foe, goal: Point, within: number, step: number) {
@@ -268,31 +263,22 @@ export class Fish implements Boss {
     }
     // Hitting the pair draws Heart of Ruin's slam sooner.
     if (foe !== this.ruin) this.ready.slam = Math.min(this.ready.slam, time + 1.2);
-    if (foe.hp > 0) return;
-    if (foe === this.ruin) {
-      this.interrupt(arena, foe);
-      arena.remove(foe);
-      this.ruinDownAt = time;
-      arena.shake(0.08);
+    if (foe.hp > 0 || this.defeated) return;
+    // One pick, two bodies: when either falls, both do.
+    const fallen = foe === this.ruin ? [this.ruin] : [this.cassi, this.issac];
+    for (const f of fallen) {
+      this.interrupt(arena, f);
+      f.hp = 0;
+      arena.remove(f);
+    }
+    if (this.pairDown && this.ruin.dead) {
+      this.defeated = true;
+      arena.banner('Victory', 'Intercontinental Fish defeated', true);
+      arena.shake(0.12);
       return;
     }
-    // One pick, two bodies: when either falls, both do.
-    for (const f of [this.cassi, this.issac, this.ruin]) {
-      this.interrupt(arena, f);
-      f.hp = Math.min(f.hp, f === this.ruin ? f.hp : 0);
-    }
-    arena.remove(this.cassi);
-    arena.remove(this.issac);
-    if (!this.ruin.dead) this.ruin.invulnerable = true;
-    this.defeated = true;
-    arena.banner('Victory', 'Intercontinental Fish defeated', true);
-    arena.shake(0.12);
-    // Heart of Ruin, alone, recalls.
-    if (!this.ruin.dead) {
-      const r = this.ruin;
-      r.channel = { from: time, until: time + 5 * 0.75, color: 0xffffff };
-      this.later(r, 5 * 0.75, () => arena.remove(r), time);
-    }
+    arena.banner(foe === this.ruin ? 'Heart of Ruin down' : 'Cassi & Issac down', this.pairDown ? 'Heart of Ruin fights on' : 'Cassi & Issac fight on');
+    arena.shake(0.1);
   }
 
   dispose(arena: Arena) {
