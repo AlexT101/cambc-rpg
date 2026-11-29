@@ -34,6 +34,8 @@ const VIEW_TILES = 11;
 /** Sight is a circle, closer than the game's 17-tile square, so the fog shows on screen. */
 const SIGHT_RADIUS = 7.5;
 const STEP_MS = 200;
+/** TEMPORARY, for testing the coliseum: start below its door rather than on the start islet. `null` restores the islet. */
+const TEST_START: Point | null = { x: 118, y: 70 };
 /** Seconds per breath for creatures standing still. */
 const BREATH_PERIOD = 3.2;
 /** Camps, which the game's area spells hit; the monsters among them also flinch red. */
@@ -330,7 +332,7 @@ export class Game {
     }
     this.groupCamps();
     const at = params.get('at')?.split(',').map(Number);
-    this.tile = at?.length === 2 && this.world.walkable(at[0], at[1]) ? { x: at[0], y: at[1] } : { ...this.world.start };
+    this.tile = at?.length === 2 && this.world.walkable(at[0], at[1]) ? { x: at[0], y: at[1] } : { ...(TEST_START ?? this.world.start) };
     this.spawn = { ...this.tile };
     this.player = this.addUnit('prism', this.tile.x, this.tile.y);
     if (params.get('boss') !== '0') this.makeBoss(this.outdoor);
@@ -582,9 +584,15 @@ export class Game {
     level.view.addChild(ground, level.shadows, level.telegraphs.view, level.sorted, over, level.bars);
     level.view.visible = false;
     level.room = def.build({
-      atlases: this.atlases, world, ground, shadows: level.shadows, sorted: level.sorted, over, telegraphs: level.telegraphs,
-      renderer: this.app.renderer, time: () => this.time, fightTime: () => this.fightTime,
-      bodies: () => level.units.filter(u => !u.dead && u.entity).map(u => ({ sprite: u.entity!.sprite, x: u.x, y: u.y, alpha: u.sprite.visible ? u.sprite.alpha : 0 })),
+      atlases: this.atlases, world, ground, shadows: level.shadows, sorted: level.sorted, over,
+      renderer: this.app.renderer, time: () => this.time,
+      bodies: () => {
+        const mine = this.level === level ? this.champions() : [];
+        return [...level.units.filter(u => !u.dead && (u.entity || mine.includes(u))), ...mine.filter(u => !level.units.includes(u))].map(u => ({
+          sprite: u.entity?.sprite ?? '', frame: u.frame, x: u.x, y: u.y, alpha: u.sprite.visible ? u.sprite.alpha : 0,
+          flip: Math.sign(u.sprite.scale.x) || 1, fighter: !!u.foe || mine.includes(u),
+        }));
+      },
       blocked: (x, y) => this.targets().some(t => t.tile.x === x && t.tile.y === y),
       shake: amount => { if (this.level === level) this.kick = Math.max(this.kick, amount); },
       refresh: () => { if (this.level === level) this.updatePrompt(); },
@@ -1721,6 +1729,12 @@ export class Game {
   /** Boss bodies follow their motion and tint, hidden ones fade from view, and channels draw their rings. */
   private updateFoes() {
     const s = B / 40;
+    // A room's light may call for a filter on the fighters' bodies (lifting them out of the dark at night).
+    const lit = this.level.room?.fighterFilter?.() ?? null, filters = lit ? [lit] : null;
+    // Warnings are painted on the floor and dim with it in the dark: they draw firmer, never glow.
+    this.level.telegraphs.boost = 1 + 0.8 * (this.level.room?.darkness?.() ?? 0);
+    for (const u of [...this.champions(), ...this.units.filter(u => u.foe)])
+      if ((u.sprite.filters?.[0] ?? null) !== lit) u.sprite.filters = filters;
     for (const u of this.units) {
       const f = u.foe;
       if (!f) continue;

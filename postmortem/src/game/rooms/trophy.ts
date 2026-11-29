@@ -12,12 +12,12 @@ import { BRONZE, GOLD, STONE } from './amphitheatre';
 
 /** The cast's ramp, lightest first: a warm gold whose shadows stay amber, never brown. */
 const CAST = [0xfbeec0, 0xf1d68a, 0xe0b862, 0xcb9a45, 0xb07e34, 0x8c6128, 0x66451d];
-/** Where the cast's flat gold sits on the ramp. */
-const CAST_TONE = 2.4;
+/** Where the cast's flat gold sits on the ramp, and how many steps of it the sprite's own shading spans. */
+const CAST_TONE = 2.4, DETAIL = 1.8;
 /** Art pixels a tile: the plinth's, the room's; the cast's, the characters'. */
 const P = 25, CP = 40;
-/** The cast stands a little larger than life. */
-const LIFE = 1.3;
+/** The cast stands larger than life, on the room's art grid: one texel to an art pixel of the floor. */
+const LIFE = CP / P;
 /** Seconds: the shadow's lead, the fall, the shine's pass and the gap between passes. */
 const LEAD = 0.7, FALL = 0.55, SHINE = 1.1, SHINE_EVERY = 6;
 /** Tiles the drop starts above its plinth's feet. */
@@ -41,15 +41,21 @@ function castFrames(frame: Frame): Texture[] {
   const lum = (i: number) => (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) / 255;
   let lo = 1, hi = 0;
   for (let i = 0; i < w * h; i++) if (d[i * 4 + 3] >= 128) { lo = Math.min(lo, lum(i)); hi = Math.max(hi, lum(i)); }
-  // One gold all over, shaded by its form rather than the sprite's colours: lit from the west and above, a bright
-  // rim on its sunward edges and a dark one on the far side, and only a trace of the sprite's own detail.
+  const tone = (i: number) => (lum(i) - lo) / Math.max(1e-3, hi - lo);
+  // One gold all over, shaded by its form: lit from the west and above, a bright rim on its sunward edges and a dark
+  // one on the far side. The sprite's own shading carries through, and where it changes sharply (the lines between
+  // hair and face, cloak and arm) the darker side is cut a step deeper, so the figure reads as sculpted.
   for (let i = 0; i < w * h; i++) {
     const x = i % w, y = (i / w) | 0;
     if (!solid(x, y)) continue;
-    const detail = 0.5 - (lum(i) - lo) / Math.max(1e-3, hi - lo);
-    let k = CAST_TONE + detail * 0.9 + (x / w - 0.5) * 1.1 + (y / h - 0.5) * 0.6;
+    let k = CAST_TONE + (0.5 - tone(i)) * DETAIL + (x / w - 0.5) * 1.1 + (y / h - 0.5) * 0.6;
     if (!solid(x + 1, y) || !solid(x, y + 1)) k += 1.4;
     else if (!solid(x - 1, y) || !solid(x, y - 1)) k -= 1.2;
+    else {
+      let lighter = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) lighter = Math.max(lighter, tone((y + dy) * w + x + dx) - tone(i));
+      if (lighter > 0.22) k += 1;
+    }
     idx[i] = Math.max(0, Math.min(CAST.length - 1, Math.round(k)));
   }
   const paint = (band: number) => {
@@ -100,8 +106,8 @@ function plinthTexture(): { texture: Texture; ax: number; ay: number; top: numbe
   y0 += die;
   for (let y = 0; y < base; y++) for (let x = 0; x < w; x++) set(x, y0 + y, [STONE[0], STONE[2], STONE[4], STONE[6]][y]);
   ctx.putImageData(img, 0, 0);
-  // The cast stands on the top face's middle.
-  return { texture: canvasTexture(c), ax: w / 2, ay: h - 1, top: h - 1 - topRows / 2 };
+  // The cast stands on the top face's middle: `top` is that row, from the texture's top.
+  return { texture: canvasTexture(c), ax: w / 2, ay: h - 1, top: Math.floor(topRows / 2) };
 }
 
 export interface Trophy {
@@ -124,9 +130,11 @@ export function trophy(atlases: Atlases, sorted: Container, shadows: Container, 
   stone.anchor.set(plinth.ax / plinth.texture.width, plinth.ay / plinth.texture.height);
   stone.scale.set(B / P);
   const cast = new Sprite(frames[0]);
-  cast.anchor.set(frame.anchorX / frame.width, frame.anchorY / frame.height);
+  cast.anchor.set(Math.round(frame.anchorX) / frame.width, Math.round(frame.anchorY) / frame.height);
   cast.scale.set((B / CP) * LIFE);
-  cast.position.set(0, -(plinth.ay - plinth.top) * (B / P));
+  // Its left edge on the floor's art grid, as the plinth's is.
+  const left = at.x / (B / P) - Math.round(frame.anchorX);
+  cast.position.set((Math.round(left) - left) * (B / P), -(plinth.ay - plinth.top) * (B / P));
   body.addChild(stone, cast);
   body.position.set(at.x, at.y);
   body.zIndex = at.y;

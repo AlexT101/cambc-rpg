@@ -89,7 +89,9 @@ const SHADE_SPAN = 3.8;
 /** Plane depth of a building's plinth, tiles. */
 const PLINTH = 0.1;
 /** The share of the night's ambient the fighting ground gets: darker than the stands round it. */
-const NIGHT_FLOOR = 0.8;
+const NIGHT_FLOOR = 0.7;
+/** How much of the fires' light on the ground a surface takes at night: the ground, a step's top, a wall's face. */
+const FIRE_TAKEN = { ground: 255, top: 150, face: 105 };
 
 export interface Rings {
   R0: number; R1: number; R2: number; R3: number; R4: number;
@@ -118,6 +120,8 @@ export interface Painted {
   bridge: HTMLCanvasElement;
   /** Where night falls: white on stone, grey on the ground fought over, clear elsewhere. */
   night: HTMLCanvasElement;
+  /** Per pixel, for lighting it from points on the ground: red, how much light it takes; green, its height in art pixels. */
+  lit: ImageData;
 }
 
 interface Mat { ramp: number[]; idx: number; lit?: boolean; dither?: boolean; color?: number }
@@ -538,7 +542,7 @@ export function paintAmphitheatre(g: Geometry, st: Style): Painted {
   };
 
   // ---------------------------------------------------------------- shading
-  const base = new ImageData(W, H), front = new ImageData(W, H), shadowImg = new ImageData(W, H), night = new ImageData(W, H);
+  const base = new ImageData(W, H), front = new ImageData(W, H), shadowImg = new ImageData(W, H), night = new ImageData(W, H), lit = new ImageData(W, H);
   const put = (img: ImageData, j: number, c: number, a = 255) => {
     img.data[j * 4] = (c >> 16) & 255; img.data[j * 4 + 1] = (c >> 8) & 255; img.data[j * 4 + 2] = c & 255; img.data[j * 4 + 3] = a;
   };
@@ -556,8 +560,9 @@ export function paintAmphitheatre(g: Geometry, st: Style): Painted {
     const h = hmap[i], z = gy - sy;
     let m: Mat;
     if (!st.mini && b !== Band.Yard) {
-      const grey = b === Band.Floor || b === Band.Passage ? Math.round(NIGHT_FLOOR * 255) : 255;
+      const ground = b === Band.Floor || b === Band.Passage, grey = ground ? Math.round(NIGHT_FLOOR * 255) : 255;
       put(night, j, grey * 0x010101);
+      put(lit, j, ((ground ? FIRE_TAKEN.ground : topPx[j] ? FIRE_TAKEN.top : FIRE_TAKEN.face) << 16) | (Math.max(0, Math.min(255, z)) << 8));
     }
     if (topPx[j]) {
       if (b === Band.Yard) {
@@ -638,5 +643,5 @@ export function paintAmphitheatre(g: Geometry, st: Style): Painted {
     c.getContext('2d')!.putImageData(img, 0, 0);
     return c;
   };
-  return { base: canvas(base), front: canvas(front), shadow: canvas(shadowImg), bridge: canvas(bridge), night: canvas(night) };
+  return { base: canvas(base), front: canvas(front), shadow: canvas(shadowImg), bridge: canvas(bridge), night: canvas(night), lit };
 }

@@ -1,31 +1,52 @@
-import { Container, Graphics, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js';
+import { Container, defaultFilterVert, Filter, GlProgram, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js';
+import type { Frame } from '../atlas';
 import { B } from '../foliage';
-import { SOURCES } from '../fx/lights';
-import { glowTexture } from '../fx/pixel';
-import type { Telegraphs } from '../combat/telegraph';
+import { bayer, glowTexture, pixelTexture, setPixel } from '../fx/pixel';
+import { valueNoise } from '../noise';
 
 /**
  * Night over a room: a light map one texel per art pixel, multiplied over everything under it, so light and dark
- * fall on the art's grid. The map is a cool ambient where the room has stone (darker on the floor) plus light
- * pools: lamps the room places, every spell sprite in its own hue, and the ground warnings in theirs. Spells draw
- * in `effects`, over the dark, so they keep their full colour and read as the light's source.
+ * fall on the art's grid. It sums a cool ambient where the room has stone, the fires' warm light (a wash the room
+ * bakes from them, and a pool round each that flickers), the shadows the fighters cast from the fires, and the
+ * spells' faint light in their own hue. Spells draw in `effects`, over the dark, so they keep their colours; smoke
+ * and other matter there is lit as the scene is, not drawn at day brightness.
  */
 
-/** Ambient over the stone (the painter's night mask darkens the floor's share of it). */
-const AMBIENT = [0.34, 0.355, 0.44];
+/**
+ * Ambient over the stone: a cool slate, so the firelight reads warm against it. Its blue stays close to its green:
+ * a violet ambient under orange firelight sums to pink.
+ */
+const AMBIENT = [0.22, 0.25, 0.31];
+/** Firelight's ramp, from a pool's hot middle to its deep edge: yellow-orange, never red. */
+export const FIRE_HOT = [1, 0.88, 0.62], FIRE_DEEP = [0.97, 0.68, 0.36];
 /** Seconds night takes to fall or lift. */
 const FALL = 2.6, LIFT = 3;
+/** Spell light: how strong, at most, and how far it reaches round a sprite, in tiles. */
+const SPELL_LIGHT = 0.34, SPELL_REACH = [0.45, 1.05];
+/** The darkest a fighter's shadow from one fire gets, and how much longer than the fighter a shadow can run. */
+const SHADOW = 0.62, SHADOW_STRETCH = [0.8, 2.6];
+/** How much a fighter's own colours are lifted at full night, so it reads against the floor. */
+const LIFT_FIGHTERS = 0.4;
 
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
-const rgb = (r: number, g: number, b: number) => (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
+const rgb = (r: number, g: number, b: number) =>
+  (Math.round(Math.min(1, r) * 255) << 16) | (Math.round(Math.min(1, g) * 255) << 8) | Math.round(Math.min(1, b) * 255);
+const mix3 = (a: number[], b: number[], t: number) => [0, 1, 2].map(i => a[i] + (b[i] - a[i]) * t);
 
-/** A texture's mean colour, weighted by alpha and raised to full brightness: the hue of the light it gives. */
-const hues = new Map<number, number>();
-function hueOf(t: Texture): number {
+/** A fire's flicker round 1: two octaves of smooth noise, never a sine's even beat. */
+export const flicker = (time: number, seed: number) =>
+  1 + 0.28 * (valueNoise(time * 5.1, seed * 7.1, 41) - 0.5) + 0.12 * (valueNoise(time * 13.7, seed * 3.3, 43) - 0.5);
+
+/**
+ * A texture's light: its mean colour, weighted by alpha and raised to full brightness, and its chroma (0 for
+ * grey). Light in the sprite's own hue, unwhitened, so it tints what it falls on rather than bleaching it.
+ */
+const hues = new Map<number, { color: number[]; chroma: number }>();
+function hueOf(t: Texture): { color: number[]; chroma: number } | null {
   const known = hues.get(t.uid);
-  if (known !== undefined) return known;
+  if (known) return known;
   const src = t.source.resource as CanvasImageSource | undefined, f = t.frame;
-  let out = 0xffffff;
+  let out = { color: [1, 1, 1], chroma: 0 };
   if (src && f.width > 0 && f.height > 0) {
     const w = Math.min(32, Math.ceil(f.width)), h = Math.min(32, Math.ceil(f.height));
     const c = document.createElement('canvas');
@@ -37,33 +58,79 @@ function hueOf(t: Texture): number {
       let r = 0, g = 0, b = 0, a = 0;
       for (let i = 0; i < d.length; i += 4) { const k = d[i + 3]; r += d[i] * k; g += d[i + 1] * k; b += d[i + 2] * k; a += k; }
       // A canvas not painted yet (a beam before its first draw): ask again later.
-      if (!a) return 0xffffff;
-      const m = Math.max(r, g, b);
-      // Halfway to white: a pure hue would light the floor in one channel only.
-      out = rgb(0.5 + (0.5 * r) / m, 0.5 + (0.5 * g) / m, 0.5 + (0.5 * b) / m);
+      if (!a) return null;
+      const m = Math.max(r, g, b, 1), n = Math.min(r, g, b);
+      out = { color: [r / m, g / m, b / m], chroma: (m - n) / m };
     } catch { /* an unreadable source lights white */ }
   }
   hues.set(t.uid, out);
   return out;
 }
 
-export interface Lamp { sprite: Sprite; core: Sprite | null }
+/**
+ * A fire's pool, one texel per art pixel: an ellipse `rx` by `ry` whose falloff is cut into flat, dithered bands,
+ * hot at its middle and deepening to amber at its edge, as firelight does.
+ */
+export function fireTexture(rx: number, ry: number, bands = 7, power = 1.7): Texture {
+  const w = rx * 2 + 1, h = ry * 2 + 1;
+  return pixelTexture(w, h, img => {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const d = Math.hypot((x - rx) / rx, (y - ry) / ry);
+      if (d >= 1) continue;
+      const v = Math.pow(1 - d, power) * bands, step = Math.min(bands, Math.floor(v + bayer(x, y) - 0.5));
+      if (step <= 0) continue;
+      const k = step / bands, c = mix3(FIRE_DEEP, FIRE_HOT, k);
+      setPixel(img, x, y, rgb(c[0], c[1], c[2]), Math.round(k * 255));
+    }
+  });
+}
+
+const liftFragment = `in vec2 vTextureCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+uniform float uLift;
+
+void main(void) {
+  vec4 s = texture(uTexture, vTextureCoord);
+  if (s.a <= 0.0) { finalColor = s; return; }
+  vec3 c = s.rgb / s.a;
+  // Shadows rise most and highlights hardly at all: brighter, without washing out.
+  vec3 lifted = 1.0 - (1.0 - c) * (1.0 - c);
+  finalColor = vec4(mix(c, lifted, uLift) * s.a, s.a);
+}`;
+
+/**
+ * A fire for the light map: where its light comes from on the ground (world pixels), how bright it is now, and its
+ * flicker (round 1), which stretches the shadows it throws as the flame sinks and shrinks them as it leaps.
+ */
+export interface FireLight { gx: number; gy: number; power: number; flick: number }
+/** A body in the room: its sprite, feet in world pixels, how far faded in, which way it faces, and whether it fights. */
+export interface LitBody { frame: Frame; x: number; y: number; alpha: number; flip: number; fighter: boolean }
+
+export interface Lamp { pool: Sprite; core: Sprite | null }
 
 export class Night {
   /** Multiplied over the room: add between its sprites and its health bars. */
   readonly overlay: Sprite;
   /** Spells' layer while it is dark, over the overlay. */
   readonly effects = new Container();
+  /** For the fighters' bodies: lifts their colours at night. */
+  readonly lift: Filter;
   private readonly rt: RenderTexture;
   private readonly lights = new Container();
+  private readonly wash: Sprite | null = null;
   private readonly lamps = new Container();
+  private readonly shades = new Container();
   private readonly dynamic = new Container();
   private pool: Sprite[] = [];
-  private readonly tiles = new Graphics();
-  /** A tile in art pixels. */
-  private readonly tile: number;
   private pooled = 0;
-  private readonly poolTexture = glowTexture(24, 24, 4, 1.3);
+  private shadowPool: Sprite[] = [];
+  private shadowed = 0;
+  private readonly spellTexture = glowTexture(24, 24, 6, 1.8);
+  private readonly ambientData: Uint8ClampedArray;
+  private readonly washData: Uint8ClampedArray | null = null;
+  private readonly w: number;
+  private readonly h: number;
   /** 0 by day, 1 at full night; `p` runs linearly toward `target`, the level eases. */
   level = 0;
   private p = 0;
@@ -72,10 +139,14 @@ export class Night {
 
   /**
    * `ambient`: the room's stone in greys, the share of the ambient each pixel gets, clear where there is none;
-   * `px` world pixels an art pixel; `unlit`: a texture source whose sprites give no light (dash afterimages).
+   * `wash`: the fires' light baked over the ground, added as it is; `px` world pixels an art pixel; `matter`: texture sources whose sprites in `effects` are lit, not lights
+   * (smoke, rubble, dash afterimages), the effects atlas only when the sprite is grey.
    */
-  constructor(private renderer: Renderer, ambient: HTMLCanvasElement, private px: number, private unlit?: unknown) {
-    const w = ambient.width, h = ambient.height;
+  constructor(
+    private renderer: Renderer, ambient: HTMLCanvasElement, wash: HTMLCanvasElement | null, private px: number,
+    private matter: { always: unknown; grey: unknown },
+  ) {
+    const w = (this.w = ambient.width), h = (this.h = ambient.height);
     this.rt = RenderTexture.create({ width: w, height: h, scaleMode: 'nearest' });
     this.overlay = new Sprite(this.rt);
     this.overlay.scale.set(px);
@@ -85,10 +156,24 @@ export class Night {
     tex.source.scaleMode = 'nearest';
     const stone = new Sprite(tex);
     stone.tint = rgb(AMBIENT[0], AMBIENT[1], AMBIENT[2]);
-    this.tiles.blendMode = 'add';
-    this.tile = B / px;
-    this.lights.addChild(stone, this.lamps, this.dynamic, this.tiles);
+    this.ambientData = ambient.getContext('2d')!.getImageData(0, 0, w, h).data;
+    this.lights.addChild(stone);
+    if (wash) {
+      const t = Texture.from(wash);
+      t.source.scaleMode = 'nearest';
+      this.wash = new Sprite(t);
+      this.wash.blendMode = 'add';
+      this.washData = wash.getContext('2d')!.getImageData(0, 0, w, h).data;
+      this.lights.addChild(this.wash);
+    }
+    this.shades.sortableChildren = false;
+    this.lights.addChild(this.lamps, this.shades, this.dynamic);
     this.effects.sortableChildren = true;
+    this.lift = new Filter({
+      glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment: liftFragment, name: 'night-lift' }),
+      resources: { liftUniforms: { uLift: { value: 0, type: 'f32' } } },
+      resolution: 'inherit',
+    });
   }
 
   /** Whether it is dark at all, or falling dark. */
@@ -100,11 +185,10 @@ export class Night {
     if (instant) { this.p = this.level = this.target; this.delay = 0; }
   }
 
-  /** A light pool `rx` by `ry` art pixels, positioned (in world pixels) and dimmed by its owner. */
-  lamp(rx: number, ry: number, color: number, core?: Texture): Lamp {
-    const sprite = new Sprite(glowTexture(rx, ry, 5, 1.25));
+  /** A fire's pool (from `fireTexture`), and its flame's own shape lit over the dark: its owner places both. */
+  lamp(pool: Texture, core?: Texture): Lamp {
+    const sprite = new Sprite(pool);
     sprite.anchor.set(0.5);
-    sprite.tint = color;
     sprite.blendMode = 'add';
     this.lamps.addChild(sprite);
     let c: Sprite | null = null;
@@ -115,19 +199,21 @@ export class Night {
       c.blendMode = 'add';
       this.lamps.addChild(c);
     }
-    return { sprite, core: c };
+    return { pool: sprite, core: c };
   }
 
-  /** Puts a lamp at a point in world pixels. */
-  place(l: Lamp, x: number, y: number) {
-    l.sprite.position.set(Math.round(x / this.px), Math.round(y / this.px));
-    l.core?.position.set(Math.round(x / this.px), Math.round(y / this.px));
+  /** The light the ambient and the fires' wash give a point (world pixels), as a tint: for matter drawn over the dark. */
+  lightAt(x: number, y: number): number {
+    const i = Math.max(0, Math.min(this.w - 1, Math.round(x / this.px))), j = Math.max(0, Math.min(this.h - 1, Math.round(y / this.px)));
+    const k = (j * this.w + i) * 4, a = this.ambientData[k + 3] / 255, s = this.ambientData[k] / 255;
+    const out = [0, 1, 2].map(c => 1 - a + a * s * AMBIENT[c] + (this.washData ? (this.washData[k + c] / 255) * (this.wash?.alpha ?? 1) : 0));
+    return rgb(out[0], out[1], out[2]);
   }
 
   private light(x: number, y: number, r: number, color: number, alpha: number, flat = 1) {
     let s = this.pool[this.pooled];
     if (!s) {
-      s = new Sprite(this.poolTexture);
+      s = new Sprite(this.spellTexture);
       s.anchor.set(0.5);
       s.blendMode = 'add';
       this.dynamic.addChild(s);
@@ -142,42 +228,95 @@ export class Night {
     s.alpha = alpha;
   }
 
-  update(dt: number, telegraphs: Telegraphs, warnTime: number, bodies: { sprite: string; x: number; y: number; alpha: number }[]) {
+  /**
+   * A fighter's shadow from one fire: its silhouette laid on the ground from its feet, pointing away from the fire,
+   * longer the farther the fire is. Multiplied into the light, so it takes the fire's share away.
+   */
+  private shadow(b: LitBody, f: FireLight, share: number, d: number) {
+    const fr = b.frame;
+    let s = this.shadowPool[this.shadowed];
+    if (!s) {
+      s = new Sprite();
+      s.tint = 0x000000;
+      s.blendMode = 'multiply';
+      this.shades.addChild(s);
+      this.shadowPool.push(s);
+    }
+    this.shadowed++;
+    s.visible = true;
+    if (s.texture !== fr.texture) s.texture = fr.texture;
+    s.anchor.set(fr.anchorX / fr.width, fr.anchorY / fr.height);
+    // Away from the fire along the ground: the sprite's up turned to point that way.
+    const dx = b.x - f.gx, dy = b.y - f.gy, len = Math.hypot(dx, dy) || 1;
+    s.rotation = Math.atan2(dy, dx) + Math.PI / 2;
+    // The floor is seen foreshortened: a shadow thrown north or south shows shorter than one thrown east or west.
+    const fore = Math.hypot(dx / len, (dy / len) * 0.8);
+    const stretch = Math.min(SHADOW_STRETCH[1], SHADOW_STRETCH[0] + d * 0.16) * (2 - f.flick) * fore, k = B / 40 / this.px;
+    s.scale.set(k * b.flip, k * stretch);
+    s.position.set(Math.round(b.x / this.px), Math.round(b.y / this.px));
+    s.alpha = Math.min(SHADOW, share) * b.alpha;
+  }
+
+  update(dt: number, bodies: LitBody[], fires: FireLight[], washPower: number) {
     if (this.delay > 0) this.delay -= dt;
     else {
       const rate = dt / (this.target > this.p ? FALL : LIFT);
       this.p = this.target > this.p ? Math.min(this.target, this.p + rate) : Math.max(this.target, this.p - rate);
     }
     this.level = smooth(this.p);
+    (this.lift.resources.liftUniforms as { uniforms: { uLift: number } }).uniforms.uLift = LIFT_FIGHTERS * this.level;
     this.overlay.visible = this.level > 0.001;
     if (!this.overlay.visible) return;
     this.overlay.alpha = this.level;
+    if (this.wash) this.wash.alpha = washPower;
 
+    // Each fighter throws a shadow from each fire that lights it well enough to see one: the stronger a fire's
+    // share of the light on it, the darker that shadow, so one near a brazier casts one dark shadow and one in the
+    // middle a faint star of them.
+    this.shadowed = 0;
+    const reach = (d: number) => 1 / (1 + (d / 4.5) ** 2);
+    for (const b of bodies) {
+      if (!b.fighter || b.alpha <= 0) continue;
+      const lit = fires.map(f => {
+        const d = Math.hypot(b.x - f.gx, (b.y - f.gy) / 0.8) / B;
+        return { f, d, c: f.power * reach(d) };
+      }).sort((p, q) => q.c - p.c);
+      const total = lit.reduce((t, l) => t + l.c, 0) + 0.25;
+      for (const l of lit.slice(0, 4)) {
+        const share = (1.5 * l.c) / total;
+        if (share > 0.08) this.shadow(b, l.f, share, l.d);
+      }
+    }
+    for (let i = this.shadowed; i < this.shadowPool.length; i++) this.shadowPool[i].visible = false;
+
+    // Spells light what is round them, faintly and in their own hue: a light along each sprite's length, as wide as
+    // it is tall. Matter drawn with them (smoke, rubble, afterimages) gives none, and is lit as the stone is.
     this.pooled = 0;
-    // Spells light what is round them, in their own hue: a light along each sprite's length, as wide as it is tall.
     for (const c of this.effects.children) {
-      if (!c.visible || c.alpha <= 0.02 || !(c instanceof Sprite) || c.texture.source === this.unlit) continue;
-      const t = c.texture, len = Math.abs(t.frame.width * c.scale.x), thick = Math.abs(t.frame.height * c.scale.y);
-      const r = Math.max(0.45 * B, Math.min(1.3 * B, thick * 0.9 + 0.35 * B)), n = Math.min(6, Math.max(1, Math.round(len / (r * 2.2))));
-      const cos = Math.cos(c.rotation), sin = Math.sin(c.rotation), color = hueOf(t), a = Math.min(1, c.alpha) * (n > 1 ? 0.7 : 0.55);
+      if (!(c instanceof Sprite)) continue;
+      const t = c.texture, hue = t.source === this.matter.always ? null : hueOf(t);
+      const matter = t.source === this.matter.always || (t.source === this.matter.grey && hue !== null && hue.chroma < 0.25);
+      if (matter) {
+        c.tint = this.level >= 1 ? this.lightAt(c.x, c.y) : mixLight(0xffffff, this.lightAt(c.x, c.y), this.level);
+        continue;
+      }
+      if (!c.visible || c.alpha <= 0.02 || !hue) continue;
+      const len = Math.abs(t.frame.width * c.scale.x), thick = Math.abs(t.frame.height * c.scale.y);
+      const r = Math.max(SPELL_REACH[0] * B, Math.min(SPELL_REACH[1] * B, thick * 0.7 + 0.3 * B)), n = Math.min(6, Math.max(1, Math.round(len / (r * 2.2))));
+      const cos = Math.cos(c.rotation), sin = Math.sin(c.rotation), color = rgb(hue.color[0], hue.color[1], hue.color[2]);
+      const a = Math.min(1, c.alpha) * SPELL_LIGHT * (n > 1 ? 0.8 : 1);
       for (let i = 0; i < n; i++) {
         const f = n === 1 ? 0 : (i / (n - 1) - 0.5) * len * 0.85;
         if (this.pooled < 220) this.light(c.x + cos * f, c.y + sin * f, r, color, a);
       }
-    }
-    // Gold and gems shine in the dark as they do outdoors, a little wider.
-    for (const b of bodies) {
-      const src = SOURCES[b.sprite];
-      if (src && b.alpha > 0 && this.pooled < 230) this.light(b.x, b.y - B * 0.15, src.rx * 1.3 * B, src.color, Math.min(1, src.alpha * 2) * b.alpha, src.ry / src.rx);
-    }
-    // Warnings light their own tiles, square, firmer toward the strike, with a faint spill round them.
-    this.tiles.clear();
-    for (const w of telegraphs.glows(warnTime)) for (const p of w.tiles) {
-      this.tiles.rect(p.x * this.tile, p.y * this.tile, this.tile, this.tile).fill({ color: w.color, alpha: 0.42 * w.strength });
-      if (this.pooled < 300) this.light((p.x + 0.5) * B, (p.y + 0.5) * B, B * 0.9, w.color, 0.16 * w.strength, 0.85);
     }
     for (let i = this.pooled; i < this.pool.length; i++) this.pool[i].visible = false;
 
     this.renderer.render({ container: this.lights, target: this.rt, clear: true, clearColor: [1, 1, 1, 1] });
   }
 }
+
+const mixLight = (a: number, b: number, t: number) => {
+  const ch = (c: number, s: number) => (c >> s) & 255;
+  return rgb(...([16, 8, 0].map(s => (ch(a, s) + (ch(b, s) - ch(a, s)) * t) / 255) as [number, number, number]));
+};

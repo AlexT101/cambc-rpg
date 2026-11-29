@@ -2,13 +2,13 @@ import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { Frame } from '../atlas';
 import { Body } from '../breath';
 import { B } from '../foliage';
-import { glowTexture } from '../fx/pixel';
+import { bayer, glowTexture } from '../fx/pixel';
 import { ART_RES } from '../landmask';
-import { hash, mixColor, periodicFbm, rng } from '../noise';
+import { hash, mixColor, periodicFbm, rng, valueNoise } from '../noise';
 import { Tile, World, type Entity } from '../world';
 import { BLUE, BRONZE, DARK, GOLD, MARBLE, paintAmphitheatre, rings, TERRA, type Geometry, type Style } from './amphitheatre';
 import type { RoomContext, RoomScene } from './index';
-import { Night, type Lamp } from './night';
+import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type Lamp, type LitBody } from './night';
 import { trophy } from './trophy';
 
 /**
@@ -37,12 +37,23 @@ const BUILDING_STYLE: Style = { mini: true, storeys: [21, 20, 16], bay: 0.48, ga
 
 /** Champions in the stands: the roster's people, not its beasts or Tavi's cart, which would crowd out the rows. */
 const FANS = ['cassi', 'issac', 'ryth', 'xayah', 'prism', 'stella', 'vendetta', 'marcella', 'willow', 'ren'];
+/** The share of seats left empty. */
+const EMPTY = 0.18;
 /** Seconds between the crowd's waves, and the time one takes round the stands. */
 const WAVE_EVERY = 16, WAVE_LAP = 5;
 /** Soot over the lit stone round a fire, thinning to a cool grey as it climbs into the dark. */
 const SMOKE = [0x1e1a1c, 0x3a3b47];
-/** Firelight at night: braziers' and torches' pools (art pixels), and its colour. */
-const FIRELIGHT = 0xffa24e;
+/**
+ * Firelight at night. The rim's braziers light the floor between them (a wash, `WASH` at the floor's middle and at
+ * most `WASH_MAX`, each falling to half at `WASH_HALF` tiles); every fire also has a pool round it, `rx` by `ry`
+ * tiles and `alpha` strong. The torches' pools are wide and faint: they light the stands round them, not the floor.
+ */
+const WASH = 0.4, WASH_MAX = 0.72, WASH_HALF = 3;
+const POOLS = { brazier: { rx: 3.4, ry: 2.6, alpha: 0.55 }, torch: { rx: 3.4, ry: 2.6, alpha: 0.4 } };
+/** A torch on the rim gives this much of a brazier's light to the floor. */
+const RIM_TORCH = 0.55;
+/** Torches on posts round the rim, between the braziers and either side of the passage, degrees. */
+const RIM_TORCHES = [-140, -110, -68, -40, -6, 32, 54, 74, 106, 126, 148, -174];
 /** Seconds after night is called that the first torch catches, and that the sweep round the stands takes. */
 const CATCH_AFTER = 0.6, CATCH_SWEEP = 1.8;
 /** Seconds from the win to the trophy's drop: once the victory banner has cleared the view. */
@@ -177,22 +188,6 @@ const torchTexture = (haft: number, bracket: boolean) => pixels(6, haft + 5, set
   } else for (let x = 1; x < 5; x++) set(x, 3 + haft, x < 3 ? BRONZE[3] : BRONZE[5]);
 });
 
-/** Left on empty seats: a cushion, 7 by 3 art pixels, and a wine jar, 4 by 7; feet at their bottom middle. */
-const cushionTexture = (c: number[]) => pixels(7, 4, set => {
-  for (let x = 1; x < 6; x++) { set(x, 0, c[1]); set(x, 2, c[3]); }
-  for (let x = 0; x < 7; x++) set(x, 1, x < 2 ? c[1] : x > 4 ? c[3] : c[2]);
-  for (let x = 1; x < 6; x++) set(x, 3, 0x0a0b10, 60);
-  set(0, 1, GOLD[2]); set(6, 1, GOLD[3]);
-});
-const amphoraTexture = () => pixels(4, 8, set => {
-  set(1, 0, TERRA[2]); set(2, 0, TERRA[3]);
-  set(1, 1, TERRA[3]); set(2, 1, TERRA[4]);
-  for (let y = 2; y < 6; y++) { set(0, y, TERRA[y === 2 ? 1 : 2]); set(1, y, TERRA[1]); set(2, y, TERRA[2]); set(3, y, TERRA[4]); }
-  set(1, 3, TERRA[0]);
-  set(1, 6, TERRA[3]); set(2, 6, TERRA[4]);
-  for (let x = 0; x < 4; x++) set(x, 7, 0x0a0b10, 60);
-});
-
 /** A hanging banner 9 by 27 art pixels: blue, bordered white, a gold disc, cut in a swallowtail. Hung from (4, 0). */
 const bannerTexture = (color: number[]) => pixels(9, 27, set => {
   for (let x = 0; x < 9; x++) set(x, 0, GOLD[x < 4 ? 1 : 3]);
@@ -271,6 +266,37 @@ function statueTexture(frame: Frame): Texture {
   return canvasTexture(c);
 }
 
+// ---------------------------------------------------------------- night
+
+/**
+ * The braziers' light at night, baked once: each pixel gets the sum of every rim brazier's light, falling off with
+ * the distance on the ground from the brazier to the point under it, scaled so the floor's middle gets `WASH`, and
+ * times the share its surface takes (`lit`, from the painter: the ground all of it, the stands' steps and walls
+ * less). Near a brazier it runs hotter and yellower, toward the middle deeper amber: a ring of fires lighting the
+ * floor and the rows round it, not a spotlight. Cut into dithered steps on the art grid. `fires`: the braziers'
+ * ground offsets from the middle, tiles.
+ */
+function bakeWash(lit: ImageData, fires: { u: number; v: number; w: number }[]): HTMLCanvasElement {
+  const w = lit.width, h = lit.height, m = lit.data;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d')!, img = ctx.createImageData(w, h), d = img.data;
+  const sum = (u: number, v: number) => fires.reduce((t, f) => t + f.w / (1 + (Math.hypot(u - f.u, v - f.v) / WASH_HALF) ** 2), 0);
+  const middle = sum(0, 0), steps = 28;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const j = (y * w + x) * 4;
+    d[j + 3] = 255;
+    if (!m[j]) continue;
+    const u = (x + 0.5) / P - ROOM.cx, v = ((y + m[j + 1] + 0.5) / P - ROOM.cy) / K;
+    const value = (Math.min(WASH_MAX, (WASH * sum(u, v)) / middle) * m[j]) / 255;
+    const q = Math.max(0, Math.floor(value * steps + bayer(x, y) - 0.5)) / steps;
+    const hot = Math.min(1, q / WASH_MAX);
+    for (let k = 0; k < 3; k++) d[j + k] = Math.round(255 * q * (FIRE_DEEP[k] + (FIRE_HOT[k] - FIRE_DEEP[k]) * hot));
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
 // ---------------------------------------------------------------- the room
 
 interface Fan { body: Body; x: number; y: number; th: number; phase: number; period: number; hop: number; hopAt: number; hopFor: number }
@@ -281,7 +307,9 @@ interface Fan { body: Body; x: number; y: number; th: number; phase: number; per
 interface Fire {
   flame: Sprite; frames: Texture[]; glow: Sprite | null; lamp: Lamp; torch: boolean;
   phase: number; seed: number; x: number; y: number; z: number; size: number;
-  lit: number; catchAt: number; outAt: number; puffAt: number; emberAt: number;
+  /** Its feet on the ground, world pixels: where its light on the floor comes from; and how much it lights the floor. */
+  gx: number; gy: number; floor: number;
+  lit: number; flick: number; catchAt: number; outAt: number; puffAt: number; emberAt: number;
 }
 interface Puff { s: Sprite; x: number; y: number; vx: number; vy: number; age: number; life: number; phase: number; ember: boolean; size: number }
 
@@ -303,16 +331,6 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
   const feet = new Graphics();
   shadows.addChild(feet);
   const aisleStep = (ROOM_STYLE.aisles * Math.PI) / 180;
-  const props = [cushionTexture(TERRA), cushionTexture(BLUE), amphoraTexture()];
-  const leave = (s: number, th: number, z: number, t: number, q: number) => {
-    const h = hash(q, t, ROOM.seed + 5);
-    if (h > 0.16) return;
-    const kind = h < 0.06 ? 0 : h < 0.11 ? 1 : 2, tex = props[kind], p = at(s - 0.1, th, z);
-    const sp = artSprite(tex, tex.width / 2, tex.height - 1);
-    sp.position.set(snap(p.x) * B, snap(p.y) * B);
-    sp.zIndex = Math.sin(th) > 0 ? FRONT_Z + 1 + p.gy : p.gy * B - 0.5;
-    sorted.addChild(sp);
-  };
   const seat = (sprite: string, s: number, th: number, z: number, vip = false) => {
     const p = at(s, th, z), frame = atlases.sprite('characters', sprite, 0), body = new Body(sprite, frame);
     // The same test as the front layer's stone (v > 0): any fan on that side must draw over it.
@@ -326,18 +344,33 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
     feet.ellipse(x + B * 0.04, y + B * 0.02, B * 0.3, B * 0.09).fill({ color: 0x0a0b10, alpha: south ? 0.16 : 0.24 });
     fans.push({ body, x, y, th, phase: rand(), period: 2.6 + rand() * 1.2, hop: 0, hopAt: -1, hopFor: 0.4 });
   };
+  // Seats taken row by row, front to back; each fan differs from the one beside it and the nearest in the row in
+  // front, so no two of a kind sit together.
+  let ahead: { th: number; sprite: string }[] = [];
   for (let t = 0; t < ROOM.tiers; t++) {
     const s = R.R1 + (t + 0.5) * ROOM.tier, n = Math.round((2 * Math.PI * s) / 1.3), z = R.tierTop(t);
+    const row: { th: number; sprite: string }[] = [];
+    let last = '';
     for (let q = 0; q < n; q++) {
       const th = ((q + (t % 2) * 0.5 + (rand() - 0.5) * 0.25) * 2 * Math.PI) / n, u = s * Math.cos(th), v = s * Math.sin(th);
       const a = th - aisleStep / 2, off = a - Math.round(a / aisleStep) * aisleStep;
-      if (Math.abs(off) * s < 0.75) continue;
-      // The near stands stay clear in front of the floor, so the crowd never hides the fight.
-      if (v > 0 && v / s > 0.7) continue;
-      if (v < 0 && Math.abs(u) < ROOM.box! + 0.5 && t < 2) continue;
-      if (rand() < 0.35) { leave(s, th, z, t, q); continue; }
-      seat(FANS[Math.floor(rand() * FANS.length)], s, th, z);
+      if (Math.abs(off) * s < 0.75) { last = ''; continue; }
+      // The near stands' front row stays clear in front of the floor, so the crowd never hides the fight; the rows
+      // behind it show over the near wall, below the floor's edge, either side of the passage.
+      if (v > 0 && v / s > 0.7 && (t === 0 || Math.abs(u) < ROOM.passage! + 0.6)) { last = ''; continue; }
+      if (v < 0 && Math.abs(u) < ROOM.box! + 0.5 && t < 2) { last = ''; continue; }
+      if (rand() < EMPTY) { last = ''; continue; }
+      let below = '', gap = Infinity;
+      for (const f of ahead) {
+        const d = Math.abs(Math.atan2(Math.sin(f.th - th), Math.cos(f.th - th)));
+        if (d < gap) { gap = d; below = f.sprite; }
+      }
+      const pick = FANS.filter(f => f !== last && f !== below), sprite = pick[Math.floor(rand() * pick.length)];
+      seat(sprite, s, th, z);
+      row.push({ th, sprite });
+      last = sprite;
     }
+    ahead = row;
   }
   // The loge's guests.
   const boxS = R.R1 + ROOM.tier * 1.1, boxZ = R.tierTop(1);
@@ -388,7 +421,15 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
   }
 
   // ------------------------------------------------ fire
-  const night = new Night(ctx.renderer, art.night, B / P, atlases.sprite('characters', 'prism', 0).texture.source);
+  const rim = R.R0 + ROOM.podium * 0.5;
+  const onRim = (u: number) => Math.atan2(-Math.sqrt(rim * rim - u * u), u);
+  const rimAngles = [onRim(-(ROOM.gate! + 0.45)), onRim(ROOM.gate! + 0.45), ...[-155, -125, -55, -25, 168, 12].map(d => (d * Math.PI) / 180)];
+  const rimTorchAngles = RIM_TORCHES.map(d => (d * Math.PI) / 180);
+  const washFrom = [...rimAngles.map(th => ({ th, w: 1 })), ...rimTorchAngles.map(th => ({ th, w: RIM_TORCH }))];
+  const night = new Night(
+    ctx.renderer, art.night, bakeWash(art.lit, washFrom.map(({ th, w }) => ({ u: rim * Math.cos(th), v: rim * Math.sin(th), w }))), B / P,
+    { always: atlases.sprite('characters', 'prism', 0).texture.source, grey: atlases.sprite('effects', 'smoke', 0).texture.source },
+  );
   // Smoke and embers draw over the dark in their own colours (the dark would take smoke into the stone behind it),
   // and give no light of their own.
   const sparks = new Container();
@@ -396,20 +437,22 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
   const fires: Fire[] = [];
   const brazier = brazierTexture();
   const glowTex = glowTexture(46, 30, 4, 1.5);
-  /** A fire whose base (the flame's foot) is at (x, y) in tiles, drawn at `zIndex`. */
-  const fire = (x: number, y: number, zIndex: number, torch: boolean, frames: Texture[], size: number) => {
+  const poolTex = {
+    brazier: fireTexture(Math.round(POOLS.brazier.rx * P), Math.round(POOLS.brazier.ry * P)),
+    torch: fireTexture(Math.round(POOLS.torch.rx * P), Math.round(POOLS.torch.ry * P)),
+  };
+  /** A fire whose base (the flame's foot) is at (x, y) in tiles, drawn at `zIndex`, standing on the ground at `gy`. */
+  const fire = (x: number, y: number, gy: number, zIndex: number, torch: boolean, frames: Texture[], size: number) => {
     const flame = artSprite(frames[0], (frames[0].width - 1) / 2, frames[0].height - 1);
     flame.position.set(snap(x) * B, snap(y) * B);
     flame.zIndex = zIndex + 0.1;
     sorted.addChild(flame);
     const f: Fire = {
       flame, frames, glow: null, torch, phase: hash(fires.length, 7, ROOM.seed), seed: fires.length,
-      x: snap(x) * B, y: snap(y) * B, z: zIndex, size,
-      lamp: night.lamp(Math.round(size * 2.6 * P), Math.round(size * 1.9 * P), FIRELIGHT, frames[0]),
-      lit: torch ? 0 : 1, catchAt: Infinity, outAt: Infinity, puffAt: 0, emberAt: 0,
+      x: snap(x) * B, y: snap(y) * B, z: zIndex, size, gx: x * B, gy: gy * B, floor: 0,
+      lamp: night.lamp(poolTex[torch ? 'torch' : 'brazier'], frames[0]),
+      lit: torch ? 0 : 1, flick: 1, catchAt: Infinity, outAt: Infinity, puffAt: 0, emberAt: 0,
     };
-    // The pool centres a little under the flame, where its light falls; the core sits on the flame itself.
-    f.lamp.sprite.position.set(Math.round(f.x / (B / P)), Math.round(f.y / (B / P)) + Math.round(size * 0.5 * P));
     f.lamp.core!.anchor.copyFrom(flame.anchor);
     f.lamp.core!.position.set(Math.round(f.x / (B / P)), Math.round(f.y / (B / P)));
     if (torch) flame.visible = false;
@@ -417,12 +460,12 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
     return f;
   };
   /** A brazier with its feet at (x, y) in tiles: its fire, and its light pooled round its feet by day. */
-  const light = (x: number, y: number, zIndex: number) => {
+  const light = (x: number, y: number, gy: number, zIndex: number) => {
     const b = artSprite(brazier, 6, 15);
     b.position.set(snap(x) * B, snap(y) * B);
     b.zIndex = zIndex;
     sorted.addChild(b);
-    const f = fire(x, y - 11 / P, zIndex, false, flameFrames(8, fires.length * 3 + 1), 1);
+    const f = fire(x, y - 11 / P, gy, zIndex, false, flameFrames(8, fires.length * 3 + 1), 1);
     const glow = new Sprite(glowTex);
     glow.anchor.set(0.5);
     glow.scale.set(B / P);
@@ -435,17 +478,27 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
     sorted.addChild(glow);
     f.glow = glow;
   };
-  const rim = R.R0 + ROOM.podium * 0.5;
-  const onRim = (u: number) => Math.atan2(-Math.sqrt(rim * rim - u * u), u);
-  const rimAngles = [onRim(-(ROOM.gate! + 0.45)), onRim(ROOM.gate! + 0.45), ...[-155, -125, -55, -25, 168, 12].map(d => (d * Math.PI) / 180)];
   for (const th of rimAngles) {
     const p = at(rim, th, R.hp), south = Math.sin(th) > 0;
-    light(p.x, p.y, south ? FRONT_Z + 1 + p.gy : p.gy * B);
+    light(p.x, p.y, p.gy, south ? FRONT_Z + 1 + p.gy : p.gy * B);
+  }
+  for (const f of fires) f.floor = 1;
+  // Torches round the rim between them, dark by day: with the braziers, what lights the floor at night.
+  {
+    const post = torchTexture(9, false);
+    rimTorchAngles.forEach((th, q) => {
+      const p = at(rim, th, R.hp), zi = Math.sin(th) > 0 ? FRONT_Z + 1 + p.gy : p.gy * B;
+      const sp = artSprite(post, 2.5, post.height - 1);
+      sp.position.set(snap(p.x) * B, snap(p.y) * B);
+      sp.zIndex = zi;
+      sorted.addChild(sp);
+      fire(p.x, p.y - (post.height - 1.5) / P, p.gy, zi, true, flameFrames(8, 90 + q, 7, 10), 0.72).floor = RIM_TORCH;
+    });
   }
   // A pair outside the gate, on the plaza.
   for (const side of [-1, 1]) {
     const u = side * (ROOM.passage! + 0.55), s = R.R3 + 0.5, th = Math.atan2(Math.sqrt(s * s - u * u), u), p = at(s, th, 0);
-    light(p.x, p.y, p.gy * B);
+    light(p.x, p.y, p.gy, p.gy * B);
   }
   // Torches in the stands: in sconces on the gallery's piers round the far side, between the banners, and on posts
   // along the near wall's top. Dark by day.
@@ -459,7 +512,7 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       sp.position.set(snap(p.x) * B, snap(p.y) * B);
       sp.zIndex = p.gy * B - 1;
       sorted.addChild(sp);
-      fire(p.x, p.y + 0.5 / P, p.gy * B - 1, true, flameFrames(8, 40 + q, 7, 10), 0.72);
+      fire(p.x, p.y + 0.5 / P, p.gy, p.gy * B - 1, true, flameFrames(8, 40 + q, 7, 10), 0.72);
     }
     for (const deg of [36, 62, 118, 144]) {
       const th = (deg * Math.PI) / 180, p = at((R.R2 + R.R3) / 2, th, R.wallTop(th)), zi = FRONT_Z + 1 + p.gy;
@@ -467,7 +520,7 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       sp.position.set(snap(p.x) * B, snap(p.y) * B);
       sp.zIndex = zi;
       sorted.addChild(sp);
-      fire(p.x, p.y - (post.height - 1.5) / P, zi, true, flameFrames(8, 70 + deg, 7, 10), 0.72);
+      fire(p.x, p.y - (post.height - 1.5) / P, p.gy, zi, true, flameFrames(8, 70 + deg, 7, 10), 0.72);
     }
   }
 
@@ -531,7 +584,22 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       }
       if (cheerAt >= 0 && time > cheerAt + 0.6) cheerAt = -1;
 
-      night.update(dt, ctx.telegraphs, ctx.fightTime(), ctx.bodies());
+      // Fighters on the floor cast shadows from the braziers round it, which flicker as their fires do.
+      const bodies: LitBody[] = ctx.bodies().filter(b => b.fighter && isFloor(Math.floor(b.x / B), Math.round(b.y / B - 0.72)));
+      const sources: FireLight[] = [];
+      let washPower = 0;
+      // The wash follows the rim's fires as they catch and flicker, and a slow draught that stirs them all.
+      const draught = 1 + 0.12 * (valueNoise(time * 0.6, 3, 59) - 0.5);
+      let washFull = 0;
+      for (const f of fires) {
+        f.flick = flicker(time, f.seed) * draught;
+        if (!f.floor) continue;
+        sources.push({ gx: f.gx, gy: f.gy, power: f.floor * f.flick * f.lit, flick: f.flick });
+        washPower += f.floor * f.flick * f.lit;
+        washFull += f.floor;
+      }
+      washPower /= washFull;
+      night.update(dt, bodies, sources, washPower);
       const dark = night.level;
       for (const f of fires) {
         const t = time * 9 + f.phase * 8;
@@ -545,11 +613,16 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
           const k = Math.sin((f.lit * Math.PI) / 2);
           f.flame.scale.set((B / P) * k, (B / P) * k);
         }
-        // The light breathes with the fire, eased rather than stepped.
-        const breath = Math.sin(time * 5.3 + f.seed) + 0.7 * Math.sin(time * 8.9 + f.seed * 2);
-        if (f.glow) f.glow.alpha = (0.16 + 0.03 * breath) * (1 + 0.6 * dark);
-        const flare = f.torch && time >= f.catchAt ? 0.45 * Math.max(0, 1 - (time - f.catchAt) / 0.6) : 0;
-        f.lamp.sprite.alpha = f.lit * (0.86 + 0.06 * breath + flare);
+        // The light flickers with the fire, eased rather than stepped; by night the pool takes over from the day's glow.
+        if (f.glow) f.glow.alpha = 0.16 * f.flick * (1 - dark);
+        const flare = f.torch && time >= f.catchAt ? 0.6 * Math.max(0, 1 - (time - f.catchAt) / 0.6) : 0;
+        const pool = POOLS[f.torch ? 'torch' : 'brazier'];
+        f.lamp.pool.alpha = f.lit * pool.alpha * (f.flick + flare);
+        // Its reach breathes with it too, so the light's edge moves over the stone as firelight does.
+        f.lamp.pool.scale.set(1 + 0.4 * (f.flick - 1));
+        // The pool centres a little under the flame, where its light falls, and wavers by an art pixel as it flickers.
+        const jx = Math.round((valueNoise(time * 2.7, f.seed, 47) - 0.5) * 2.6), jy = Math.round((valueNoise(time * 2.3, f.seed, 53) - 0.5) * 1.6);
+        f.lamp.pool.position.set(Math.round(f.x / (B / P)) + jx, Math.round(f.y / (B / P)) + Math.round(f.size * 0.5 * P) + jy);
         f.lamp.core!.texture = f.flame.texture;
         f.lamp.core!.scale.set(f.flame.scale.x / (B / P), f.flame.scale.y / (B / P));
         f.lamp.core!.visible = f.flame.visible;
@@ -598,6 +671,8 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       if (t < waveAt || t > waveAt + WAVE_LAP) waveAt = t;
     },
     effectLayer: () => (night.on ? night.effects : null),
+    fighterFilter: () => (night.level > 0.001 ? night.lift : null),
+    darkness: () => night.level,
     night(on, instant = false) {
       if (on === nightOn && !instant) return;
       nightOn = on;

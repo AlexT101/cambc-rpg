@@ -80,7 +80,7 @@ Code: `world.ts`.
 
 | Place | Theme | `?at=` |
 | --- | --- | --- |
-| Start islet, by Tavi | meadow | 90,115 |
+| Start islet, by Tavi (for now the default start is below the coliseum's door: `TEST_START` in `Game.ts`) | meadow | 90,115 |
 | The coliseum's door | meadow | 118,68 |
 | The chasm's south rim, at the fallen bridge | meadow | 118,76 |
 | The causeway's head | meadow | 117,53 |
@@ -104,11 +104,11 @@ The islands and each room are separate levels, each with its own `World`, layers
 - **Plan:** a heightfield of rings round an elliptical floor (podium, stepped tiers, an arcaded outer wall, a plaza, the cliff under it). It is drawn column by column from the front in the game's projection, lit by the visualiser's sun with cast shadows.
 - **Near side:** the near wall is cut low, as a game's cutaway, so the near stands show over it. The south half's structures are a separate overlay, drawn over anything on the floor behind them.
 - **Floor:** grey marble inlaid with slate and darker marble, no gold, from the rim in: a kerb, inset slabs, a Greek key, lozenges, staggered rings of slabs, a guilloche and a sixteen-point star, worn with faint dust and hairline cracks. The stands and walls are travertine, warmer and darker than the floor, so the two read apart.
-- **Rim and stands:** braziers on the rim, their light pooled round their feet; a gated loge to the north; statues, banners and torches in sconces in the gallery, torches on posts along the near wall's top (dark by day); cushions and wine jars left on empty seats; risers laid in staggered blocks.
-- **Night** (`rooms/night.ts`), for the bracket reset: a light map one texel per art pixel, multiplied over the room, so light falls on the art's grid. A cool ambient (darker on the floor), the fires' pools, each spell sprite's light in its own hue, warned tiles in their red and gold on the floor in its glow. Spells draw over the dark, so they keep their colours. Night falls over 2.6 s as the torches catch in a sweep from the loge round both sides, smoke and the odd ember rising off every fire, and lifts over 3 s as they go out.
-- **Trophy** (`rooms/trophy.ts`): once Mite is beaten, a gold cast of Prism on a stone plinth drops onto the floor's middle when the victory banner clears, its shadow gathering first and the camera framing it, then a thud and a ring of dust. A shine runs over the gold now and then. Its plaque is read with E.
+- **Rim and stands:** braziers on the rim, their light pooled round their feet, and torches on posts between them; a gated loge to the north; statues, banners and torches in sconces in the gallery, torches on posts along the near wall's top (every torch dark by day); risers laid in staggered blocks.
+- **Night** (`rooms/night.ts`), for the bracket reset: a light map one texel per art pixel, multiplied over the room, so light falls on the art's grid. The floor is the lit stage, the stands sit in a cool slate ambient (its blue kept near its green: violet under orange firelight sums to pink). The rim's fires light the floor and the rows round it, a wash baked from each surface's point on the ground (the painter's `lit` map); every fire adds a pool that flickers by noise in strength and reach, and a slow draught stirs them all. Fighters on the floor throw long silhouette shadows away from the rim's fires, darker from the nearer, stretching as the flames sink; their own colours are lifted a little so they read. Spells draw over the dark and lay faint light in their own hue; smoke and other matter among them is lit as the stone is. Warnings stay painted on the floor, drawn firmer so they read in the dim, never glowing. Night falls over 2.6 s as the torches catch in a sweep from the loge round both sides, the floor brightening as the rim's catch, smoke and the odd ember rising off every fire, and lifts over 3 s as they go out.
+- **Trophy** (`rooms/trophy.ts`): once Mite is beaten, a gold cast of Prism (on the floor's art grid, the sprite's shading and inner lines carried into the gold) on a stone plinth drops onto the floor's middle when the victory banner clears, its shadow gathering first and the camera framing it, then a thud and a ring of dust. A shine runs over the gold now and then. Its plaque is read with E.
 - **Exit:** a passage south through the stands, under an arch, leads back out.
-- **Spectators:** the roster's sprites, never on the near stands in front of the floor. They breathe, hop now and then, cheer arrivals and casts, and do a wave every 15 s or so.
+- **Spectators:** the roster's people, a fifth of seats empty, no two of a kind side by side or one behind the other. The near stands' front row stays clear in front of the floor; the rows behind it fill either side of the passage. They breathe, hop now and then, cheer arrivals and casts, and do a wave every 15 s or so.
 
 ## Controls
 

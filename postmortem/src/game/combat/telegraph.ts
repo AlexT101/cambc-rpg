@@ -30,6 +30,8 @@ const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 export class Telegraphs {
   readonly view = new Container();
+  /** How much firmer warnings draw than by day: a dark room dims them with the floor they are painted on. */
+  boost = 1;
   private list: { t: Telegraph; g: Graphics; keys: Set<string> }[] = [];
 
   add(t: Telegraph): Telegraph {
@@ -49,16 +51,6 @@ export class Telegraphs {
     this.list = [];
   }
 
-  /** Each warning's tiles and how firmly it shows (as its outline does), for a dark room to light. */
-  glows(time: number): { tiles: Point[]; color: number; strength: number }[] {
-    return this.list.map(({ t }) => {
-      const n = Math.min(1, (time - t.from) / Math.max(1e-3, t.at - t.from));
-      const fade = t.cancelled !== undefined ? 1 - smooth((time - t.cancelled) / FADE) : 1;
-      const strength = t.struck !== undefined ? 1 - smooth((time - t.struck) / FLASH) : (0.35 + 0.45 * smooth(n)) * fade;
-      return { tiles: t.tiles, color: t.color, strength };
-    });
-  }
-
   update(time: number) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const { t, g, keys } = this.list[i];
@@ -75,14 +67,14 @@ export class Telegraphs {
     const fade = t.cancelled !== undefined ? 1 - smooth((time - t.cancelled) / FADE) : 1;
     const flash = t.struck !== undefined ? 1 - smooth((time - t.struck) / FLASH) : 0;
     // Faint on landing, firmer toward the strike, so the last moment reads.
-    const edge = (0.35 + 0.45 * smooth(n)) * fade, fill = (0.1 + 0.16 * n) * fade;
+    const edge = Math.min(1, (0.35 + 0.45 * smooth(n)) * fade * this.boost), fill = (0.1 + 0.16 * n) * fade * this.boost;
     const tile = Math.round(B / PX), inner = Math.max(0, Math.round(((tile - 2) / 2) * n));
     for (const p of t.tiles) {
       const x0 = p.x * B, y0 = p.y * B;
       // The fill grows from the tile's middle in whole art pixels.
       if (inner > 0) {
         const c = tile / 2, a = Math.round(c - inner) * PX, w = 2 * inner * PX;
-        g.rect(x0 + a, y0 + a, w, w).fill({ color: t.color, alpha: t.struck !== undefined ? 0.55 * flash : fill });
+        g.rect(x0 + a, y0 + a, w, w).fill({ color: t.color, alpha: Math.min(1, t.struck !== undefined ? 0.55 * flash : fill) });
       }
       // The outline of the struck area as a whole: only the sides no neighbour shares.
       const side = (dx: number, dy: number) => !keys.has(`${p.x + dx},${p.y + dy}`);
