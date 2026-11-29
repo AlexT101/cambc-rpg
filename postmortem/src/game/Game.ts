@@ -491,6 +491,9 @@ export class Game {
   talked(e: Entity) { this.level.room?.talked?.(e); }
   /** A choice in a room's panel over the game: the fight pit's bet, its next fight, or leaving it. */
   roomAct(action: string) { this.level.room?.act?.(action); }
+  /** The label of the button that steps back from the room's minigame, while at it, if the room has one. */
+  get leaveLabel(): string | null { return (this.engaged && this.level.room?.leaveLabel) || null; }
+  leaveRoom() { if (this.engaged) this.level.room?.leave?.(); }
 
   setPaused(paused: boolean, reason: string) {
     if (paused) this.pauses.add(reason);

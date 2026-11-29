@@ -900,6 +900,9 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     }
   };
 
+  // An arrow up at the table's front edge until the player first steps up to it, as over the fight pit's bookie.
+  let tableArrow: { dismiss(): void } | null = ctx.marker({ x: ((PLAN.table.x0 + PLAN.table.x1) / 2) * PX, y: (PLAN.table.y1 - 4) * PX }, 'up');
+
   const scene: RoomScene = {
     entry: { x: 12, y: 22, facing: 1 },
     camera: {
@@ -909,6 +912,8 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     },
     use(e: Entity) {
       if (e.sprite !== 'map-table') return false;
+      tableArrow?.dismiss();
+      tableArrow = null;
       engaged = true;
       ctx.engage(true);
       return true;
@@ -934,6 +939,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       placeTokens();
       ctx.engage(false);
     },
+    leaveLabel: 'Exit Map Table',
     frame: () => (engaged ? FRAME : null),
     update({ dt, time }) {
       keeper.breathe(time / 3.1 + 0.6);

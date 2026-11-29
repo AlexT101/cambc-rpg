@@ -501,6 +501,7 @@ export function buildArena(ctx: RoomContext): RoomScene {
       ctx.panel(null);
       ctx.engage(false);
     },
+    leaveLabel: 'Exit Arena',
     frame: () => (engaged ? FRAME : null),
     cheer() { if (cheerAt < 0) cheerAt = ctx.time(); },
     roar() { roarAt = ctx.time(); cheerAt = roarAt; ctx.shake(0.05); },

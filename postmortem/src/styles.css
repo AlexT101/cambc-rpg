@@ -557,3 +557,14 @@ kbd {
 .pit-foot { display: flex; align-items: center; justify-content: space-between; margin-top: calc(18 * var(--px)); }
 .pit-tally { font-family: var(--pixel); font-size: calc(11 * var(--px)); letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold-dim); }
 .pit-tally b { color: var(--ink); font-weight: normal; }
+
+/* At a minigame, a way back out, low in the corner opposite the hint: the war table's tray fills the bottom middle. */
+.room-leave {
+  position: fixed; right: 2%; bottom: 4%; margin: 0; cursor: pointer;
+  padding: calc(9 * var(--px)) calc(16 * var(--px)) calc(8 * var(--px)); background: var(--panel);
+  border: calc(2 * var(--px)) solid var(--gold-dim); box-shadow: 0 0 0 calc(4 * var(--px)) rgba(0, 0, 0, 0.6);
+  font-family: var(--pixel); font-size: calc(12 * var(--px)); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
+  color: var(--gold); animation: rise-here 0.25s ease-out;
+}
+.room-leave:focus { outline: none; }
+.room-leave:hover { border-color: var(--gold); color: var(--ink); }

@@ -100,6 +100,8 @@ export interface RoomScene {
   pointer?(kind: 'down' | 'move' | 'up', x: number, y: number, button: number, buttons: number): void;
   /** Step back from the minigame. */
   leave?(): void;
+  /** The button at the minigame that steps back from it (`leave`), for players who don't think to walk away. */
+  leaveLabel?: string;
   /** At the minigame: what the camera frames. */
   frame?(): MinigameFrame | null;
   /** What `present` showed was closed. */

@@ -607,6 +607,9 @@ export default function App() {
       {hud && !engaged && <Abilities abilities={abilities} gems={gems} gold={gold} />}
       {hud && bossBar && <BossBarView bar={bossBar} />}
       {hud && engaged && panel && <ArenaPanelView panel={panel} act={act} />}
+      {hud && engaged && game.current?.leaveLabel && (
+        <button className="room-leave" onClick={() => game.current?.leaveRoom()}>{game.current.leaveLabel}</button>
+      )}
       {hud && banner && <Banner key={banner.n} title={banner.title} subtitle={banner.subtitle} victory={banner.victory} />}
       {reveal && <RevealCard reveal={reveal} onDone={revealed} />}
       {talking && <Dialogue entity={talking} onClose={close} />}
