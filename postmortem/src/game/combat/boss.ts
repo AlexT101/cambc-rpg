@@ -86,6 +86,9 @@ export interface Arena {
   heal(amount: number): void;
   /** Camera shake, in tiles. */
   shake(amount: number): void;
+  /** A room's night falls or lifts; a room's prize for the win arrives. */
+  night(on: boolean): void;
+  trophy(): void;
 }
 
 export interface Boss {

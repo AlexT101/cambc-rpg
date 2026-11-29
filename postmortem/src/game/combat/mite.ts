@@ -9,7 +9,7 @@ import { DANGER, lineTiles, squareTiles, type Telegraph } from './telegraph';
  * - it retreats below 0.4 health and recalls, and any damage cancels a recall, as in the game;
  * - Vesper is its gold sink: gold appears on the floor, and each one it reaches is a Greed stack, hitting harder;
  * - it shoots the player's body with the lowest health (Cassi or Issac), and dashes and resets for a double shot;
- * - two lives: the grand final, then the bracket reset, where its crew joins from the stands.
+ * - two lives: the grand final, then the bracket reset, fought at night, where its crew joins from the stands.
  */
 
 /** Its health per life, in the game's damage units: about half a minute of a champion's blows each. */
@@ -324,12 +324,17 @@ export class Mite implements Boss {
       if (this.crew) { arena.remove(this.crew); this.crew = null; }
       arena.banner('Champions', 'Mite defeated', true);
       arena.crowd('cheer');
+      // Day breaks over the floor, and the trophy comes down once the banner clears.
+      arena.night(false);
+      arena.trophy();
       this.later(1.2, () => arena.remove(m), time);
       return;
     }
     this.state = 'down';
     arena.banner('Bracket reset');
     arena.crowd('roar');
+    // The reset is fought at night, by torchlight.
+    arena.night(true);
     this.later(3, () => {
       m.hp = 1;
       m.invulnerable = false;

@@ -578,10 +578,17 @@ export class Game {
   private room(name: string): Level {
     const built = this.levels.get(name);
     if (built) return built;
-    const def = ROOMS[name], world = def.world(), level = this.makeLevel(name, world), ground = new Container();
-    level.view.addChild(ground, level.shadows, level.telegraphs.view, level.sorted, level.bars);
+    const def = ROOMS[name], world = def.world(), level = this.makeLevel(name, world), ground = new Container(), over = new Container();
+    level.view.addChild(ground, level.shadows, level.telegraphs.view, level.sorted, over, level.bars);
     level.view.visible = false;
-    level.room = def.build({ atlases: this.atlases, world, ground, shadows: level.shadows, sorted: level.sorted, time: () => this.time });
+    level.room = def.build({
+      atlases: this.atlases, world, ground, shadows: level.shadows, sorted: level.sorted, over, telegraphs: level.telegraphs,
+      renderer: this.app.renderer, time: () => this.time, fightTime: () => this.fightTime,
+      bodies: () => level.units.filter(u => !u.dead && u.entity).map(u => ({ sprite: u.entity!.sprite, x: u.x, y: u.y, alpha: u.sprite.visible ? u.sprite.alpha : 0 })),
+      blocked: (x, y) => this.targets().some(t => t.tile.x === x && t.tile.y === y),
+      shake: amount => { if (this.level === level) this.kick = Math.max(this.kick, amount); },
+      refresh: () => { if (this.level === level) this.updatePrompt(); },
+    });
     this.makeBoss(level);
     return level;
   }
@@ -876,7 +883,7 @@ export class Game {
   /** Where the camera heads: above the player's feet, and in a room held over its middle and kept inside it. */
   private cameraTarget(): Point {
     let px = this.player.x, py = this.player.y - B * 0.4;
-    const c = this.level.room?.camera, foe = this.fightFocus();
+    const c = this.level.room?.camera, foe = this.focus();
     // In a fight the view holds the boss too, over the middle of the two.
     if (foe) { px = (px + foe.x) / 2; py = (py + foe.y - B * 0.4) / 2; }
     if (!c) return { x: px, y: py };
@@ -889,6 +896,9 @@ export class Game {
     y = b.y1 - b.y0 <= 2 * hh ? (b.y0 + b.y1) / 2 : clamp(y, b.y0 + hh, b.y1 - hh);
     return { x, y };
   }
+
+  /** What the camera keeps in view with the player: a fight's boss, or a room's moment. */
+  private focus(): Point | null { return this.fightFocus() ?? this.level.room?.focus?.() ?? null; }
 
   /** The boss body a fight's camera keeps in view, in world pixels: the nearest seen one. */
   private fightFocus(): Point | null {
@@ -907,7 +917,7 @@ export class Game {
 
   private updateCamera(dt: number) {
     // A fight eases the view out until both the player and the boss fit, with room round them.
-    const foe = this.fightFocus(), { width, height } = this.app.screen;
+    const foe = this.focus(), { width, height } = this.app.screen;
     let want = 1;
     if (foe) {
       const base = (height / (VIEW_TILES * B)) * this.zoom;
@@ -1393,7 +1403,7 @@ export class Game {
     const w = this.world;
     return {
       atlases: this.atlases,
-      layer: this.sorted,
+      layer: this.level.room?.effectLayer?.() ?? this.sorted,
       visible: p => !this.fogEnabled || !!this.visible[Math.round(p.y) * w.width + Math.round(p.x)],
     };
   }
@@ -1547,6 +1557,8 @@ export class Game {
     for (const f of this.fading.filter(f => f.level === level)) this.dropFoe(f);
     this.fading = this.fading.filter(f => f.level !== level);
     level.boss = undefined;
+    // A fresh fight starts by day.
+    level.room?.night?.(false, true);
     this.makeBoss(level);
   }
 
@@ -1639,6 +1651,8 @@ export class Game {
       banner: (title, subtitle, victory) => game.callbacks.onBanner?.(title, subtitle, victory),
       heal: amount => { for (const u of game.champions()) { const h = game.health(u); h.hp = Math.min(1, h.hp + amount); } },
       shake: amount => { game.kick = Math.max(game.kick, amount); },
+      night: on => level.room?.night?.(on),
+      trophy: () => level.room?.trophy?.(),
     };
     this.arenas.set(level, arena);
     return arena;

@@ -1,5 +1,6 @@
-import type { Container } from 'pixi.js';
+import type { Container, Renderer } from 'pixi.js';
 import type { Atlases } from '../atlas';
+import type { Telegraphs } from '../combat/telegraph';
 import type { Entity, World } from '../world';
 import { buildColiseum, coliseumBuilding, coliseumWorld } from './coliseum';
 
@@ -15,8 +16,22 @@ export interface RoomContext {
   shadows: Container;
   /** Depth-sorted by zIndex: the feet's y in world pixels, as outdoors. */
   sorted: Container;
+  /** Over the sprites, under the health bars: what lights or darkens the whole room. */
+  over: Container;
+  /** The level's ground warnings, and the fight's clock they run on. */
+  telegraphs: Telegraphs;
+  fightTime(): number;
+  renderer: Renderer;
   /** The game's clock, in seconds. */
   time(): number;
+  /** The level's creatures and props: their sprite, feet in world pixels, and how far faded in. */
+  bodies(): { sprite: string; x: number; y: number; alpha: number }[];
+  /** Whether one of the player's bodies stands on a tile. */
+  blocked(x: number, y: number): boolean;
+  /** Camera kick, in tiles. */
+  shake(amount: number): void;
+  /** The room's entities changed: the talk prompt looks again. */
+  refresh(): void;
 }
 
 export interface RoomScene {
@@ -34,6 +49,14 @@ export interface RoomScene {
   roar?(): void;
   /** Tiles a boss may stand on: the fighting floor, not the ways out. */
   arena?(x: number, y: number): boolean;
+  /** Where spells draw, if not with the sprites: over a dark room, so they show as its light. */
+  effectLayer?(): Container | null;
+  /** Night falls (a fight's last stage) or lifts; `instant` for a fresh fight. */
+  night?(on: boolean, instant?: boolean): void;
+  /** The fight is won: the room's prize arrives. */
+  trophy?(): void;
+  /** A moment the camera frames along with the player, as it does a boss (world pixels), or null. */
+  focus?(): { x: number; y: number } | null;
 }
 
 /**

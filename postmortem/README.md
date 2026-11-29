@@ -63,7 +63,7 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 | `wait:MS`, `shot` | Wait; shot now. |
 | `eval:<js>` | Print the result. |
 
-`window.game` is exposed for `eval:`, private fields included: `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`, `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile, walkable or not). A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`. For fights: `game.level.boss` (its `state`, `ready` cooldowns), `game.hitFoe(u, damage, stun)` on a boss body's unit (`u.foe`), `game.hurtBody(game.player, 5, u.foe)` (kills), `game.wake(u)` for a camp.
+`window.game` is exposed for `eval:`, private fields included: `game.level.room.night(true)` (or `night(true, true)`, at once) and `game.level.room.trophy()` in the coliseum, `game.revealed.add('coliseum')` to skip its reveal, `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`, `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile, walkable or not). A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`. For fights: `game.level.boss` (its `state`, `ready` cooldowns), `game.hitFoe(u, damage, stun)` on a boss body's unit (`u.foe`), `game.hurtBody(game.player, 5, u.foe)` (kills), `game.wake(u)` for a camp.
 
 ## The world
 
@@ -104,7 +104,9 @@ The islands and each room are separate levels, each with its own `World`, layers
 - **Plan:** a heightfield of rings round an elliptical floor (podium, stepped tiers, an arcaded outer wall, a plaza, the cliff under it). It is drawn column by column from the front in the game's projection, lit by the visualiser's sun with cast shadows.
 - **Near side:** the near wall is cut low, as a game's cutaway, so the near stands show over it. The south half's structures are a separate overlay, drawn over anything on the floor behind them.
 - **Floor:** grey marble inlaid with slate and darker marble, no gold, from the rim in: a kerb, inset slabs, a Greek key, lozenges, staggered rings of slabs, a guilloche and a sixteen-point star, worn with faint dust and hairline cracks. The stands and walls are travertine, warmer and darker than the floor, so the two read apart.
-- **Rim and stands:** braziers on the rim, a gated loge to the north, statues and banners in the gallery.
+- **Rim and stands:** braziers on the rim, their light pooled round their feet; a gated loge to the north; statues, banners and torches in sconces in the gallery, torches on posts along the near wall's top (dark by day); cushions and wine jars left on empty seats; risers laid in staggered blocks.
+- **Night** (`rooms/night.ts`), for the bracket reset: a light map one texel per art pixel, multiplied over the room, so light falls on the art's grid. A cool ambient (darker on the floor), the fires' pools, each spell sprite's light in its own hue, warned tiles in their red and gold on the floor in its glow. Spells draw over the dark, so they keep their colours. Night falls over 2.6 s as the torches catch in a sweep from the loge round both sides, smoke and the odd ember rising off every fire, and lifts over 3 s as they go out.
+- **Trophy** (`rooms/trophy.ts`): once Mite is beaten, a gold cast of Prism on a stone plinth drops onto the floor's middle when the victory banner clears, its shadow gathering first and the camera framing it, then a thud and a ring of dust. A shine runs over the gold now and then. Its plaque is read with E.
 - **Exit:** a passage south through the stands, under an arch, leads back out.
 - **Spectators:** the roster's sprites, never on the near stands in front of the floor. They breathe, hop now and then, cheer arrivals and casts, and do a wave every 15 s or so.
 
@@ -168,7 +170,7 @@ A boss is a rival team's champions, scripted: its bodies (`Foe`s) are drawn and 
 - keeps at range 3–4 and shoots a warned feather every 1.15 s at the player's body with the lowest health; fans feathers along 3–5 lines; dashes aside and resets for two quick shots;
 - gold appears on the floor every 11 s: each Mite reaches is a Greed stack (+25% damage, a gold tint, more fan lines, up to 3); a player who breaks it first heals 15%;
 - below 40% health it dashes away and recalls (a clock ring at its feet, 5 rounds): any damage cancels it and stuns it, otherwise it returns at full health; once a life;
-- two lives: the first knockout is a bracket reset, after which its crew's Ryth in the loge drops stunning Sky Beams on the player every 5.5 s.
+- two lives: the first knockout is a bracket reset, fought at night by torchlight, after which its crew's Ryth in the loge drops stunning Sky Beams on the player every 5.5 s; the win brings the day back and the trophy down. A fresh fight starts by day.
 
 **Intercontinental Fish** (the autumn crescent's cove isle, in the clearing in its thicket), as Cassi & Issac with Heart of Ruin:
 - Cassi waits in the bushes, unseen unless a body of the player's is next to her or in her patch, or walks into her (then 2.5 s); area spells hit her anyway. She fires warned blue blasts, and a stun wave along a line that does no damage; found, she slips off to another patch;

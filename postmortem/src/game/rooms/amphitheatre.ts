@@ -88,6 +88,8 @@ const SUN = 1.05;
 const SHADE_SPAN = 3.8;
 /** Plane depth of a building's plinth, tiles. */
 const PLINTH = 0.1;
+/** The share of the night's ambient the fighting ground gets: darker than the stands round it. */
+const NIGHT_FLOOR = 0.8;
 
 export interface Rings {
   R0: number; R1: number; R2: number; R3: number; R4: number;
@@ -114,6 +116,8 @@ export interface Painted {
   shadow: HTMLCanvasElement;
   /** The outer wall carried over the south passage, from the arch up. */
   bridge: HTMLCanvasElement;
+  /** Where night falls: white on stone, grey on the ground fought over, clear elsewhere. */
+  night: HTMLCanvasElement;
 }
 
 interface Mat { ramp: number[]; idx: number; lit?: boolean; dither?: boolean; color?: number }
@@ -482,7 +486,10 @@ export function paintAmphitheatre(g: Geometry, st: Style): Painted {
     if (st.mini) return M(MARBLE, zl === Hs - 1 ? 3.6 : zl === 0 ? 3 : 2.2);
     if (zl >= Hs - 1) return M(MARBLE, 4);
     if (zl === 0) return M(MARBLE, 3.6);
-    if (rays(s, th, Math.round((2 * Math.PI * s) / 1.6), t % 2 ? 0.5 : 0).d < 0.5) return M(MARBLE, 3.6);
+    const seats = Math.round((2 * Math.PI * s) / 1.6);
+    if (rays(s, th, seats, t % 2 ? 0.5 : 0).d < 0.5) return M(MARBLE, 3.6);
+    // Each seat's riser in two blocks, their joint offset from the tier below's.
+    if (zl > 1 && rays(s, th, seats, t % 2 ? 0 : 0.5).d < 0.5) return M(MARBLE, 3.2);
     return M(MARBLE, 2.6);
   };
 
@@ -531,7 +538,7 @@ export function paintAmphitheatre(g: Geometry, st: Style): Painted {
   };
 
   // ---------------------------------------------------------------- shading
-  const base = new ImageData(W, H), front = new ImageData(W, H), shadowImg = new ImageData(W, H);
+  const base = new ImageData(W, H), front = new ImageData(W, H), shadowImg = new ImageData(W, H), night = new ImageData(W, H);
   const put = (img: ImageData, j: number, c: number, a = 255) => {
     img.data[j * 4] = (c >> 16) & 255; img.data[j * 4 + 1] = (c >> 8) & 255; img.data[j * 4 + 2] = c & 255; img.data[j * 4 + 3] = a;
   };
@@ -548,6 +555,10 @@ export function paintAmphitheatre(g: Geometry, st: Style): Painted {
     const u = s * Math.cos(th), v = s * Math.sin(th), tx = (x + 0.5) / P - g.cx;
     const h = hmap[i], z = gy - sy;
     let m: Mat;
+    if (!st.mini && b !== Band.Yard) {
+      const grey = b === Band.Floor || b === Band.Passage ? Math.round(NIGHT_FLOOR * 255) : 255;
+      put(night, j, grey * 0x010101);
+    }
     if (topPx[j]) {
       if (b === Band.Yard) {
         const sh = shadowed(x + 0.5, gy + 0.5, 0), ao = (s - R3) * across(th) < 2.5;
@@ -615,6 +626,7 @@ export function paintAmphitheatre(g: Geometry, st: Style): Painted {
           if (m.lit !== false) m.idx += top ? shade(0, 0, 1, false) : shade(0, 1, 0, false);
           if (m.ramp === MARBLE) m.ramp = STONE;
           put(bridge, j, colorOf(m, x, sy));
+          put(night, j, 0xffffff);
         }
       }
     }
@@ -626,5 +638,5 @@ export function paintAmphitheatre(g: Geometry, st: Style): Painted {
     c.getContext('2d')!.putImageData(img, 0, 0);
     return c;
   };
-  return { base: canvas(base), front: canvas(front), shadow: canvas(shadowImg), bridge: canvas(bridge) };
+  return { base: canvas(base), front: canvas(front), shadow: canvas(shadowImg), bridge: canvas(bridge), night: canvas(night) };
 }

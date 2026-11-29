@@ -49,6 +49,16 @@ export class Telegraphs {
     this.list = [];
   }
 
+  /** Each warning's tiles and how firmly it shows (as its outline does), for a dark room to light. */
+  glows(time: number): { tiles: Point[]; color: number; strength: number }[] {
+    return this.list.map(({ t }) => {
+      const n = Math.min(1, (time - t.from) / Math.max(1e-3, t.at - t.from));
+      const fade = t.cancelled !== undefined ? 1 - smooth((time - t.cancelled) / FADE) : 1;
+      const strength = t.struck !== undefined ? 1 - smooth((time - t.struck) / FLASH) : (0.35 + 0.45 * smooth(n)) * fade;
+      return { tiles: t.tiles, color: t.color, strength };
+    });
+  }
+
   update(time: number) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const { t, g, keys } = this.list[i];
