@@ -1,5 +1,5 @@
 import { bayer } from '../fx/pixel';
-import { fbm, hash, rng } from '../noise';
+import { fbm, hash, rng, valueNoise } from '../noise';
 import { despeckle, Raster } from '../pixelart';
 
 /**
@@ -20,7 +20,11 @@ export const P = 25, W = 40, H = 32, AW = W * P, AH = H * P;
  * a little darker than the rock's lit faces, so floor and walls read apart.
  */
 export const ROCK = [0x0c0a0f, 0x17131a, 0x231d24, 0x30282d, 0x3f3537, 0x504442, 0x625450, 0x76665e, 0x8b7a6e, 0xa19082];
+/** Iron staining under the seeps: the rock's values, warmed toward ochre. */
+export const RUST = [0x0c0a0f, 0x17131a, 0x271d21, 0x352828, 0x453431, 0x57433a, 0x6a5346, 0x7e6453, 0x937762, 0xa88d74];
 export const EARTH = [0x1c1517, 0x291f1e, 0x372a26, 0x46372f, 0x574538, 0x695443, 0x7c654f, 0x8f765d];
+/** Bedrock showing through the floor: the pebbles' stone, half in the earth's hue. */
+export const SHALE = [0x2b2421, 0x362c28, 0x463a33, 0x56483e, 0x69594b];
 export const PEBBLE = [0x26211f, 0x352e2a, 0x453c36, 0x564c44, 0x695e53, 0x7e7164];
 export const WATER = [0x0e141b, 0x141d26, 0x1c2a35, 0x2a3c49, 0x435a69, 0x7393a2];
 export const ROOT = [0x1f1510, 0x2e2018, 0x412d21, 0x553b2a];
@@ -36,8 +40,12 @@ const NEAR_SLOPE = 0.7, NEAR_MAX = 18;
 /** Light for the painted forms (west, south and up, as the visualiser's sun), and the share every surface gets regardless. */
 const LIGHT = [-1, 0.8, 1].map(v => v / Math.hypot(1, 0.8, 1));
 const AMBIENT = 0.3;
+/** The floor's label for bedrock showing through the earth. */
+const OUTCROP = 100;
 /** The rock's plates: across, in art pixels, and how much flatter than wide. */
 const PLATE = 21, SQUASH = 1.4;
+/** The rock's beds, art pixels thick. */
+const BED = 6;
 
 export interface Pt { x: number; y: number }
 export interface Plan {
@@ -257,7 +265,7 @@ export function paintCave(plan: Plan): CaveArt {
 
   // ------------------------------------------------ rock
   // The rock breaks into plates, wider than tall as it lies in beds. Each tilts its own way a little, so takes the
-  // light a step lighter or darker than its neighbours; under a plate's lower edge and down its east side runs a
+  // light a step lighter or darker than its neighbours, and broad reaches of the wall differ by a step too; under a plate's lower edge and down its east side runs a
   // crevice in shadow, and its upper edge catches the light. Past the walls' tops the roof falls away into the dark.
   const cells = new Int32Array(AW * AH).fill(-1);
   const cellOf = (px: number, sy: number) => {
@@ -278,13 +286,32 @@ export function paintCave(plan: Plan): CaveArt {
     const i = sy * AW + px;
     if (isRock(i)) cells[i] = cellOf(px, sy);
   }
+  // Bedding: the rock lies in beds BED pixels thick at a constant height, so they wrap round the bays as the faces do.
+  // Each plate tilts its beds its own way and shifts them, so a bed breaks and steps where it crosses a seam.
+  const plateHash = (c: number, s: number) => hash(c & 4095, c >> 12, s);
+  const bedAt = new Float32Array(AW * AH), bedLine = new Uint8Array(AW * AH);
+  for (let i = 0; i < AW * AH; i++) { const c = cells[i]; if (c >= 0) bedAt[i] = (zb[i] + (0.04 + (plateHash(c, SEED + 36) - 0.5) * 0.3) * (i % AW)) / BED + plateHash(c, SEED + 37) * 3; }
+  // On a bedding plane: one pixel a column (or row) along it, broken into lengths, only where the face is steep.
+  for (let i = 0; i < AW * AH - AW; i++) {
+    const c = cells[i], px = i % AW;
+    if (c < 0 || px + 1 >= AW || cells[i + 1] !== c || cells[i + AW] !== c) continue;
+    const f = bedAt[i], g = Math.max(Math.abs(bedAt[i + 1] - f), Math.abs(bedAt[i + AW] - f));
+    // Where the surface folds over (a top seen from above, the projection's jumps), the beds make no line.
+    if (g < 0.09 || g > 0.5) continue;
+    const n = Math.round(f), d = (f - n) / g;
+    if (d >= -0.5 && d < 0.5 && fbm(px / 8, n * 5.3 + (c & 4095) * 0.37, SEED + 38, 2) > 0.3) bedLine[i] = 1;
+  }
   for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) {
     const i = sy * AW + px, gy = owner[i];
     if (cells[i] < 0) continue;
     const d = dist[gy * AW + px], z = zb[i], c = cells[i];
     const roof = smoothstep(RISE + 1, RISE + 20, d + (fbm(px / 9, gy / 9, SEED + 4, 2) - 0.5) * 12);
-    const tilt = [-1, 0, 0, 1][Math.floor(hash(c & 4095, c >> 12, SEED + 32) * 4)] / (ROCK.length - 1);
-    let v = 0.1 + 0.55 * (shade[i] / flat) + tilt - 0.72 * roof;
+    const tilt = [-1, -1, 0, 0, 0, 1][Math.floor(plateHash(c, SEED + 32) * 6)];
+    // Some beds a step darker or paler than the plate (harder and softer layers), and broad reaches of the wall a
+    // step apart, so neither plates nor faces repeat one tone.
+    const bed = hash(c & 4095, Math.floor(bedAt[i]), SEED + 39), layer = bed < 0.2 ? -1 : bed > 0.86 ? 1 : 0;
+    const reach = (fbm(px / 64, gy / 48, SEED + 41, 2) - 0.5) * 2.4;
+    let v = 0.1 + 0.55 * (shade[i] / flat) + (tilt + (roof < 0.5 ? layer : 0) + reach) / (ROCK.length - 1) - 0.72 * roof;
     // Ambient occlusion where the face meets the floor.
     if (z < 3 && d < 4) v -= 0.11;
     let k = Math.floor(v * (ROCK.length - 1) + 0.5);
@@ -294,23 +321,81 @@ export function paintCave(plan: Plan): CaveArt {
       if (below >= 0 && below !== c && seam(below)) k -= 2;
       else if (right >= 0 && right !== c && seam(right)) k -= 1;
       else if (above >= 0 && above !== c && seam(above)) k += 1;
+      // A bedding plane: a step dark where the bed above overhangs, the top of the bed under it a step lit.
+      else if (roof < 0.4 && bedLine[i]) k -= 1;
+      else if (roof < 0.4 && sy > 0 && bedLine[i - AW]) k += 1;
     }
     rockLabels[i] = Math.max(0, Math.min(ROCK.length - 1, k));
   }
   despeckle(rockLabels, AW, AH, 3);
+  const chipped = new Uint8Array(AW * AH);
   for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) {
     const i = sy * AW + px;
     if (rockLabels[i] < 0) continue;
     let k = rockLabels[i];
-    // The lip: a face's top edge catches the light, a step up, where the face is steep enough to have one.
+    // The lip: a face's top edge catches the light, a step up, where the face is steep enough to have one; chipped
+    // away in places, the break a notch in shadow two pixels deep.
     const above = sy > 0 ? owner[i - AW] : -1, gy = owner[i];
-    if (above >= 0 && above < gy - 1 && k > 1 && dist[gy * AW + px] < RISE + 6) k = Math.min(ROCK.length - 1, k + 1);
+    if (above >= 0 && above < gy - 1 && k > 1 && dist[gy * AW + px] < RISE + 6) {
+      if (valueNoise(px / 3, gy / 3, SEED + 42) < 0.3) { k--; if (sy + 1 < AH) chipped[i + AW] = 1; } else k = Math.min(ROCK.length - 1, k + 1);
+    } else if (chipped[i] && k > 1) k--;
     out.set(px, sy, ROCK[k]);
+  }
+  /** A pixel of the walls' faces, steep and turned to the view, below the roof. */
+  const face = (px: number, sy: number, lo = 4, hi = 46) => {
+    if (px < 1 || sy < 0 || px >= AW - 1 || sy >= AH) return false;
+    const i = sy * AW + px, gy = owner[i];
+    return cells[i] >= 0 && zb[i] >= lo && zb[i] <= hi && normal[i * 3 + 1] > 0.4 && dist[gy * AW + px] < RISE + 2;
+  };
+  const rockStep = (px: number, sy: number, dk: number) => { const k = ROCK.indexOf(out.get(px, sy)); if (k >= 0) out.set(px, sy, ROCK[Math.max(1, Math.min(ROCK.length - 1, k + dk))]); };
+  // Joints: cracks running down through several beds (a short one reads as a brick's end), two steps dark, lit along their west edge where they open.
+  {
+    const r = rng(SEED + 43);
+    for (let n = 0, made = 0; n < 6000 && made < 45; n++) {
+      let x = 1 + Math.floor(r() * (AW - 2));
+      const y0 = Math.floor(r() * AH);
+      if (!face(x, y0, 8)) continue;
+      made++;
+      const len = 9 + Math.floor(r() * 14), lit = r() < 0.6;
+      for (let y = y0; y < y0 + len && face(x, y, 1); y++) {
+        if (y > y0 + 1 && r() < 0.2) { const s = r() < 0.5 ? -1 : 1; if (face(x + s, y, 1)) x += s; }
+        rockStep(x, y, -2);
+        if (lit && y < y0 + len - 1 && face(x - 1, y, 1)) rockStep(x - 1, y, 1);
+      }
+    }
+  }
+  // Seeps: water weeping down the faces from the beds, a dark wet streak with the iron it carries staining either side
+  // ochre, widening as it runs, to a damp patch where it reaches the floor. More over the pools, which they feed.
+  const seepFeet: Pt[] = [];
+  {
+    const r = rng(SEED + 44);
+    for (let n = 0, made = 0; n < 8000 && made < 24; n++) {
+      const pool = n % 2 === 0 ? plan.pools[(n >> 1) % plan.pools.length] : null;
+      let x = pool ? Math.round(pool.x + (r() - 0.5) * pool.rx * 3) : 1 + Math.floor(r() * (AW - 2));
+      const y0 = pool ? Math.round(pool.y - 20 - r() * 50) : Math.floor(r() * AH);
+      if (!face(x, y0, 14, 40) || ROCK.indexOf(out.get(x, y0)) < 2) continue;
+      made++;
+      const wet = r() < 0.7, foot = 12 + Math.floor(r() * 26);
+      let y = y0;
+      for (; y < y0 + foot && face(x, y, 0, 46); y++) {
+        const t = (y - y0) / foot, half = (t < 0.25 ? 0 : t < 0.6 ? 1 : 2) + (wet ? 0 : 1);
+        if (y > y0 + 3 && r() < 0.12) { const s = r() < 0.5 ? -1 : 1; if (face(x + s, y, 0)) x += s; }
+        for (let o = -half; o <= half; o++) {
+          if (!face(x + o, y, 0)) continue;
+          const k = ROCK.indexOf(out.get(x + o, y));
+          if (k < 0) continue;
+          if (wet && o === 0) out.set(x + o, y, ROCK[Math.max(1, k - 1)]);
+          else if (k >= 2) out.set(x + o, y, RUST[k]);
+        }
+      }
+      if (!face(x, y, 0, 46)) seepFeet.push({ x, y });
+    }
   }
 
   // ------------------------------------------------ floor
-  // Calm at play zoom: packed earth in broad fields a step apart, a few patches of flagstones, sparse pebbles in
-  // clusters; the light map gives the floor its big changes.
+  // Packed earth in broad fields a step apart, the ways smooth and the ground off them loose and rough (drifts, grit,
+  // clods, scuffs, cracks), bedrock showing through toward the walls, a few patches of flagstones; the light map gives
+  // the floor its big changes.
   const pathDist = (x: number, y: number) => {
     const pts = [[19.8 * P, AH], [19.5 * P, 25 * P], [20.4 * P, 20 * P], [20.5 * P, 14.5 * P], [20.5 * P, (plan.altar.y + 1) * P]];
     let d = Infinity;
@@ -319,11 +404,8 @@ export function paintCave(plan: Plan): CaveArt {
   };
   const poolAt = (x: number, y: number) => {
     let best = Infinity;
-    for (const p of plan.pools) {
-      const wob = (fbm(x / 7, y / 5, SEED + 9, 2) - 0.5) * 0.5;
-      best = Math.min(best, Math.hypot((x - p.x) / p.rx, (y - p.y) / p.ry) + wob);
-    }
-    return best;
+    for (const p of plan.pools) best = Math.min(best, Math.hypot((x - p.x) / p.rx, (y - p.y) / p.ry));
+    return best + (fbm(x / 7, y / 5, SEED + 9, 2) - 0.5) * 0.5;
   };
   // The floor's albedo follows its use, in half steps (a checker of two tones) and one whole step at most: trodden
   // earth paler along the way from the tunnel to the altar and out to the clusters, dry and pale under the shaft,
@@ -355,12 +437,58 @@ export function paintCave(plan: Plan): CaveArt {
     if (pool < 1.6) k = pool < 1.25 ? 2 : 3;
     else if (edge < 3) k = 2;
     else if (edge < 8 || (edge < 12 && odd)) k = 3;
+    // Off the ways the earth lies loose, in broad drifts a half step darker, a whole one at their hearts; the ways are
+    // packed smooth.
+    if (way > 9 && branch > 3 && pool >= 1.6 && edge >= 3) {
+      const m = fbm(px / 30, sy / 22, SEED + 60, 2) + rag * 0.01;
+      if (m > 0.73 || (m > 0.64 && odd)) k--;
+    }
+    // Bedrock breaking through where the earth is thin, mostly toward the walls, never on the ways.
+    const crop = fbm(px / 40, sy / 30, SEED + 62, 2) + 0.2 * (1 - smoothstep(10, 50, edge)) - 0.3 * (1 - smoothstep(12, 30, way)) + rag * 0.01;
+    if (crop > 0.77 && pool >= 1.9 && edge >= 5) k = OUTCROP;
     floorLabels[sy * AW + px] = k;
   }
   despeckle(floorLabels, AW, AH, 40);
+  const outcrop = (x: number, y: number) => x >= 0 && y >= 0 && x < AW && y < AH && floorLabels[y * AW + x] === OUTCROP;
+  /** The outcrops' beds: bands running across them at a dip, wandering a little, a few pixels thick. */
+  const stratum = (x: number, y: number) => (y + x * 0.32 + (fbm(x / 23, y / 17, SEED + 63, 2) - 0.5) * 12) / 4;
   for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) {
     const k = floorLabels[sy * AW + px];
-    if (k >= 0) out.set(px, sy, EARTH[k]);
+    if (k < 0) continue;
+    if (k !== OUTCROP) { out.set(px, sy, EARTH[k]); continue; }
+    // Flat rock: its beds a step apart, their partings dark and broken, its north edge lit and its south in shadow
+    // where it stands proud of the earth.
+    const b = Math.floor(stratum(px, sy)), parting = Math.floor(stratum(px, sy + 1)) !== b && fbm(px / 7, b * 3.1, SEED + 65, 2) > 0.4;
+    let rk = hash(b, 7, SEED + 64) < 0.4 ? 2 : 3;
+    if (!outcrop(px, sy - 1)) rk = 4;
+    else if (!outcrop(px, sy + 1) || parting) rk = 1;
+    out.set(px, sy, SHALE[rk]);
+  }
+  for (let sy = 0; sy + 1 < AH; sy++) for (let px = 0; px < AW; px++) {
+    const k = floorLabels[(sy + 1) * AW + px];
+    if (outcrop(px, sy) && k > 0 && k !== OUTCROP) out.set(px, sy + 1, EARTH[k - 1]);
+  }
+  // Mud cracks where the shaft's daylight dries the earth: a broken net of polygons, finer toward the middle, a step
+  // dark on the earth only.
+  {
+    const S = 11, site = (gx: number, gy: number) => ({ x: (gx + 0.15 + 0.7 * hash(gx, gy, SEED + 66)) * S, y: (gy + 0.15 + 0.7 * hash(gx, gy, SEED + 67)) * S });
+    const cellAt = (x: number, y: number) => {
+      const cx = Math.floor(x / S), cy = Math.floor(y / S);
+      let best = Infinity, id = 0;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const c = site(cx + i, cy + j), d = (x - c.x) ** 2 + (y - c.y) ** 2;
+        if (d < best) { best = d; id = ((cy + j + 512) << 12) | (cx + i + 512); }
+      }
+      return id;
+    };
+    for (let sy = Math.floor(shaftY0 - 60); sy < shaftY0 + 60; sy++) for (let px = Math.floor(shaftX0 - 80); px < shaftX0 + 80; px++) {
+      const dry = Math.hypot(px - shaftX0, (sy - shaftY0) * 1.3) + (fbm(px / 8, sy / 6, SEED + 11, 2) - 0.5) * 16;
+      if (dry > 52 || !isFloor(px, sy)) continue;
+      const c = cellAt(px, sy), o = cellAt(px + 1, sy) !== c ? cellAt(px + 1, sy) : cellAt(px, sy + 1);
+      if (o === c || hash(Math.min(c, o) & 4095, Math.max(c, o) & 4095, SEED + 68) > 0.78 - dry / 120) continue;
+      const k = EARTH.indexOf(out.get(px, sy));
+      if (k >= 3) out.set(px, sy, EARTH[k - 1]);
+    }
   }
 
   // Flagstones paving the apse round the altar and a few patches where the earth wears thin: large slabs of one
@@ -404,6 +532,16 @@ export function paintCave(plan: Plan): CaveArt {
     out.set(px, sy, EARTH[0]);
     if (sy + 1 < AH && isFloor(px, sy + 1) && hash(px >> 1, sy, SEED + 12) < 0.55) out.set(px, sy + 1, EARTH[1]);
   }
+  // Damp under the seeps, where their water reaches the floor: the earth a step dark, ragged.
+  for (const f of seepFeet) {
+    let fy = f.y;
+    while (fy < f.y + 6 && !isFloor(f.x, fy)) fy++;
+    for (let sy = fy - 2; sy <= fy + 6; sy++) for (let px = f.x - 9; px <= f.x + 9; px++) {
+      if (!isFloor(px, sy) || Math.hypot((px - f.x) / 8, (sy - fy - 1) / 4) + (fbm(px / 3, sy / 3, SEED + 69, 1) - 0.5) * 0.6 > 1) continue;
+      const k = EARTH.indexOf(out.get(px, sy));
+      if (k >= 2) out.set(px, sy, EARTH[k - 1]);
+    }
+  }
 
   // Pools: still water, a dark rim of wet earth, a pale line where the far bank's edge catches the light.
   for (const p of plan.pools) {
@@ -442,28 +580,51 @@ export function paintCave(plan: Plan): CaveArt {
         if (k > 0) out.set(x + i, y + h, EARTH[k - 1]);
       }
     };
-    for (let n = 0; n < 900; n++) {
+    for (let n = 0; n < 1400; n++) {
       const px = Math.floor(r() * AW), sy = Math.floor(r() * AH);
       if (!isFloor(px, sy) || poolAt(px, sy) < 1.6 || pathDist(px, sy) < 16) continue;
       const edge = distOutside(floor, px, sy), scree = edge >= 2 && edge < 9;
-      if (r() > (scree ? 0.22 : 0.03)) continue;
+      if (r() > (scree ? 0.26 : 0.04)) continue;
       const count = scree ? 3 + Math.floor(r() * 4) : 2 + Math.floor(r() * 2);
       for (let s = 0; s < count; s++) {
         const a = r() * Math.PI * 2, d = s ? 2 + r() * (scree ? 6 : 4) : 0;
         stone(Math.round(px + Math.cos(a) * d * 1.4), Math.round(sy + Math.sin(a) * d * 0.8), 2 + Math.floor(r() * (scree ? 3 : 2)), scree ? 1 : 0);
       }
     }
+    // Grit and clods over the loose ground, thick in drifts and thin between, none on the packed ways: grit as the
+    // smallest stones, clods as lumps of the earth itself, lit on top with a shadow under.
+    const clod = (x: number, y: number, w: number) => {
+      for (let j = -1; j <= 2; j++) for (let i = -1; i <= w; i++) if (!earthAt(x + i, y + j)) return;
+      const k = EARTH.indexOf(out.get(x, y));
+      if (k < 2 || k > EARTH.length - 2) return;
+      for (let i = 0; i < w; i++) { out.set(x + i, y, EARTH[k + 1]); out.set(x + i + 1, y + 1, EARTH[k - 1]); }
+    };
+    /** A scuff in the earth: its north lip in shadow, its far side catching the light. */
+    const pit = (x: number, y: number, w: number) => {
+      for (let j = -1; j <= 2; j++) for (let i = -1; i <= w; i++) if (!earthAt(x + i, y + j)) return;
+      const k = EARTH.indexOf(out.get(x, y));
+      if (k < 2 || k > EARTH.length - 2) return;
+      for (let i = 0; i < w; i++) { out.set(x + i, y, EARTH[k - 1]); out.set(x + i, y + 1, EARTH[k + 1]); }
+    };
+    for (let n = 0; n < 9000; n++) {
+      const px = Math.floor(r() * AW), sy = Math.floor(r() * AH);
+      if (!isFloor(px, sy) || poolAt(px, sy) < 1.6) continue;
+      const loose = Math.max(0, Math.min(1, (pathDist(px, sy) - 8) / 20, (branchDist(px, sy) - 3) / 12)) * Math.max(0, fbm(px / 18, sy / 13, SEED + 70, 2) - 0.42) * 2.4;
+      if (r() > 0.15 + loose * 0.6) continue;
+      const pick = r();
+      if (pick < 0.35) stone(px, sy, 2, r() < 0.5 ? 1 : 0);
+      else if (pick < 0.75) clod(px, sy, 2 + Math.floor(r() * 2));
+      else pit(px, sy, 2 + Math.floor(r() * 2));
+    }
   }
 
-  // Cracks in the dry earth: short wandering lines, a step dark, a step light on their west edge.
+  // Cracks in the dry earth: short wandering lines two steps dark, some forking.
   {
     const r = rng(SEED + 14);
-    for (let n = 0; n < 30; n++) {
-      let x = r() * AW, y = r() * AH, a = r() * Math.PI * 2;
-      if (!isFloor(Math.floor(x), Math.floor(y)) || distOutside(floor, Math.floor(x), Math.floor(y)) < 12 || poolAt(x, y) < 1.4) continue;
-      const len = 8 + Math.floor(r() * 14);
+    const crack = (x: number, y: number, a: number, len: number, fork: boolean) => {
       let lastX = -1, lastY = -1;
       for (let k = 0; k < len; k++) {
+        if (fork && k === (len >> 1) && r() < 0.6) crack(x, y, a + (r() < 0.5 ? -1 : 1) * (0.6 + r() * 0.5), len >> 1, false);
         a += (r() - 0.5) * 0.7;
         x += Math.cos(a); y += Math.sin(a) * 0.8;
         const px = Math.floor(x), sy = Math.floor(y);
@@ -474,6 +635,11 @@ export function paintCave(plan: Plan): CaveArt {
         if (k0 > 1) out.set(px, sy, EARTH[k0 - 2]);
         lastX = px; lastY = sy;
       }
+    };
+    for (let n = 0; n < 70; n++) {
+      const x = r() * AW, y = r() * AH;
+      if (!isFloor(Math.floor(x), Math.floor(y)) || distOutside(floor, Math.floor(x), Math.floor(y)) < 12 || poolAt(x, y) < 1.4) continue;
+      crack(x, y, r() * Math.PI * 2, 8 + Math.floor(r() * 16), true);
     }
   }
 
@@ -510,6 +676,7 @@ export function paintCave(plan: Plan): CaveArt {
     const n = fbm(px / 6, sy / 5, SEED + 16, 2);
     if (n > 0.66 - 0.12 * (1 - near) && dist[gy * AW + px] < RISE + 4) {
       const k = ROCK.indexOf(out.get(px, sy));
+      if (k < 0) continue;
       out.set(px, sy, LICHEN[Math.max(0, Math.min(2, k - 4))]);
     }
   }
@@ -519,6 +686,8 @@ export function paintCave(plan: Plan): CaveArt {
   {
     const labels = new Int32Array(AW * AH).fill(-1);
     for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) if (owner[sy * AW + px] >= 0) labels[sy * AW + px] = out.get(px, sy);
+    // Twice: a speck merged into its neighbour can leave that neighbour alone in turn, where marks overlap.
+    despeckle(labels, AW, AH, 2);
     despeckle(labels, AW, AH, 2);
     for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) {
       const c = labels[sy * AW + px];
