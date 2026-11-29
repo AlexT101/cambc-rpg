@@ -92,6 +92,12 @@ const NEAR_SIN = 0.34;
 const LIGHT = [-1, 0.8, 1].map(v => v / Math.hypot(1, 0.8, 1));
 const AMBIENT = 0.2, TOP_LIGHT = AMBIENT + (1 - AMBIENT) * LIGHT[2];
 const SUN = 1.05;
+/**
+ * The ray a building's ground shadow is traced along, against the sun's own (which still lights its faces): 0.75 its
+ * length, leaning 0.8 as far east, and lighter, so the shadow doesn't outweigh the building. Halfway to `SOFT_SHADOW`.
+ */
+export const GROUND_SHADOW = { length: 0.75, east: 0.8, alpha: 65, contact: 44 };
+const SUN_RAY = { length: 1, east: 1 };
 /** Ramp steps a face loses from full sun to none. */
 const SHADE_SPAN = 3.8;
 /** Plane depth of a building's plinth, tiles. */
@@ -254,11 +260,11 @@ export function paintAmphitheatre(g: Geometry, st: Style, flat = false): Painted
    * plane angle and its panel's angular width. The ray from a face whose foot steps rows between columns grazes its
    * own wall's next column, so stone of the same band within the panel doesn't count.
    */
-  const shadowed = (x: number, gy: number, z: number, own?: { b: number; th: number; span: number }) => {
+  const shadowed = (x: number, gy: number, z: number, own?: { b: number; th: number; span: number }, ray = SUN_RAY) => {
     const dy = 0.8 * k;
     z += 0.6;
     for (;;) {
-      x -= 1; gy += dy; z += SUN;
+      x -= ray.east; gy += dy; z += SUN / ray.length;
       if (z > hmax) return false;
       const h = hAt(x, gy);
       if (h > z && own) {
@@ -786,8 +792,8 @@ export function paintAmphitheatre(g: Geometry, st: Style, flat = false): Painted
     }
     if (topPx[j]) {
       if (b === Band.Yard) {
-        const sh = shadowed(x + 0.5, gy + 0.5, 0), ao = arcD(p, R3) < 2.5;
-        if (sh || ao) put(shadowImg, j, 0x0a0d10, sh ? 82 : 56);
+        const sh = shadowed(x + 0.5, gy + 0.5, 0, undefined, GROUND_SHADOW), ao = arcD(p, R3) < 2.5;
+        if (sh || ao) put(shadowImg, j, 0x0a0d10, sh ? GROUND_SHADOW.alpha : GROUND_SHADOW.contact);
         continue;
       }
       switch (b) {

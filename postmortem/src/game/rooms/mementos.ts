@@ -450,21 +450,26 @@ function shiner(carving: Carving, sprite: Sprite) {
   };
 }
 
+/** Half a building's length, leaning more north and lighter: props whose full cast would read as a slab beside them. */
+export const SOFT_SHADOW = { sun: 2.1, east: 0.6, alpha: 48 };
+
 /**
  * Its shadow cast by the islands' sun onto the ground, as the buildings' are: each pixel `z` rows above the foot
- * thrown z/1.05 east and 0.8 of that north, from a silhouette standing on its front line. One texel a pixel.
+ * thrown z/1.05 east and 0.8 of that north, from a silhouette standing on its front line. One texel a pixel. A
+ * larger `sun` shortens it, a smaller `east` leans it less, and `alpha` lightens it, for slight things whose full
+ * shadow would outweigh them.
  */
-export function castShadow(r: Raster, ay: number): { raster: Raster; ox: number; oy: number } {
-  const SUN = 1.05, reach = Math.ceil(r.h / SUN), w = r.w + reach + 1, h = Math.ceil((0.8 * r.h) / SUN) + 3;
+export function castShadow(r: Raster, ay: number, { sun = 1.05, east = 1, north = 0.8, alpha = 82 } = {}): { raster: Raster; ox: number; oy: number } {
+  const reach = Math.ceil((east * r.h) / sun), w = r.w + reach + 1, h = Math.ceil((north * r.h) / sun) + 3;
   const out = new Raster(w, h), oy = h - 2;
   for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
     if (r.get(x, y) < 0) continue;
     const z = ay - y;
     if (z < 0) continue;
-    out.set(Math.floor(x + z / SUN), oy - Math.floor((0.8 * z) / SUN), 0x0a0d10, 82);
+    out.set(Math.floor(x + (east * z) / sun), oy - Math.floor((north * z) / sun), 0x0a0d10, alpha);
   }
   // A contact shade along the foot.
-  for (let x = 0; x < r.w; x++) if (r.get(x, ay) >= 0) out.set(x, oy + 1, 0x0a0d10, 56);
+  for (let x = 0; x < r.w; x++) if (r.get(x, ay) >= 0) out.set(x, oy + 1, 0x0a0d10, Math.round((alpha * 56) / 82));
   return { raster: out, ox: 0, oy };
 }
 
@@ -495,7 +500,7 @@ export function fishMemento(o: {
   body.mask = mask;
   o.sorted.addChild(mask, body);
 
-  const cast = castShadow(carving.raster(), statue.ay), shadow = new Sprite(cast.raster.texture());
+  const cast = castShadow(carving.raster(), statue.ay, SOFT_SHADOW), shadow = new Sprite(cast.raster.texture());
   shadow.anchor.set(statue.ax / cast.raster.w, cast.oy / cast.raster.h);
   shadow.scale.set(GP);
   shadow.position.set(at.x, at.y);

@@ -4,7 +4,7 @@ import { hash, mixColor } from '../noise';
 import { edgeOf, Raster } from '../pixelart';
 import type { Entity } from '../world';
 import { WOOD } from './chamber';
-import { castShadow } from './mementos';
+import { castShadow, SOFT_SHADOW } from './mementos';
 import { middle, placeX } from './props';
 
 /**
@@ -127,7 +127,7 @@ let art: { body: Texture; shadow: Texture; w: number; h: number; sw: number; sh:
 /** The signpost on its tile, and its shadow cast by the islands' sun. */
 export function signpostBuilding(e: Entity): { body: Container; shadow: Container } {
   if (!art) {
-    const r = signpost(), cast = castShadow(r, r.h - 1);
+    const r = signpost(), cast = castShadow(r, r.h - 1, SOFT_SHADOW);
     art = { body: r.texture(), shadow: cast.raster.texture(), w: r.w, h: r.h, sw: cast.raster.w, sh: cast.raster.h, oy: cast.oy };
   }
   const K = B / P, at = { x: placeX((e.x + 0.5) * P, art.w) * K, y: Math.round((e.y + 0.78) * P) * K };

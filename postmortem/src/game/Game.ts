@@ -6,7 +6,7 @@ import { computeFov } from './fov';
 import { bakeGround, groundKey, loadBakedGround, toCanvas, type BakedGround } from './ground';
 import { clamp, lerp, periodicFbm } from './noise';
 import { buildCliffs, buildWalls, buildWallShadows } from './terrain';
-import { Body } from './breath';
+import { Body, contentBounds } from './breath';
 import { BASE_HEALTH, champion, STATS } from './champions';
 import { DeathScene } from './death';
 import {
@@ -21,6 +21,7 @@ import { THEMES } from './themes';
 import { createFx, parseFx, type FxLayers, type FxModule, type FxUnit, type MoveKind } from './fx';
 import { generateWorld, Tile, type Entity, type Portal, type World } from './world';
 import { Iris } from './iris';
+import { Marker } from './marker';
 import { BUILDINGS, ROOMS, type MinigameFrame, type Rect, type RoomScene } from './rooms';
 import type { CaveScene } from './rooms/cave';
 import { FISH_PLAQUE, fishMemento, type Memento } from './rooms/mementos';
@@ -219,6 +220,8 @@ export class Game {
   private pauses = new Set<string>();
   private get paused() { return this.pauses.size > 0; }
   private prompt: Entity | null = null;
+  /** Arrows over what is worth pressing E on, each until the player first does, on whichever level it stands. */
+  private markers = new Map<Entity, Marker>();
   exportGround?: () => { key: string; url: string }[];
   private fogEnabled = true;
   private clouds!: TilingSprite;
@@ -372,11 +375,17 @@ export class Game {
     this.foliage = new Foliage(this.world, this.atlases, shrubImage, this.sorted);
     for (const e of this.world.entities) {
       const building = BUILDINGS[e.sprite];
-      if (!building) { this.units.push(this.addUnit(e.sprite, e.x, e.y, e.flip, e)); continue; }
+      if (!building) {
+        const u = this.addUnit(e.sprite, e.x, e.y, e.flip, e);
+        this.units.push(u);
+        if (e.marker) this.addMarker(e, this.outdoor, this.headOf(u));
+        continue;
+      }
       const b = building(e);
       this.shadows.addChild(b.shadow);
       this.sorted.addChild(b.body);
       if (b.update) this.buildings.push(b.update);
+      if (e.marker) { const r = b.body.getLocalBounds(); this.addMarker(e, this.outdoor, { x: (e.x + (e.w ?? 1) / 2) * B, y: b.body.y + r.minY }); }
     }
     this.groupCamps();
     const at = params.get('at')?.split(',').map(Number);
@@ -698,8 +707,27 @@ export class Game {
       shake: amount => { if (this.level === level) this.kick = Math.max(this.kick, amount); },
       refresh: () => { if (this.level === level) this.updatePrompt(); },
     });
+    // Rooms paint their own bodies, so their markers hang over the footprint's top edge.
+    for (const e of world.entities) if (e.marker) this.addMarker(e, level, { x: (e.x + (e.w ?? 1) / 2) * B, y: e.y * B });
     this.makeBoss(level);
     return level;
+  }
+
+  private addMarker(e: Entity, level: Level, top: Point) {
+    const m = new Marker(top, this.markers.size * 0.37);
+    level.sorted.addChild(m.view);
+    this.markers.set(e, m);
+  }
+
+  /** The top middle of a unit's drawn pixels, in world pixels. */
+  private headOf(u: Unit): Point {
+    const f = u.frame, c = contentBounds(f), k = u.sprite.scale.x;
+    return { x: u.x + (c.left + c.width / 2 - f.anchorX) * k, y: u.y - (f.anchorY - c.top) * Math.abs(k) };
+  }
+
+  private updateMarkers() {
+    for (const [e, m] of this.markers)
+      if (!m.update(this.time)) { m.view.destroy(); this.markers.delete(e); }
   }
 
   private roomEntry(name: string): () => Portal {
@@ -734,6 +762,7 @@ export class Game {
     }
     // Not on auto-repeat, so holding the key that closed a dialogue doesn't reopen it.
     if ((k === 'e' || k === 'enter') && !e.repeat && !this.paused && !this.travel && this.prompt) {
+      this.markers.get(this.prompt)?.dismiss(this.time);
       if (this.prompt.door) this.travelTo(this.roomEntry(this.prompt.door));
       else if (!this.level.room?.use?.(this.prompt)) this.callbacks.onInteract(this.prompt);
       return;
@@ -830,6 +859,7 @@ export class Game {
     this.updateHealth(dt);
     this.updateStuns();
     this.updateAbilityHud();
+    this.updateMarkers();
     const view = this.viewRect(), outdoors = this.level === this.outdoor;
     if (outdoors) {
       this.foliage.update(this.time, dt, { x: this.player.x, y: this.player.y }, view);

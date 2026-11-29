@@ -1,6 +1,7 @@
 import { bayer } from '../fx/pixel';
 import { fbm, hash, rng, valueNoise } from '../noise';
 import { despeckle, Raster } from '../pixelart';
+import { GROUND_SHADOW } from './amphitheatre';
 
 /**
  * The cave, painted: an organic plan of packed earth walled in rock, drawn as a heightfield in the game's projection
@@ -1018,10 +1019,10 @@ export function paintMouth(): { body: Raster; shadow: Raster; tips: Pt[] } {
   });
   const H = (x: number, gy: number) => (x < 0 || gy < 0 || x >= MW || gy >= MD ? 0 : hf[(gy | 0) * MW + (x | 0)]);
   const hmax = Math.max(...hf);
-  const shadowed = (x: number, gy: number, z: number) => {
+  const shadowed = (x: number, gy: number, z: number, ray = { length: 1, east: 1 }) => {
     z += 0.6;
     for (;;) {
-      x -= 1; gy += 0.8; z += 1.05;
+      x -= ray.east; gy += 0.8; z += 1.05 / ray.length;
       if (z > hmax || x < 0 || gy >= MD) return false;
       if (H(x, gy) > z) return true;
     }
@@ -1156,8 +1157,8 @@ export function paintMouth(): { body: Raster; shadow: Raster; tips: Pt[] } {
   for (let sy = 0; sy < shadow.h; sy++) for (let x = 0; x < SW; x++) {
     const gy = sy - ST;
     if (H(x, gy) > 0) continue;
-    if (shadowed(x, gy, 0)) { shadow.set(x, sy, 0x0a0d10, 82); continue; }
-    if (H(x - 1, gy) > 0 || H(x, gy - 1) > 0 || H(x + 1, gy) > 0) shadow.set(x, sy, 0x0a0d10, 56);
+    if (shadowed(x, gy, 0, GROUND_SHADOW)) { shadow.set(x, sy, 0x0a0d10, GROUND_SHADOW.alpha); continue; }
+    if (H(x - 1, gy) > 0 || H(x, gy - 1) > 0 || H(x + 1, gy) > 0) shadow.set(x, sy, 0x0a0d10, GROUND_SHADOW.contact);
   }
   return { body, shadow, tips };
 }
