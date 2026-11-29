@@ -37,6 +37,10 @@ body { color: var(--ink); font-family: var(--serif); -webkit-font-smoothing: ant
   padding: calc(10 * var(--px)) calc(17 * var(--px)); background: var(--panel); border: var(--px) solid var(--gold-dim);
   animation: rise 0.25s ease-out;
 }
+/* At a minigame, what the pointer is over, low in a corner, clear of the play. */
+.prompt.low { left: 2%; bottom: 4%; transform: none; max-width: 21%; line-height: 1.5; }
+.prompt.low, .fx-frames .prompt.low { animation: rise-here 0.25s ease-out; }
+@keyframes rise-here { from { opacity: 0; transform: translateY(calc(10 * var(--px))); } }
 kbd {
   display: inline-block; min-width: calc(24 * var(--px)); padding: var(--px) calc(6 * var(--px)); margin-right: calc(7 * var(--px)); text-align: center;
   border: var(--px) solid var(--gold); color: var(--gold); font-family: var(--pixel); font-size: calc(13.2 * var(--px));

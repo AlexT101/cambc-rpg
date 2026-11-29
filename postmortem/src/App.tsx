@@ -359,6 +359,8 @@ export default function App() {
   const [gems, setGems] = useState(0);
   const [gold, setGold] = useState(0);
   const [bossBar, setBossBar] = useState<BossBar | null>(null);
+  const [engaged, setEngaged] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ title: string; subtitle?: string; victory?: boolean; n: number } | null>(null);
   useEffect(() => {
     if (!banner) return;
@@ -386,6 +388,8 @@ export default function App() {
       onBoss: setBossBar,
       onGems: setGems,
       onGold: setGold,
+      onEngaged: setEngaged,
+      onHint: setHint,
       onBanner: (title, subtitle, victory) => setBanner(b => ({ title, subtitle, victory, n: (b?.n ?? 0) + 1 })),
     });
     game.current = g;
@@ -417,8 +421,9 @@ export default function App() {
       <div ref={host} className="stage" />
       <div className="vignette" />
       {status && !title && <div className="loading"><span>{status}</span></div>}
-      {prompt && hud && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
-      {hud && <Abilities abilities={abilities} gems={gems} gold={gold} />}
+      {prompt && hud && !engaged && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
+      {hint && hud && engaged && <div className="prompt low">{hint}</div>}
+      {hud && !engaged && <Abilities abilities={abilities} gems={gems} gold={gold} />}
       {hud && bossBar && <BossBarView bar={bossBar} />}
       {hud && banner && <Banner key={banner.n} title={banner.title} subtitle={banner.subtitle} victory={banner.victory} />}
       {reveal && <RevealCard reveal={reveal} onDone={revealed} />}

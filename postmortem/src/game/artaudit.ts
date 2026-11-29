@@ -1,6 +1,6 @@
 import type { Atlases } from './atlas';
 import { channelPixels } from './combat/visuals';
-import { asymmetry, doubles, orphans, pieces, type Raster } from './pixelart';
+import { asymmetry, doubles, orphans, pieces, Raster } from './pixelart';
 import { BLUE, MARBLE, NATURAL, paintAmphitheatre, rings, TERRA } from './rooms/amphitheatre';
 import { BUILDING, BUILDING_STYLE, ROOM, ROOM_STYLE } from './rooms/coliseum';
 import {
@@ -10,6 +10,9 @@ import {
 import { cavePlan, paintCave, paintMouth, rubble, stalagmite } from './rooms/cavern';
 import { catStatue, fishStatue } from './rooms/mementos';
 import { banner, brazier, canopy, flameFrames, pennantFrames, statue, tablet, torch } from './rooms/props';
+import { paintChamber, P as WAR_P, W as WAR_W } from './rooms/chamber';
+import { chart, KEEP, paintKeep, pieceArt, plate, scrollEnd, tag } from './rooms/warroom';
+import { icon } from './table/icons';
 
 /**
  * The art we paint in code, rendered and checked against the rules in `pixelart.ts`: `scripts/art.mjs` runs it in
@@ -83,6 +86,29 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('column', column(40));
   prop('frame', frame(20, 20));
   prop('museum tablet', tablet('MUSEUM'));
+
+  // The war room: its hall mirrored about the table's middle (all but the rack and the stand), its keep outside about
+  // the door, and the pieces painted for its table.
+  const war = image(paintChamber().base), warFlat = image(paintChamber(true).base), wSpots = orphans(war);
+  const middle = (x: number) => x >= 125 && x < WAR_W * WAR_P - 125;
+  out.push({ name: 'war room', image: war, spots: wSpots, checks: { orphans: wSpots.length, 'plan asymmetry': asymmetry(warFlat, (WAR_W * WAR_P) / 2, { shape: true, region: x => middle(x) }) } });
+  const keep = paintKeep().body.image(), kSpots = orphans(keep);
+  out.push({ name: 'war room keep', image: keep, spots: kSpots, checks: { orphans: kSpots.length, asymmetry: asymmetry(paintKeep(true).body.image(), KEEP.w / 2, { shape: true }) } });
+  prop('chart', chart(), false);
+  prop('scroll end', scrollEnd(), false);
+  prop('map tag', tag(0x5e6f25));
+  for (const piece of ['wall', 'hole', 'bush', 'spawn', 'erase', 'clear']) prop(`table ${piece}`, pieceArt(piece), false);
+  prop('plate', plate(21, true, () => {}));
+  // The map's miniatures, every cell size and variant in a row on the table's baize (so the outline shows).
+  for (const kind of ['gem_cluster', 'gold_cluster', 'monolith', 'golem', 'wolf', 'elk', 'altar']) {
+    const icons = [5, 6, 7, 8, 9, 10].flatMap(c => [0, 1, 2, 3].map(v => icon(kind, c, v)));
+    const sheet = new Raster(icons.length * 16, 18);
+    icons.forEach((ic, i) => {
+      for (let y = 0; y < 18; y++) for (let x = 0; x < 16; x++) sheet.set(i * 16 + x, y, 0x24352b);
+      for (let y = 0; y < ic.h; y++) for (let x = 0; x < ic.w; x++) { const c = ic.px[y * ic.w + x]; if (c >= 0) sheet.set(i * 16 + 8 - ic.ax + x, 16 - ic.ay + y, c); }
+    });
+    frames(`mini ${kind.replace('_', ' ')}`, [sheet]);
+  }
 
   // The cave: its painted floor and walls, and the rock standing on them.
   const caveArt = paintCave(cavePlan()), cave = image(caveArt.base), cSpots = orphans(cave);

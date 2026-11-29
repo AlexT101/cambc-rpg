@@ -4,6 +4,7 @@ import type { Entity, World } from '../world';
 import { buildCave, caveMouth, caveWorld } from './cave';
 import { buildColiseum, coliseumBuilding, coliseumWorld } from './coliseum';
 import { buildMuseum, museumBuilding, museumWorld } from './museum';
+import { buildWarRoom, warRoomBuilding, warRoomWorld } from './warroom';
 
 export interface Point { x: number; y: number }
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -30,6 +31,10 @@ export interface RoomContext {
   shake(amount: number): void;
   /** The room's entities changed: the talk prompt looks again. */
   refresh(): void;
+  /** The player steps up to (true) or back from the room's minigame: its own mechanics while there. */
+  engage(on: boolean): void;
+  /** Names what the pointer is over in the minigame, or null. */
+  hint(text: string | null): void;
 }
 
 export interface RoomScene {
@@ -66,6 +71,14 @@ export interface RoomScene {
   sight?: boolean;
   /** A fight here is over and a fresh one waits: whatever it left in the room goes. */
   reset?(): void;
+  /** E on an entity that is the room's own to handle (a minigame's table): whether it took it. */
+  use?(e: Entity): boolean;
+  /** At the minigame: the pointer, at a world pixel (`button` the one pressed, `buttons` those held). */
+  pointer?(kind: 'down' | 'move' | 'up', x: number, y: number, button: number, buttons: number): void;
+  /** Step back from the minigame. */
+  leave?(): void;
+  /** At the minigame: what the camera frames, world pixels. */
+  frame?(): Rect | null;
 }
 
 /**
@@ -76,6 +89,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   coliseum: { world: coliseumWorld, build: buildColiseum },
   museum: { world: museumWorld, build: buildMuseum },
   cave: { world: caveWorld, build: buildCave },
+  warroom: { world: warRoomWorld, build: buildWarRoom },
 };
 
 /** Buildings drawn in place of a character sprite, by `Entity.sprite`: a body sorted with the sprites and a ground shadow. */
@@ -83,4 +97,5 @@ export const BUILDINGS: Record<string, (e: Entity) => { body: Container; shadow:
   coliseum: coliseumBuilding,
   museum: museumBuilding,
   cave: caveMouth,
+  warroom: warRoomBuilding,
 };

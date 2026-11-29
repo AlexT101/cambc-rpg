@@ -50,7 +50,7 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 | URL option | Effect |
 | --- | --- |
 | `?at=x,y` | Start tile (see [The world](#the-world)). |
-| `?room=coliseum` | Start in a room, at its door (see [Rooms](#rooms)): `coliseum`, `museum`, `cave`. |
+| `?room=coliseum` | Start in a room, at its door (see [Rooms](#rooms)): `coliseum`, `museum`, `cave`, `warroom`. |
 | `?fog=0` | Fog off. |
 | `?boss=0` | No boss outdoors (Fish's crew). |
 | `?seed=N` | World seed. |
@@ -91,6 +91,7 @@ Code: `world.ts`.
 | Start islet, by Tavi (for now the default start is below the coliseum's door: `TEST_START` in `Game.ts`) | meadow | 90,115 |
 | The coliseum's door | meadow | 118,68 |
 | The museum's door, in the meadow south of the altar | meadow | 80,87 |
+| The war room's door, in the south-east meadow between the chasm and the coast | meadow | 124,86 |
 | The chasm's south rim, at the fallen bridge | meadow | 118,76 |
 | The causeway's head | meadow | 117,53 |
 | The grove's clearing; the altar | meadow | 70,54; 79,71 |
@@ -138,6 +139,21 @@ The islands and each room are separate levels, each with its own `World`, layers
 - **Memento** (`rooms/mementos.ts`): after the win the shaft swells and, when the banner clears, a black-stone cat with gem eyes and a gem at its throat (BattleCats, their Prism's bank) drops into it on a basalt plinth (`MEMENTO`, tile 20,14): the camera eases onto it, the beam dims as the cat blocks the shaft and its shadow gathers, grit falls, then a thud, a quake and dust, and the camera eases back. Lit by the light map like any body, with its own faint gem glow; a sheen runs over it now and then and the gems glint. Its plaque is read with E.
 - **Exit:** the tunnel's foot.
 
+**The war room** (`rooms/warroom.ts`; `rooms/chamber.ts` paints it; the table's model in `table/`), a demo of our bot's draft, entered from a 4x3 keep in the meadow south-east of the altar.
+
+- **Building:** at the characters' 40 px a tile, as the museum's front: a crenellated stone hall with a tower rising from its back, a studded door under a round arch, firelit slits, blue banners either side and our shield over the door, a blue pennant on the tower.
+- **Plan:** a hall of the keep's sandstone at 25 px a tile, painted as solids in the game's projection and lit by the islands' sun with cast shadows. The north wall: a stone skirting, an oak wainscot of fielded blue panels (so the bronze reads against them), a dado rail, staggered ashlar, a cornice, pilasters standing out of it; on it a chart of the islands, banners and two torches between the pilasters. A dais along it with a lit nosing. The floor is laid in courses of slabs one or two tiles long, a tone each in whole ramp steps, their near edges lit, inside a darker border; worn a step paler round the rug and up from the door. The map table stands in the middle on a red rug: an oak top with a rounded, lit edge, quiet grain, brass corner plates and the baize bed sunk into it (lit far wall, shaded near rims); under it a moulded edge, a panelled apron and four turned legs on brass shoes, the floor showing between them. A rack of rolled maps to the west, a drafting stand to the east with Stellar beside it. The table, rack, stand and the cut-away south wall are lifted out of the painting to draw over whoever walks behind them.
+- **Light:** each torch and the candles on the table's far corners pool warm light on the wall, the dais and the map, breathing by eased noise (a slow swell and a quicker waver). A high window's two shafts fall across the table's west half with dust turning in them, dimmed while the table is in use. Glints star now and then on the tray's gem and gold pieces and on the stand's lit plates.
+- **The table:** E at it eases the view out (`RoomScene.frame`, 1.1 s, whole screen pixels to an art pixel) over the chart, the statues, the table and the furniture (450 art rows: all of it on a 900-pixel screen down to the tray). There the room has its own mechanics (`RoomScene.use`, `pointer`, `leave`; `Game` routes the pointer to it): clicks edit, no attacks, the ability bar hides, and what the pointer is over is named in a box in the corner. E, Enter or Escape steps back; a walking key steps back and walks.
+- **Editing:** the map lies on the baize as a miniature in the visualiser's look (`table/mini.ts`: its theme's ground, raised stone walls with a lit lip and coursed face, pits to the void, bush blades, camps and altars as miniatures drawn for each cell size in their sprites' palettes (`table/icons.ts`: gem crystals out of rubble, a heap of gold, the dark monolith with its pink rune, the golem's broad body and fiery core, the wolf low, the elk tall with its antlers, the altar's post under its violet light; clusters in four variants by tile so a field of them doesn't read as a lattice; each closed by a one-pixel dark outline so it stands on the ground), spawns ringed blue and red), at a whole number of art pixels a map tile, 10 down to 5. The tray along the table's front holds the pieces (wall, hole, bush, altar, wolf, elk, golem, gem and gold clusters, monolith, our spawn, the rubber, a clean sheet): click one, then click or drag on the map; right-drag erases. Every stroke lands on its mirror tile too, and the hovered tile's mirror is marked. Camps replace terrain and the reverse; the spawn piece moves our spawn (theirs mirrors it), refused where the two would touch. A clean sheet or a new size lays the map on meadow ground. The stand's brass plates set the symmetry (horizontal, vertical, rotational; the map re-mirrored from our half), the size (five blank sheets from 28x28 to 57x55, the map's contents kept where they fit) and the picks (3 to 5).
+- **Presets:** the rack's nine rolled maps, tagged in their island's grass: grand-finals maps (Minefield, Marshland, Pinball, Dominoes, Spiderweb, Crystal Cave, Frying Pan, Sinkholes) and Pinball with its gem clusters turned to gold, where the draft leaves Prism out. A map unrolls down the table; its cubby stays empty while it is out, and clicking the empty cubby lays it out again.
+- **Statues:** a marble plinth on the dais for each pick, in pick order, each champion recast in bronze (the museum's `bronzed`), Cassi with Issac at her side. A re-draft (0.12 s after an edit stops, at once on release) crumbles each changed statue into dust and casts the new one up from its feet with a hot band of molten bronze, one after another in pick order; plinths rise from the dais or sink into it as the pick count changes, and slide to their new places. Hovering a statue names why the bot picked it, and E at the dais reads the whole team.
+- **Why:** `table/why.ts`. A team's score in the bot's model is its members' bias and linear terms (weight times the feature's z on this map) plus its pairs' synergies. A pick's reasons are the two map features (one per family; a squared or paired feature credited to those it's built from) that raise its score most against the average champion's, on a map where the feature is not typical (|z| ≥ 0.35), said as the map's high or low side; "strong on most maps" when its bias beats them, and the teammate it pairs with when that synergy matters. Where Prism sits out, the features that pushed her down.
+- **The draft, in the browser:** `table/draft.wasm` is the bot's own draft, its map features (`draft/map_features.cc`) and fitted model (`draft/draft_model.h`, the draft lab's on about a million self-play games, 92 features), compiled to WebAssembly with cambc's own wasi-sdk and the bot's flags through a small shim (`scripts/draft/shim.cc`). `table/draft.ts` loads it and fills its input; a draft takes about a millisecond. Where the bot's measure throws (the spawns joined by no walk, dash or crystal), it drafts as the bot falls back: its fixed tables, with its Tavi rule on three picks. The model has no counter terms (`draft_model::counters` off), so the enemy's picks never change the team, and the features are measured from team A's side of a symmetric map: both sides draft the same team, and the table needs no assumption about the enemy's.
+- **Rebuilding:** `node scripts/build-draft.mjs [--bot DIR]` rebuilds the WASM from a bot's directory (by default our main bot's, under `../bots/`; it finds cambc's wasi-sdk in its install, or `WASI_SDK`). `node scripts/extract-maps.mjs` re-extracts the presets from `maps/` into `table/presets.json` with the engine's own map builder (`tools/mapgen/wasm.mjs`), each in the theme its file paints.
+- **Verified:** `node scripts/verify-draft.mjs [--edited N] [--generated N] [--split N] [--seed S]` plays the bot through the draft only in the engine (`cambc run-batch --rounds 0 --release`, on a copy of our bot it makes under `bots/`) on every grand-finals map, mapgen maps, maps edited as the table edits them (random strokes of every piece, every size, symmetry and pick count) and maps split by walls (the fallback), reads both sides' picks from the replays and compares. On 289 maps (63 finals, 36 mapgen, 150 edited, 40 split; 35 of them on the fallback tables, one with Tavi), all 289 agree on both sides: 578 of 578 drafts, 2,460 of 2,460 picks, in order.
+- **Exit:** the door south, down the runner.
+
 ## Controls
 
 | Key | Does |
@@ -146,12 +162,22 @@ The islands and each room are separate levels, each with its own `World`, layers
 | Click | Basic attack. |
 | R-Click, Q, E | The champion's kit. |
 | Space | Dash, for kits without one. |
-| E, Enter | Talk to an NPC or go through a door in reach; this takes E over Issac's Reset. |
+| E, Enter | Talk to an NPC or go through a door in reach; this takes E over Issac's Reset. At the war room's table, step up to it. |
 | Space, Tab, Click | Advance dialogue. |
 | C | Champion select. |
 | F | Fog. |
 | P | Testing: freezes bosses (their clock, moves, attacks and warnings); hits still land, and a knockout resolves once unfrozen. |
 | + / − | Zoom, 0.4× to 1.6×. |
+
+At the war room's table:
+
+| Input | Does |
+| --- | --- |
+| Click | A piece on the tray: take it. On the map: lay it (and on the mirror tile). A rolled map: lay it out. A plate: symmetry, size, picks. |
+| Drag | Paint a line of the piece in hand. |
+| R-Click, R-Drag | Erase. |
+| Hover | Names a piece, map, plate, or why a statue's champion was picked. |
+| E, Enter, Esc | Step back from the table; WASD steps back and walks. |
 
 ## Combat
 

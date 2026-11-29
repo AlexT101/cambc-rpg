@@ -442,6 +442,8 @@ function heartland(w: World, r: Island, seed: number) {
   camp('gold-cluster', r.x0 + 84, r.y0 + 14, [[0, 0], [0, 1]]);
   // The museum, in the open meadow south of the altar, its door facing the path up from the start.
   building(w, 'museum', r.x0 + 24, r.y0 + 46, 5, 3, { label: 'Museum', door: 'museum' });
+  // The war room, a keep in the south-east meadow between the chasm and the coast, its door facing south.
+  building(w, 'warroom', r.x0 + 68, r.y0 + 44, 4, 3, { label: 'War Room', door: 'warroom' });
 
   // The start: an islet on a short neck below the south coast.
   const S = at(36, 75);

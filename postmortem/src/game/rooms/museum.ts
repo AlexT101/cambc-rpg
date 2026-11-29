@@ -179,7 +179,7 @@ export function museumWorld(): World {
  * sprites come out the same bronze: the brightest twelfth of its pixels catch the highlight, the rest share the
  * five darker steps evenly.
  */
-function bronzed(r: Raster): Raster {
+export function bronzed(r: Raster): Raster {
   const count = new Array(MARBLE.length).fill(0);
   let total = 0;
   for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
@@ -211,7 +211,7 @@ function art(t: Texture, ax: number, ay: number, scale = P): Sprite {
 }
 
 /** A shadow cast east and north from a footprint `w` by `d` art pixels: solid near it, dithered off at its end. */
-function castShadow(w: number, d: number, reach: number): Texture {
+export function castShadow(w: number, d: number, reach: number): Texture {
   const tw = w + reach + 1, th = d + Math.ceil(reach * 0.8) + 1;
   return pixelTexture(tw, th, img => {
     for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) {
@@ -230,7 +230,7 @@ function castShadow(w: number, d: number, reach: number): Texture {
 }
 
 /** A shaft of light `w` art pixels across and `len` rows long, slanting a pixel east every two rows, fading in from the top. */
-function beamTexture(w: number, len: number): Texture {
+export function beamTexture(w: number, len: number): Texture {
   const tw = w + Math.ceil(len / 2) + 1;
   return pixelTexture(tw, len, img => {
     for (let y = 0; y < len; y++) for (let x = 0; x < tw; x++) {

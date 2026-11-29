@@ -1,0 +1,1067 @@
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { Body } from '../breath';
+import { B } from '../foliage';
+import { glintFrames } from '../fx/glints';
+import { FOOT_OFFSET, footSize, footTexture, glowTexture } from '../fx/pixel';
+import { clamp, mixColor, valueNoise } from '../noise';
+import { Mirror, Raster } from '../pixelart';
+import { THEMES } from '../themes';
+import { Tile, World, type Entity } from '../world';
+import { BLUE, BRONZE, DARK, GOLD, STONE, TERRA } from './amphitheatre';
+import { MURAL, P, PLAN, paintChamber, rackCell, STATUE_ROW, STATUE_STEP, TORCH_X, W, H, WOOD } from './chamber';
+import { plinth } from './gallery';
+import type { Rect, RoomContext, RoomScene } from './index';
+import { beamTexture, bronzed, castShadow } from './museum';
+import { banner, flameFrames, middle, pennantFrames, placeX, statue, torch } from './props';
+import { CHAMPIONS, Drafter, type DraftResult } from '../table/draft';
+import { blankMap, loadMap, paint, resized, SYMMETRIES, type CampType, type Piece, type StoredMap, type TableMap } from '../table/map';
+import { campSprite, FLAG, MiniPainter, PIT, TEAM, WALL } from '../table/mini';
+import { cellSize, SIZES } from '../table/sizes';
+import { reasons, withoutPrism, type Reason } from '../table/why';
+import PRESET_DATA from '../table/presets.json';
+import draftWasm from '../table/draft.wasm?url';
+
+/**
+ * The war room: a hall with a great table in the middle holding a map, edited in miniature, and along the north
+ * wall a plinth for each pick our bot's draft makes on it, its champion cast in bronze. Stepping up to the table
+ * (E) eases the view out over the whole of it: the tray along its front holds the pieces, the rack to the west the
+ * grand-finals maps rolled up, the stand to the east the map's symmetry, size and picks. Every edit re-drafts,
+ * with the bot's own draft compiled to WebAssembly.
+ */
+
+/** World pixels an art pixel; a character pixel. */
+const PX = B / P, CPX = B / 40;
+
+interface Preset extends StoredMap { theme: string; source: string }
+const PRESETS = PRESET_DATA as Preset[];
+
+/** The champions' sprites, by CHAMPIONS id. */
+const SPRITES: Record<string, string> = {
+  ryth: 'ryth', vesper_vale: 'xayah', vendetta: 'vendetta', cassi_and_issac: 'cassi', stellar: 'stella', prism: 'prism', marcella: 'marcella',
+  willow: 'willow', ren: 'ren', varg: 'varg', tavi: 'tavi', heart_of_ruin: 'heart-of-ruin-sprite',
+};
+
+/** The tray's pieces, west to east, and what each is called. */
+const PIECES: (Piece | 'clear')[] = ['wall', 'hole', 'bush', 'altar', 'wolf', 'elk', 'golem', 'gem_cluster', 'gold_cluster', 'monolith', 'spawn', 'erase', 'clear'];
+const PIECE_NAMES: Record<string, string> = {
+  wall: 'Wall', hole: 'Hole', bush: 'Bush', altar: 'Altar', wolf: 'Wolf camp', elk: 'Elk', golem: 'Golem', gem_cluster: 'Gem cluster',
+  gold_cluster: 'Gold cluster', monolith: 'Monolith', spawn: 'Our spawn: theirs mirrors it', erase: 'Eraser (or right-click)', clear: 'A clean sheet',
+};
+
+/** Where things are on screen, art pixels (the table's top is `PLAN.table.h` above its ground). */
+const TOP = PLAN.table.h;
+const BED = { x0: PLAN.bed.x0, y0: PLAN.bed.y0 - TOP, size: PLAN.bed.x1 - PLAN.bed.x0 };
+const TRAY = { x0: PLAN.tray.x0, y0: PLAN.tray.y0 - TOP, y1: PLAN.tray.y1 - TOP };
+const PITCH = Math.floor(BED.size / PIECES.length);
+const tokenX = (i: number) => TRAY.x0 + Math.floor((BED.size - PITCH * PIECES.length) / 2) + PITCH * i + (PITCH >> 1);
+const TOKEN_FOOT = TRAY.y1 - 6;
+/** The stand's top, on screen: plates in three rows (symmetry, size, picks). */
+const STAND = { x0: PLAN.stand.x0, y0: PLAN.stand.y0 - PLAN.stand.h, w: PLAN.stand.x1 - PLAN.stand.x0, h: PLAN.stand.y1 - PLAN.stand.y0 - 2 };
+/** The rack's front face, on screen: its bottom row. */
+const RACK_FACE = PLAN.rack.y1 - 1;
+/** The plinths' feet, on screen (the dais's top is 4 above the floor). */
+const PLINTH_FOOT = STATUE_ROW - 4;
+/** What the camera frames at the table: the chart over the statues down to the table's front edge, world pixels (450 rows, all a 900-pixel screen shows at 2 a pixel). */
+const FRAME: Rect = { x0: 0, y0: (MURAL.y0 - 4) * PX, x1: W * P * PX, y1: (MURAL.y0 + 446) * PX };
+
+export function warRoomWorld(): World {
+  const w = new World(W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) w.set(x, y, Tile.Wall);
+  const floor = (x0: number, x1: number, y0: number, y1: number) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) w.set(x, y, Tile.Ground); };
+  floor(1, W - 1, 4, 23);
+  floor(11, 14, 23, 24);
+  w.exits.push({ x0: 11, y0: 23, width: 3, height: 1 });
+  w.add({ sprite: 'map-table', x: 6, y: 6, w: 13, h: 14, label: 'Map table' });
+  // After the table, so the dais's prompt wins where both are in reach.
+  w.add({ sprite: 'dais', x: 6, y: 4, w: 13, h: 1, label: 'The draft', lines: ['The draft is still being worked out.'] });
+  w.add({ sprite: 'map-rack', x: 1, y: 11, w: 4, h: 2 });
+  w.add({ sprite: 'stand', x: 20, y: 11, w: 4, h: 2 });
+  w.add({ sprite: 'stella', x: 21, y: 14, label: 'Stellar', lines: STELLAR_LINES });
+  return w;
+}
+
+const STELLAR_LINES = [
+  'Build a map on the table and our bot drafts on it: the statues along the wall are its picks, in the order it makes them.',
+  "It is our bot's own draft, run here just as it runs in a game. Its model was fitted on about a million self-play games with random drafts.",
+  'It reads 92 features of the map: how far apart the spawns are, where the gems and gold lie, how open the ground is, the altars, the dashes.',
+  'It never looks at the other team\'s picks. On a symmetric map both sides draft the same team.',
+  'Prism makes nine teams in ten. Take away her gems and watch her step down.',
+];
+
+// ---------------------------------------------------------------- small art
+
+const canvasTexture = (c: HTMLCanvasElement) => { const t = Texture.from(c); t.source.scaleMode = 'nearest'; return t; };
+/** A sprite of art pixels, its anchor in texels, at `scale` art pixels a tile. */
+function art(t: Texture, ax: number, ay: number, scale = P): Sprite {
+  const s = new Sprite(t);
+  s.anchor.set(ax / t.width, ay / t.height);
+  s.scale.set(B / scale);
+  return s;
+}
+
+const PARCHMENT = [0xf3e6c4, 0xe0cb9c, 0xc6ab78, 0x9c8155, 0x6b5638];
+
+/** A rolled map seen end-on, 11 across: the outer turn lit from the west, the spiral of turns inside. */
+export function scrollEnd(): Raster {
+  const n = 11, r = new Raster(n, n), c = (n - 1) / 2;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const d = Math.hypot(x - c, y - c);
+    if (d > c + 0.45) continue;
+    const a = Math.atan2(y - c, x - c), turn = (d + (a / (2 * Math.PI)) * 2 + 2) % 2;
+    let col = turn < 0.7 ? PARCHMENT[3] : PARCHMENT[1];
+    if (d > c - 0.6) col = x + y < n - 1 ? PARCHMENT[2] : PARCHMENT[4];
+    if (d < 1) col = PARCHMENT[4];
+    r.set(x, y, col);
+  }
+  return r;
+}
+
+/** A tag hung from a cubby's lip, in a map's grass: which island it belongs to. */
+export function tag(colour: number): Raster {
+  const r = new Raster(3, 6);
+  for (let y = 0; y < 6; y++) for (let x = 0; x < 3; x++) {
+    if (y === 5 && x === 1) continue;
+    r.set(x, y, y === 0 ? GOLD[2] : x === 0 ? mixColor(colour, 0xffffff, 0.25) : x === 2 ? mixColor(colour, 0x000000, 0.35) : colour);
+  }
+  return r;
+}
+
+/** The tray's pieces that aren't game sprites, about a tile of the table across: lit from the west. */
+export function pieceArt(piece: string): Raster {
+  switch (piece) {
+    case 'wall': {
+      // A block of the visualiser's stone: its top, lit on the north and west, and a coursed south face.
+      const r = new Raster(13, 13);
+      for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) {
+        if (y < 7) r.set(x, y, y === 0 || x === 0 ? WALL.lip : WALL.top);
+        else r.set(x, y, y === 12 ? WALL.shade : y === 9 || (y === 11 && x % 6 === 3) ? WALL.joint : WALL.face);
+      }
+      return r;
+    }
+    case 'hole': {
+      // A square of turf with a pit to the void in it, its far wall catching the light: soil over rock.
+      const g = THEMES.meadow.palette, r = new Raster(13, 11);
+      for (let y = 0; y < 11; y++) for (let x = 0; x < 13; x++) {
+        const pit = x >= 2 && x <= 10 && y >= 2 && y <= 8;
+        r.set(x, y, !pit ? (y === 0 || x === 0 ? g.highlight : y === 10 || x === 12 ? g.shade : g.grass) : y === 2 ? PIT.soil : y === 3 ? PIT.rock : y === 4 ? PIT.deep : PIT.void);
+      }
+      return r;
+    }
+    case 'bush': {
+      const t = THEMES.meadow, r = new Raster(13, 12);
+      for (let y = 8; y < 12; y++) for (let x = 1; x < 12; x++) if (y > 8 || (x > 1 && x < 11)) r.set(x, y, mixColor(t.bushBase, t.bushTintMin, 0.3 + 0.1 * (y - 8)));
+      for (let b = 0; b < 6; b++) {
+        const bx = 1 + 2 * b, tall = 6 + ((b * 5) % 4);
+        for (let j = 0; j < tall; j++) r.set(bx, 11 - j, j === tall - 1 ? t.bushTintMax : mixColor(t.bushTintMin, t.bushTintMax, b < 3 ? 0.7 : 0.3));
+      }
+      return r;
+    }
+    case 'spawn': {
+      // A flagstone ringed in our colour, a pennant on a pole planted in it.
+      const r = new Raster(13, 15);
+      for (let y = 8; y < 15; y++) for (let x = 0; x < 13; x++) {
+        const edge = x === 0 || x === 12 || y === 8 || y === 14;
+        r.set(x, y, edge ? TEAM[0] : y === 9 || x === 1 ? FLAG.light : x === 11 || y === 13 ? FLAG.dark : FLAG.stone);
+      }
+      for (let y = 0; y < 11; y++) r.set(6, y, y === 0 ? GOLD[1] : GOLD[3]);
+      for (let y = 1; y < 6; y++) for (let x = 7; x < 12 - Math.abs(y - 3); x++) r.set(x, y, y === 1 ? BLUE[1] : x === 7 ? BLUE[2] : BLUE[3]);
+      return r;
+    }
+    case 'erase': {
+      // A drafting rubber in its paper sleeve.
+      const r = new Raster(13, 9), cream = [0xf4ead6, 0xdccfb5, 0xb8a98d];
+      for (let y = 0; y < 9; y++) for (let x = 0; x < 13; x++) {
+        if ((y === 0 || y === 8) && (x === 0 || x === 12)) continue;
+        const sleeve = x >= 5 && x <= 10, top = y < 4;
+        r.set(x, y, sleeve ? (top ? (y === 0 ? BLUE[1] : BLUE[2]) : y === 8 ? BLUE[5] : BLUE[3]) : top ? (y === 0 || x === 0 ? cream[0] : cream[1]) : y === 8 ? cream[2] : cream[1]);
+      }
+      return r;
+    }
+    case 'clear': {
+      // A clean sheet, its corner lifting.
+      const r = new Raster(14, 10);
+      for (let y = 0; y < 10; y++) for (let x = 0; x < 14; x++) {
+        if (x + (9 - y) > 18) continue;
+        const fold = x + (9 - y) === 18 || x + (9 - y) === 17;
+        r.set(x, y, fold ? PARCHMENT[2] : y === 9 ? PARCHMENT[3] : y === 0 || x === 0 ? PARCHMENT[0] : PARCHMENT[1]);
+      }
+      for (let k = 0; k < 4; k++) r.set(13 - k, 5 + k, k === 0 ? PARCHMENT[0] : PARCHMENT[1]);
+      return r;
+    }
+  }
+  return new Raster(1, 1);
+}
+
+/** Brass plates for the stand's choices, `w` by 10, lit when chosen, an icon engraved. */
+export function plate(w: number, lit: boolean, icon: (r: Raster, c: number) => void): Raster {
+  const r = new Raster(w, 10), ramp = lit ? [GOLD[0], GOLD[1], GOLD[2], GOLD[4]] : [BRONZE[1], BRONZE[2], BRONZE[3], BRONZE[5]];
+  for (let y = 0; y < 10; y++) for (let x = 0; x < w; x++) {
+    if ((x === 0 || x === w - 1) && (y === 0 || y === 9)) continue;
+    r.set(x, y, y === 9 ? ramp[3] : y === 0 || x === 0 ? ramp[0] : x === w - 1 || y === 8 ? ramp[2] : ramp[1]);
+  }
+  icon(r, lit ? DARK[1] : BRONZE[4]);
+  return r;
+}
+
+// ---------------------------------------------------------------- the scene
+
+interface Slot {
+  box: Container;
+  plinth: Sprite;
+  shadow: Sprite;
+  plinthMask: Graphics;
+  statue: Container | null;
+  statueMask: Graphics;
+  glow: Container | null;
+  glowMask: Graphics;
+  /** The champion standing, and the one to cast next (-1 none), after `wait` seconds. */
+  champ: number;
+  next: number;
+  wait: number;
+  /** How much of the statue stands, 0 to 1; how far the plinth has risen out of the dais. */
+  cast: number;
+  rise: number;
+  leaving: boolean;
+  x: number;
+  target: number;
+  height: number;
+}
+
+export function buildWarRoom(ctx: RoomContext): RoomScene {
+  const { atlases, ground, sorted, shadows, over } = ctx;
+  const t0 = performance.now();
+  const room = paintChamber();
+  ground.addChild(art(canvasTexture(room.base), 0, 0));
+  const layer = (north: number) => { const c = new Container(); c.zIndex = north * PX + 1; sorted.addChild(c); return c; };
+  const lifted = room.occluders.map(o => {
+    const c = layer(o.north), s = art(canvasTexture(o.canvas), 0, 0);
+    s.position.set(o.x0 * PX, o.y0 * PX);
+    c.addChild(s);
+    return c;
+  });
+  const [tableLayer, rackLayer, standLayer] = lifted;
+  const shadowTint = 0x0a0b10;
+  const place = (parent: Container, r: Raster | Texture, x: number, y: number, ax = 0, ay = 0) => {
+    const s = art(r instanceof Raster ? r.texture() : r, ax, ay);
+    s.position.set(x * PX, y * PX);
+    parent.addChild(s);
+    return s;
+  };
+
+  // ------------------------------------------------ the walls: a chart of the islands, banners, torches
+  {
+    const wall = new Container();
+    ground.addChild(wall);
+    wall.addChild(art(chart().texture(), 0, 0)).position.set(MURAL.x0 * PX, MURAL.y0 * PX);
+    const flag = banner(BLUE).texture();
+    for (const x of [MURAL.x0 - 22, W * P - 1 - (MURAL.x0 - 22)]) wall.addChild(art(flag, 4, 0)).position.set(x * PX, (MURAL.y0 - 2) * PX);
+  }
+  const flames: { s: Sprite; frames: Texture[]; phase: number }[] = [], glows: { s: Sprite; base: number; phase: number }[] = [];
+  const pool = (x: number, y: number, rx: number, ry: number, color: number, alpha: number, parent: Container = ground) => {
+    const s = new Sprite(glowTexture(Math.round(rx), Math.round(ry), 4));
+    s.anchor.set(0.5);
+    s.scale.set(PX);
+    s.tint = color;
+    s.blendMode = 'add';
+    s.alpha = alpha;
+    s.position.set((x + 0.5) * PX, (y + 0.5) * PX);
+    parent.addChild(s);
+    glows.push({ s, base: alpha, phase: glows.length * 1.9 });
+    return s;
+  };
+  {
+    const fire = flameFrames(8, 5, 7, 10).map(r => r.texture()), t = torch(9, true).texture();
+    [TORCH_X, W * P - 1 - TORCH_X].forEach((x, i) => {
+      const s = art(t, 3, 0);
+      s.position.set(placeX(x, 6) * PX, 48 * PX);
+      ground.addChild(s);
+      const f = art(fire[0], 3, 9);
+      f.position.set(placeX(x, 7) * PX, 49 * PX);
+      f.blendMode = 'add';
+      over.addChild(f);
+      flames.push({ s: f, frames: fire, phase: i * 3 });
+      // On the wall round the flame, and on the dais and the floor below.
+      pool(x, 46, 26, 22, 0xffb46a, 0.2);
+      pool(x, 118, 44, 16, 0xffa860, 0.12);
+    });
+  }
+  // Candles on the table's far corners, their light on the map.
+  {
+    const fire = flameFrames(6, 9, 5, 7).map(r => r.texture()), stick = new Raster(5, 12);
+    for (let y = 0; y < 12; y++) for (let x = 0; x < 5; x++) {
+      if (y < 8 && (x === 0 || x === 4)) continue;
+      r5(stick, x, y);
+    }
+    for (const x of [PLAN.table.x0 + 6, PLAN.table.x1 - 7]) {
+      place(tableLayer, stick, placeX(x, 5) - 2, PLAN.table.y0 - TOP - 7);
+      const f = art(fire[0], 2, 7);
+      f.position.set(placeX(x, 5) * PX, (PLAN.table.y0 - TOP - 7) * PX);
+      f.blendMode = 'add';
+      over.addChild(f);
+      flames.push({ s: f, frames: fire, phase: x });
+      pool(x, PLAN.table.y0 - TOP - 6, 12, 10, 0xffd08a, 0.18, over);
+      pool(x, PLAN.table.y0 - TOP + 4, 44, 30, 0xffc27a, 0.1, over);
+    }
+  }
+  // A high window's light falling across the table from the west, dust turning in it.
+  const SHAFT_TOP = 0, SHAFTS = [{ x: 214, y: 292, w: 18 }, { x: 246, y: 330, w: 8 }];
+  const shafts = SHAFTS.map(b => {
+    const len = b.y - SHAFT_TOP, s = new Sprite(beamTexture(b.w, len));
+    s.scale.set(PX);
+    s.tint = 0xffe9c0;
+    s.blendMode = 'add';
+    s.position.set(Math.round(b.x - b.w / 2 - len / 2) * PX, SHAFT_TOP * PX);
+    over.addChild(s);
+    const p = new Sprite(glowTexture(Math.round(b.w * 1.2), Math.round(b.w * 0.7), 3, 1.2));
+    p.anchor.set(0.5);
+    p.scale.set(PX);
+    p.tint = 0xfff0cc;
+    p.blendMode = 'add';
+    p.position.set((b.x + 0.5) * PX, (b.y + 0.5) * PX);
+    over.addChild(p);
+    return { s, p };
+  });
+  const motes = SHAFTS.flatMap((_, beam) => Array.from({ length: beam ? 4 : 8 }, () => {
+    const s = new Sprite(Texture.WHITE);
+    s.setSize(PX, PX);
+    s.tint = 0xfff6dc;
+    s.blendMode = 'add';
+    over.addChild(s);
+    return { s, beam, u: Math.random(), v: Math.random(), phase: Math.random() * 6.3, speed: 0.008 + Math.random() * 0.01 };
+  }));
+  /** Glints on what shines: brass and the tray's gems and gold, a star now and then. */
+  const glinters: { at: () => [number, number] | null; frames: Texture[]; next: number }[] = [];
+  const sparks: { s: Sprite; age: number; frames: Texture[] }[] = [];
+  /** A candlestick: a wax stub over a brass cup and foot. */
+  function r5(r: Raster, x: number, y: number) {
+    if (y < 7) r.set(x, y, x === 1 ? 0xfbf3e0 : x === 3 ? 0xd9cdb4 : 0xeee3ca);
+    else if (y === 7 || y === 8) r.set(x, y, x === 0 ? GOLD[1] : x === 4 ? GOLD[4] : GOLD[2]);
+    else if (y < 11) { if (x === 2) r.set(x, y, GOLD[3]); }
+    else r.set(x, y, x < 2 ? GOLD[2] : GOLD[4]);
+  }
+
+  // ------------------------------------------------ the map on the table
+  const painter = new MiniPainter(atlases);
+  let presetIndex = 0;
+  let map: TableMap = loadMap(PRESETS[0]);
+  let theme = PRESETS[0].theme;
+  const mini = new Sprite();
+  mini.scale.set(PX);
+  tableLayer.addChild(mini);
+  const unrollMask = new Graphics();
+  tableLayer.addChild(unrollMask);
+  const roller = new Sprite();
+  roller.scale.set(PX);
+  roller.visible = false;
+  tableLayer.addChild(roller);
+  let layout = { ox: 0, oy: 0, c: 1, top: 0 };
+  let dirty = true, unroll = 1;
+  const repaint = () => {
+    const c = cellSize(map.width, map.height), m = painter.paint(map, THEMES[theme] ?? THEMES.meadow, c);
+    mini.texture?.destroy(true);
+    mini.texture = canvasTexture(m.canvas);
+    const ox = BED.x0 + Math.floor((BED.size - map.width * c) / 2), oy = BED.y0 + Math.floor((BED.size - map.height * c) / 2);
+    layout = { ox, oy, c, top: m.top };
+    mini.position.set(ox * PX, (oy - m.top) * PX);
+    dirty = false;
+  };
+  /** The paper's roll as it opens down the table: a cylinder across the map, lit along its top. */
+  const rollerTexture = (w: number) => {
+    const r = new Raster(w + 4, 5);
+    for (let y = 0; y < 5; y++) for (let x = 0; x < w + 4; x++) r.set(x, y, [PARCHMENT[0], PARCHMENT[1], PARCHMENT[1], PARCHMENT[2], PARCHMENT[3]][y]);
+    for (let y = 0; y < 5; y++) { r.set(0, y, PARCHMENT[3]); r.set(w + 3, y, PARCHMENT[4]); }
+    return r.texture();
+  };
+  const startUnroll = () => {
+    unroll = 0;
+    roller.texture = rollerTexture(map.width * cellSize(map.width, map.height));
+    roller.visible = true;
+  };
+
+  // Hover marks: the tile under the pointer and its mirror.
+  const box = (alpha: number) => {
+    const g = new Container(), sides = Array.from({ length: 4 }, () => { const s = new Sprite(Texture.WHITE); g.addChild(s); return s; });
+    g.alpha = alpha;
+    g.visible = false;
+    tableLayer.addChild(g);
+    return {
+      g, set(x0: number, y0: number, w: number, h: number, tint: number) {
+        const [a, b, c, d] = sides;
+        a.position.set(x0 * PX, y0 * PX); a.setSize(w * PX, PX);
+        b.position.set(x0 * PX, (y0 + h - 1) * PX); b.setSize(w * PX, PX);
+        c.position.set(x0 * PX, y0 * PX); c.setSize(PX, h * PX);
+        d.position.set((x0 + w - 1) * PX, y0 * PX); d.setSize(PX, h * PX);
+        for (const s of sides) s.tint = tint;
+        g.visible = true;
+      },
+    };
+  };
+  const cursor = box(0.9), echo = box(0.45);
+
+  // ------------------------------------------------ the tray's pieces
+  let selected = 0, hoverToken = -1;
+  const tokens = PIECES.map((piece, i) => {
+    let r: Raster, ax: number, ay: number;
+    if (['wolf', 'elk', 'golem', 'gem_cluster', 'gold_cluster', 'monolith', 'altar'].includes(piece)) {
+      const cut = painter.sprite(piece === 'altar' ? 'altar' : campSprite(piece as CampType), 15);
+      r = new Raster(cut.w, cut.h);
+      for (let j = 0; j < cut.h; j++) for (let k = 0; k < cut.w; k++) if (cut.px[j * cut.w + k] >= 0) r.set(k, j, cut.px[j * cut.w + k]);
+      ax = cut.ax; ay = cut.ay;
+    } else { r = pieceArt(piece); ax = middle(r.w); ay = r.h - 1; }
+    const s = art(r.texture(), ax, ay), x = tokenX(i);
+    s.position.set(placeX(x, r.w) * PX, TOKEN_FOOT * PX);
+    tableLayer.addChild(s);
+    if (piece === 'gem_cluster' || piece === 'gold_cluster') {
+      // Where light catches it: its palest pixels, in its upper two thirds.
+      const lum = (c: number) => (c < 0 ? -1 : ((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255));
+      let best = 0;
+      for (let y = 0; y < (r.h * 2) / 3; y++) for (let k = 0; k < r.w; k++) best = Math.max(best, lum(r.get(k, y)));
+      const pts: [number, number][] = [];
+      for (let y = 0; y < (r.h * 2) / 3; y++) for (let k = 0; k < r.w; k++) if (lum(r.get(k, y)) >= best * 0.9) pts.push([k - ax, y - ay]);
+      if (pts.length) glinters.push({
+        frames: glintFrames(piece === 'gem_cluster' ? 0xffc4f0 : 0xfff0b0), next: 1 + Math.random() * 3,
+        at: () => { const [dx, dy] = pts[Math.floor(Math.random() * pts.length)]; return [s.position.x / PX + dx, s.position.y / PX + dy]; },
+      });
+    }
+    return { s, x };
+  });
+  // A gilt mark on the tray under the piece in hand.
+  const mark = new Raster(11, 3);
+  for (let x = 0; x < 11; x++) { mark.set(x, 1, x === 0 || x === 10 ? GOLD[3] : GOLD[1]); if (x > 2 && x < 8) mark.set(x, 2, GOLD[3]); }
+  const marker = art(mark.texture(), 5, 1);
+  tableLayer.addChildAt(marker, tableLayer.children.indexOf(tokens[0].s));
+  const placeTokens = () => {
+    tokens.forEach((t, i) => { t.s.position.y = (TOKEN_FOOT - (i === selected ? 2 : i === hoverToken ? 1 : 0)) * PX; });
+    marker.position.set(placeX(tokens[selected].x, 11) * PX, (TOKEN_FOOT + 3) * PX);
+  };
+  placeTokens();
+
+  // ------------------------------------------------ the rack's rolled maps
+  const scrollTex = scrollEnd().texture();
+  const cubby = (i: number) => {
+    const row = Math.floor(i / 3), col = i % 3, fromBottom = 2 - row;
+    const x0 = PLAN.rack.x0 + 3 + col * 24 + 1, bottom = RACK_FACE - (4 + fromBottom * 16 + 1);
+    return { x0, x1: x0 + 22, y0: bottom - 13, y1: bottom };
+  };
+  const scrolls = PRESETS.slice(0, 9).map((p, i) => {
+    const b = cubby(i), c = new Container();
+    place(c, scrollTex, b.x0 + 5, b.y1 - 11);
+    place(c, tag(THEMES[p.theme]?.palette.grass ?? 0x5e6f25), b.x0 + 9, b.y1 + 1);
+    rackLayer.addChild(c);
+    return c;
+  });
+  const showScrolls = () => scrolls.forEach((s, i) => { s.visible = i !== presetIndex; });
+  showScrolls();
+  const rackAt = (ax: number, ay: number) => {
+    const cell = rackCell(Math.floor(ax) - PLAN.rack.x0, RACK_FACE - Math.floor(ay));
+    return cell && cell.row * 3 + cell.col < PRESETS.length ? cell.row * 3 + cell.col : -1;
+  };
+
+  // ------------------------------------------------ the stand's plates
+  const plates = new Container();
+  standLayer.addChild(plates);
+  const ROWS = [
+    { y: STAND.y0 + 3, n: 3, w: 21 },
+    { y: STAND.y0 + 17, n: 5, w: 12 },
+    { y: STAND.y0 + 31, n: 3, w: 21 },
+  ];
+  const plateRect = (row: number, i: number) => {
+    const r = ROWS[row], gap = Math.floor((STAND.w - 4 - r.n * r.w) / (r.n - 1)), span = r.n * r.w + (r.n - 1) * gap;
+    const x0 = STAND.x0 + Math.floor((STAND.w - span) / 2) + i * (r.w + gap);
+    return { x0, y0: r.y, x1: x0 + r.w, y1: r.y + 10 };
+  };
+  const icons = {
+    sym: (k: number) => (r: Raster, c: number) => {
+      const m = (r.w - 1) / 2;
+      if (k === 0) { for (let y = 2; y < 8; y++) r.set(m, y, c); r.set(m - 4, 4, c); r.set(m - 4, 5, c); r.set(m + 4, 4, c); r.set(m + 4, 5, c); }
+      else if (k === 1) { for (let x = m - 5; x <= m + 5; x++) r.set(x, 5, c); r.set(m, 2, c); r.set(m + 1, 2, c); r.set(m, 8 - 1, c); r.set(m + 1, 7, c); }
+      else { r.set(m, 4, c); r.set(m, 5, c); r.set(m - 4, 2, c); r.set(m - 3, 2, c); r.set(m + 4, 7, c); r.set(m + 3, 7, c); }
+    },
+    size: (k: number) => (r: Raster, c: number) => {
+      const s = 2 + k, x0 = Math.floor((r.w - s) / 2), y0 = Math.floor((10 - s) / 2);
+      for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) if (x === 0 || y === 0 || x === s - 1 || y === s - 1) r.set(x0 + x, y0 + y, c);
+    },
+    picks: (k: number) => (r: Raster, c: number) => {
+      const n = 3 + k, x0 = Math.floor((r.w - (2 * n - 1)) / 2);
+      for (let j = 0; j < n; j++) { r.set(x0 + 2 * j, 4, c); r.set(x0 + 2 * j, 5, c); }
+    },
+  };
+  const paintPlates = () => {
+    plates.removeChildren().forEach(c => c.destroy({ texture: true }));
+    ROWS.forEach((row, ri) => {
+      for (let i = 0; i < row.n; i++) {
+        const rect = plateRect(ri, i);
+        const lit = ri === 0 ? map.symmetry === SYMMETRIES[i] : ri === 1 ? map.width === SIZES[i][0] && map.height === SIZES[i][1] : map.picks === 3 + i;
+        const icon = ri === 0 ? icons.sym(i) : ri === 1 ? icons.size(i) : icons.picks(i);
+        place(plates, plate(row.w, lit, icon), rect.x0, rect.y0);
+      }
+    });
+  };
+  // Now and then a glint along a lit plate's top edge.
+  glinters.push({
+    frames: glintFrames(0xfff0b0), next: 2 + Math.random() * 3,
+    at: () => {
+      const lit = ROWS.flatMap((row, ri) => Array.from({ length: row.n }, (_, i) => [ri, i])).filter(([ri, i]) =>
+        ri === 0 ? map.symmetry === SYMMETRIES[i] : ri === 1 ? map.width === SIZES[i][0] && map.height === SIZES[i][1] : map.picks === 3 + i);
+      if (!lit.length) return null;
+      const [ri, i] = lit[Math.floor(Math.random() * lit.length)], r = plateRect(ri, i);
+      return [r.x0 + 2 + Math.floor(Math.random() * (r.x1 - r.x0 - 4)), r.y0];
+    },
+  });
+  const plateAt = (ax: number, ay: number): [number, number] | null => {
+    for (let ri = 0; ri < ROWS.length; ri++) for (let i = 0; i < ROWS[ri].n; i++) {
+      const r = plateRect(ri, i);
+      if (ax >= r.x0 && ax < r.x1 && ay >= r.y0 && ay < r.y1) return [ri, i];
+    }
+    return null;
+  };
+
+  // ------------------------------------------------ the statues
+  const statueArt = new Map<string, { tex: Texture; ax: number; ay: number; h: number }>();
+  const cast = (name: string, scale = 1) => {
+    const key = `${name}:${scale}`;
+    let a = statueArt.get(key);
+    if (!a) {
+      const cut = statue(atlases.sprite('characters', name, 0), scale);
+      a = { tex: bronzed(cut.raster).texture(), ax: cut.ax, ay: cut.ay, h: cut.raster.h };
+      statueArt.set(key, a);
+    }
+    return a;
+  };
+  const pl = plinth(19, 7, 9), plinthTex = pl.raster.texture(), plinthShadow = castShadow(19, 7, 4);
+  const PLINTH_H = pl.raster.h;
+  const slots: Slot[] = [];
+  const slotX = (i: number, n: number) => W * P / 2 + (i - (n - 1) / 2) * STATUE_STEP;
+  const makeSlot = (x: number): Slot => {
+    const b = new Container();
+    b.zIndex = STATUE_ROW * PX;
+    sorted.addChild(b);
+    const p = art(plinthTex, middle(19), PLINTH_H - 1), pm = new Graphics(), sm = new Graphics(), gm = new Graphics();
+    b.addChild(p, pm, sm, gm);
+    p.mask = pm;
+    const sh = new Sprite(plinthShadow);
+    sh.scale.set(PX);
+    sh.tint = shadowTint;
+    sh.alpha = 0;
+    shadows.addChild(sh);
+    return { box: b, plinth: p, shadow: sh, plinthMask: pm, statue: null, statueMask: sm, glow: null, glowMask: gm, champ: -1, next: -1, wait: 0, cast: 0, rise: 0, leaving: false, x, target: x, height: 0 };
+  };
+  /** A champion's statue: Cassi with Issac at her side, a step behind. */
+  const statueOf = (champ: number, flip: boolean, tint?: number) => {
+    const c = new Container(), name = CHAMPIONS[champ], parts = name === 'cassi_and_issac' ? [{ s: 'issac', dx: 7, k: 0.85 }, { s: 'cassi', dx: -3, k: 1 }] : [{ s: SPRITES[name], dx: 0, k: 1 }];
+    let h = 0;
+    for (const p of parts) {
+      const a = cast(p.s, p.k), s = new Sprite(a.tex);
+      s.anchor.set(a.ax / a.tex.width, a.ay / a.tex.height);
+      s.scale.set(flip ? -CPX : CPX, CPX);
+      s.position.x = Math.round((flip ? -p.dx : p.dx) * PX / CPX) * CPX;
+      if (tint !== undefined) { s.tint = tint; s.blendMode = 'add'; }
+      c.addChild(s);
+      h = Math.max(h, a.ay * CPX);
+    }
+    return { c, h };
+  };
+  const dust: { s: Sprite; vx: number; vy: number; life: number; age: number; g: number }[] = [];
+  const puff = (x: number, y: number, n: number, colours: number[], up = false) => {
+    for (let k = 0; k < n; k++) {
+      const s = new Sprite(Texture.WHITE);
+      s.setSize(PX, PX);
+      s.tint = colours[k % colours.length];
+      if (up) s.blendMode = 'add';
+      s.position.set(Math.round(x + (Math.random() - 0.5) * 18) * PX, Math.round(y - Math.random() * 3) * PX);
+      s.zIndex = STATUE_ROW * PX + 0.5;
+      sorted.addChild(s);
+      dust.push({ s, vx: (Math.random() - 0.5) * 14, vy: up ? -6 - Math.random() * 10 : -4 - Math.random() * 8, life: 0.5 + Math.random() * 0.5, age: 0, g: up ? -2 : 26 });
+    }
+  };
+
+  let draft: DraftResult | null = null, why: Reason[] = [];
+  const dais = ctx.world.entities.find(e => e.sprite === 'dais')!;
+  const setTeam = (team: number[]) => {
+    const n = team.length;
+    while (slots.filter(s => !s.leaving).length < n) slots.push(makeSlot(slotX(slots.length, n)));
+    let k = 0;
+    for (const s of slots) {
+      if (s.leaving) continue;
+      if (k < n) {
+        s.target = slotX(k, n);
+        if (s.next !== team[k]) { s.next = team[k]; s.wait = 0.25 + 0.22 * k; }
+      } else { s.leaving = true; s.next = -1; s.wait = 0; }
+      k++;
+    }
+  };
+  const runDraft = () => {
+    if (!drafter) return;
+    draft = drafter.run(map);
+    if (!draft) return;
+    why = reasons(draft);
+    setTeam(draft.team);
+    const lines = why.map(r => `${r.pick + 1}. ${r.line}`), no = withoutPrism(draft);
+    dais.lines = [...lines, ...(no ? [no] : [])];
+    ctx.refresh();
+  };
+  let drafter: Drafter | null = null, draftAt = -1;
+  Drafter.load(fetch(draftWasm).then(r => r.arrayBuffer())).then(d => { drafter = d; runDraft(); }, e => console.error('draft failed to load', e));
+
+  // ------------------------------------------------ Stellar, by the stand
+  const keeper = (() => {
+    const frame = atlases.sprite('characters', 'stella', 0), body = new Body('stella', frame), x = 21.5 * B, y = 14.72 * B;
+    body.scale.set(-CPX, CPX);
+    body.position.set(x, y);
+    body.zIndex = y;
+    sorted.addChild(body);
+    const ft = footSize(frame.width), foot = new Sprite(footTexture(ft.rx, ft.ry, 1));
+    foot.anchor.set(0.5);
+    foot.scale.set(PX);
+    foot.tint = shadowTint;
+    foot.alpha = 0.3;
+    foot.position.set((Math.floor((x + B * FOOT_OFFSET.x) / PX) + 0.5) * PX, (Math.floor((y + B * FOOT_OFFSET.y) / PX) + 0.5) * PX);
+    shadows.addChild(foot);
+    return body;
+  })();
+  // Daylight through the door on the runner.
+  pool(312, 588, 40, 14, 0xffe2a8, 0.16);
+
+  // ------------------------------------------------ editing
+  let engaged = false, stroke: { piece: Piece; last: [number, number] | null } | null = null;
+  const tileAt = (ax: number, ay: number): [number, number] | null => {
+    const { ox, oy, c } = layout, tx = Math.floor((ax - ox) / c), row = Math.floor((ay - oy) / c);
+    if (tx < 0 || row < 0 || tx >= map.width || row >= map.height) return null;
+    return [tx, map.height - 1 - row];
+  };
+  const changed = () => { dirty = true; draftAt = ctx.time() + 0.12; };
+  const paintLine = (piece: Piece, from: [number, number] | null, to: [number, number]) => {
+    let any = false;
+    if (piece === 'spawn' || !from) any = paint(map, to[0], to[1], piece);
+    else {
+      const n = Math.max(Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1]));
+      for (let k = 1; k <= n; k++) any = paint(map, Math.round(from[0] + ((to[0] - from[0]) * k) / n), Math.round(from[1] + ((to[1] - from[1]) * k) / n), piece) || any;
+    }
+    if (any) changed();
+  };
+  const load = (i: number) => {
+    presetIndex = i;
+    map = loadMap(PRESETS[i]);
+    theme = PRESETS[i].theme;
+    showScrolls();
+    paintPlates();
+    repaint();
+    startUnroll();
+    draftAt = ctx.time() + 0.3;
+  };
+  const statueAt = (ax: number, ay: number) => {
+    let k = 0;
+    for (const s of slots) {
+      if (s.leaving) continue;
+      if (Math.abs(ax - s.x) <= 11 && ay >= PLINTH_FOOT - PLINTH_H - s.height / PX && ay <= PLINTH_FOOT) return k;
+      k++;
+    }
+    return -1;
+  };
+  const hover = (ax: number, ay: number) => {
+    const t = tileAt(ax, ay);
+    cursor.g.visible = echo.g.visible = false;
+    let next = -1, text: string | null = null;
+    if (t) {
+      const { ox, oy, c } = layout, piece = PIECES[selected];
+      const tint = piece === 'erase' ? 0xff9a8a : piece === 'spawn' ? TEAM[0] : 0xfff2c8;
+      cursor.set(ox + t[0] * c, oy + (map.height - 1 - t[1]) * c, c, c, tint);
+      const [mx, my] = mirrorOf(t);
+      if (mx !== t[0] || my !== t[1]) echo.set(ox + mx * c, oy + (map.height - 1 - my) * c, c, c, piece === 'spawn' ? TEAM[1] : tint);
+    } else if (ay >= TRAY.y0 - 16 && ay < TRAY.y1 + 2 && ax >= TRAY.x0 && ax < TRAY.x0 + BED.size) {
+      next = Math.floor((ax - tokenX(0) + PITCH / 2) / PITCH);
+      if (next < 0 || next >= PIECES.length) next = -1;
+      else text = PIECE_NAMES[PIECES[next]];
+    } else if (rackAt(ax, ay) >= 0) {
+      const i = rackAt(ax, ay), p = PRESETS[i];
+      text = i === presetIndex ? `${p.name}: lay it out again as it was` : `${p.name}, from the grand finals`;
+    } else if (plateAt(ax, ay)) {
+      const [ri, i] = plateAt(ax, ay)!;
+      text = ri === 0 ? `${SYMMETRIES[i][0].toUpperCase()}${SYMMETRIES[i].slice(1)} symmetry` : ri === 1 ? `A ${SIZES[i][0]} by ${SIZES[i][1]} map` : `${3 + i} picks a team`;
+    } else {
+      const k = statueAt(ax, ay);
+      if (k >= 0 && why[k]) text = `${k + 1}. ${why[k].line}`;
+      else if (k >= 0 && draft?.fallback) text = 'The spawns are not joined: the draft falls back on a fixed team.';
+    }
+    if (next !== hoverToken) { hoverToken = next; placeTokens(); }
+    ctx.hint(text);
+  };
+  const mirrorOf = (t: [number, number]): [number, number] => {
+    if (map.symmetry === 'horizontal') return [map.width - 1 - t[0], t[1]];
+    if (map.symmetry === 'vertical') return [t[0], map.height - 1 - t[1]];
+    return [map.width - 1 - t[0], map.height - 1 - t[1]];
+  };
+  const press = (ax: number, ay: number, button: number) => {
+    const t = tileAt(ax, ay);
+    if (t) {
+      const piece: Piece = button === 2 ? 'erase' : (PIECES[selected] === 'clear' ? 'erase' : PIECES[selected]) as Piece;
+      stroke = { piece, last: null };
+      paintLine(piece, null, t);
+      stroke.last = t;
+      return;
+    }
+    if (button !== 0) return;
+    if (hoverToken >= 0) {
+      if (PIECES[hoverToken] === 'clear') {
+        map = blankMap(map.width, map.height, map.symmetry, map.picks);
+        theme = 'meadow';
+        presetIndex = -1;
+        showScrolls();
+        repaint();
+        startUnroll();
+        draftAt = ctx.time() + 0.3;
+      } else selected = hoverToken;
+      placeTokens();
+      return;
+    }
+    const r = rackAt(ax, ay);
+    if (r >= 0) { load(r); return; }
+    const p = plateAt(ax, ay);
+    if (p) {
+      const [ri, i] = p;
+      if (ri === 0 && map.symmetry !== SYMMETRIES[i]) map = resized(map, map.width, map.height, SYMMETRIES[i]);
+      else if (ri === 1 && (map.width !== SIZES[i][0] || map.height !== SIZES[i][1])) { map = resized(map, SIZES[i][0], SIZES[i][1], map.symmetry); theme = 'meadow'; startUnroll(); }
+      else if (ri === 2) map.picks = 3 + i;
+      paintPlates();
+      changed();
+    }
+  };
+
+  paintPlates();
+  repaint();
+
+  // ------------------------------------------------ the update
+  const animateSlot = (s: Slot, dt: number) => {
+    s.x += (s.target - s.x) * (1 - Math.exp(-dt * 5));
+    if (Math.abs(s.target - s.x) < 0.05) s.x = s.target;
+    const riseTo = s.leaving && s.cast <= 0 ? 0 : 1;
+    const wasRising = s.rise < 1 && riseTo === 1;
+    s.rise = clamp(s.rise + (riseTo ? dt : -dt) / 0.55, 0, 1);
+    s.wait -= dt;
+    if (s.wait <= 0 && s.next !== s.champ) {
+      // The old statue crumbles into the dais, then the new one is cast up from its feet.
+      if (s.cast > 0) {
+        s.cast = Math.max(0, s.cast - dt / 0.3);
+        if (Math.random() < dt * 40) puff(s.x, PLINTH_FOOT - PLINTH_H + 2 - s.cast * s.height / PX, 1, [BRONZE[2], BRONZE[3], STONE[3]]);
+        if (s.cast === 0) {
+          s.statue?.destroy({ children: true }); s.glow?.destroy({ children: true });
+          s.statue = s.glow = null;
+          s.champ = -1;
+        }
+      } else if (s.rise >= 1) {
+        s.champ = s.next;
+        if (s.champ >= 0) {
+          const flip = s.target > W * P / 2;
+          const st = statueOf(s.champ, flip), gl = statueOf(s.champ, flip, 0xffb054);
+          s.statue = st.c; s.glow = gl.c; s.height = st.h;
+          s.box.addChild(st.c, gl.c);
+          st.c.mask = s.statueMask;
+          gl.c.mask = s.glowMask;
+          puff(s.x, PLINTH_FOOT - PLINTH_H + 4, 6, [STONE[1], STONE[2], STONE[3]]);
+        }
+      }
+    } else if (s.champ >= 0 && s.cast < 1) {
+      s.cast = Math.min(1, s.cast + dt / 0.75);
+      if (Math.random() < dt * 24) puff(s.x, PLINTH_FOOT - PLINTH_H + 3 - s.cast * s.height / PX, 1, [GOLD[0], GOLD[1], 0xffb054], true);
+    }
+    if (wasRising && Math.random() < dt * 30) puff(s.x, PLINTH_FOOT, 1, [STONE[2], STONE[3], STONE[4]]);
+    // Drawn on the art grid: the plinth slides up out of the dais (its mask the dais's top), the statue stands on it.
+    const x = placeX(s.x, 19), sink = Math.round((1 - s.rise) * PLINTH_H);
+    s.plinth.position.set(x * PX, (PLINTH_FOOT + sink) * PX);
+    s.plinthMask.clear().rect((x - 12) * PX, (PLINTH_FOOT - PLINTH_H - 2) * PX, 24 * PX, (PLINTH_H + 3) * PX).fill(0xffffff);
+    s.shadow.alpha = 0.2 * s.rise;
+    s.shadow.position.set((x - 9) * PX, (PLINTH_FOOT + 4 - 7 - 4) * PX);
+    const feet = PLINTH_FOOT - PLINTH_H + 1 + pl.stand + sink;
+    const fx = Math.round(((x + 0.5) * PX) / CPX) * CPX, fy = Math.round((feet * PX) / CPX) * CPX;
+    if (s.statue && s.glow) {
+      s.statue.position.set(fx, fy);
+      s.glow.position.set(fx, fy);
+      const top = fy - s.height - CPX, reveal = fy - Math.round((s.cast * (fy - top)) / PX) * PX;
+      s.statueMask.clear().rect(fx - 20 * PX, reveal, 40 * PX, fy - reveal + CPX).fill(0xffffff);
+      // The bronze runs hot where it has just set and cools behind.
+      s.glowMask.clear().rect(fx - 20 * PX, reveal, 40 * PX, 7 * PX).fill(0xffffff);
+      s.glow.alpha = s.cast < 1 ? 0.75 : 0;
+    }
+  };
+
+  const scene: RoomScene = {
+    entry: { x: 12, y: 22, facing: 1 },
+    camera: {
+      hold: { x0: 12.5 * B, y0: 8 * B, x1: 12.5 * B, y1: 17 * B },
+      margin: 3 * B,
+      bounds: { x0: 0, y0: 0.6 * B, x1: W * B, y1: 24.2 * B },
+    },
+    use(e: Entity) {
+      if (e.sprite !== 'map-table') return false;
+      engaged = true;
+      ctx.engage(true);
+      return true;
+    },
+    pointer(kind, x, y, button, buttons) {
+      if (!engaged) return;
+      const ax = x / PX, ay = y / PX;
+      if (kind === 'down') { hover(ax, ay); press(ax, ay, button); return; }
+      if (kind === 'up') { if (stroke) draftAt = Math.min(draftAt < 0 ? Infinity : draftAt, ctx.time()); stroke = null; return; }
+      hover(ax, ay);
+      if (stroke && buttons) {
+        const t = tileAt(ax, ay);
+        if (t && (!stroke.last || t[0] !== stroke.last[0] || t[1] !== stroke.last[1])) { paintLine(stroke.piece, stroke.last, t); stroke.last = t; }
+      } else stroke = null;
+    },
+    leave() {
+      if (!engaged) return;
+      engaged = false;
+      stroke = null;
+      cursor.g.visible = echo.g.visible = false;
+      hoverToken = -1;
+      placeTokens();
+      ctx.engage(false);
+    },
+    frame: () => (engaged ? FRAME : null),
+    update({ dt, time }) {
+      keeper.breathe(time / 3.1 + 0.6);
+      if (dirty) repaint();
+      if (draftAt >= 0 && time >= draftAt) { draftAt = -1; runDraft(); }
+      if (unroll < 1) {
+        unroll = Math.min(1, unroll + dt / 0.5);
+        const e = 1 - (1 - unroll) ** 2, { ox, oy, c, top } = layout, edge = oy + Math.round(e * map.height * c);
+        unrollMask.clear().rect((ox - 2) * PX, (oy - top) * PX, (map.width * c + 4) * PX, (edge - oy + top) * PX).fill(0xffffff);
+        mini.mask = unrollMask;
+        roller.position.set((ox - 2) * PX, (edge - 2) * PX);
+        if (unroll >= 1) { mini.mask = null; unrollMask.clear(); roller.visible = false; }
+      }
+      for (const s of slots) animateSlot(s, dt);
+      for (let i = slots.length - 1; i >= 0; i--) {
+        const s = slots[i];
+        if (s.leaving && s.rise <= 0) { s.box.destroy({ children: true }); s.shadow.destroy(); slots.splice(i, 1); }
+      }
+      for (let i = dust.length - 1; i >= 0; i--) {
+        const d = dust[i];
+        d.age += dt;
+        if (d.age >= d.life) { d.s.destroy(); dust.splice(i, 1); continue; }
+        d.vy += d.g * dt;
+        d.s.position.x += d.vx * dt * PX;
+        d.s.position.y += d.vy * dt * PX;
+        d.s.alpha = 1 - d.age / d.life;
+      }
+      for (const f of flames) f.s.texture = f.frames[Math.floor(time * 9 + f.phase) % f.frames.length];
+      // Firelight breathing: a slow swell with a quicker waver over it, both eased.
+      for (const g of glows) g.s.alpha = g.base * (0.8 + 0.13 * valueNoise(time * 1.1, g.phase, 7) + 0.07 * valueNoise(time * 4.3, g.phase, 8));
+      // The window's light dims over the map while it is being worked on, and drifts with the clouds.
+      shafts.forEach(({ s, p }, i) => {
+        const k = (0.8 + 0.3 * valueNoise(time * 0.12, i, 91)) * (engaged ? 0.55 : 1);
+        s.alpha = 0.06 * k;
+        p.alpha = 0.1 * k;
+      });
+      for (const m of motes) {
+        const b = SHAFTS[m.beam], len = b.y - SHAFT_TOP;
+        m.v = (m.v + dt * m.speed) % 1;
+        const along = m.v * len, across = ((m.u + Math.sin(time * 0.7 + m.phase) * 0.12 + 1) % 1) * b.w;
+        m.s.position.set(Math.round(b.x - b.w / 2 - len / 2 + across + along / 2) * PX, Math.round(SHAFT_TOP + along) * PX);
+        m.s.alpha = 0.3 * Math.sin(Math.PI * m.v) * (0.6 + 0.4 * Math.sin(time * 2.3 + m.phase * 3));
+      }
+      for (const g of glinters) {
+        g.next -= dt;
+        if (g.next > 0) continue;
+        g.next = 2 + Math.random() * 4;
+        const at = g.at();
+        if (!at) continue;
+        const s = new Sprite(g.frames[0]);
+        s.anchor.set(0.5);
+        s.scale.set(PX);
+        s.blendMode = 'add';
+        s.position.set((at[0] + 0.5) * PX, (at[1] + 0.5) * PX);
+        over.addChild(s);
+        sparks.push({ s, age: 0, frames: g.frames });
+      }
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const l = sparks[i];
+        l.age += dt;
+        const k = Math.floor(l.age / 0.07);
+        if (k >= l.frames.length) { l.s.destroy(); sparks.splice(i, 1); continue; }
+        l.s.texture = l.frames[k];
+      }
+    },
+  };
+  console.debug(`war room painted in ${Math.round(performance.now() - t0)} ms`);
+  return scene;
+}
+
+/**
+ * A chart of the islands for the north wall, framed in gilt: parchment, the land in washes of green and ochre
+ * along noise contours, a coastline inked dark, a compass rose in a corner.
+ */
+export function chart(): Raster {
+  const w = MURAL.x1 - MURAL.x0, h = MURAL.y1 - MURAL.y0, r = new Raster(w, h);
+  const land = (x: number, y: number) => {
+    const u = (x - w / 2) / (w / 2), v = (y - h / 2) / (h / 2);
+    return valueNoise(x / 14, y / 10, 401) * 0.6 + valueNoise(x / 6, y / 5, 402) * 0.4 - 0.25 * (u * u + v * v) > 0.47;
+  };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const frame = Math.min(x, y, w - 1 - x, h - 1 - y);
+    if (frame === 0) { r.set(x, y, GOLD[3]); continue; }
+    if (frame === 1) { r.set(x, y, x === 1 || y === 1 ? GOLD[1] : GOLD[4]); continue; }
+    if (frame === 2) { r.set(x, y, GOLD[2]); continue; }
+    if (frame === 3) { r.set(x, y, WOOD[5]); continue; }
+    const inLand = land(x, y), coast = inLand && !(land(x - 1, y) && land(x + 1, y) && land(x, y - 1) && land(x, y + 1));
+    let c = PARCHMENT[1];
+    if (inLand) c = coast ? PARCHMENT[4] : valueNoise(x / 5, y / 4, 403) > 0.55 ? 0xb3b07a : 0xc9bb84;
+    r.set(x, y, c);
+  }
+  // A compass rose in the south-west, and a dotted route between two of the islands.
+  const cx = 14, cy = h - 12;
+  for (let k = -5; k <= 5; k++) { r.set(cx + k, cy, PARCHMENT[4]); r.set(cx, cy + k, PARCHMENT[4]); }
+  for (let k = -2; k <= 2; k++) { r.set(cx + k, cy + k, PARCHMENT[3]); r.set(cx + k, cy - k, PARCHMENT[3]); }
+  r.set(cx, cy - 6, TERRA[3]);
+  for (let x = 50; x < w - 40; x += 4) for (const u of [x, x + 1]) r.set(u, Math.round(h / 2 + Math.sin(x / 17) * 6), TERRA[3]);
+  return r;
+}
+
+// ---------------------------------------------------------------- the building outside
+
+/** The keep, at 40 art pixels a tile: its footprint, the rows above its ground origin, its shadow's canvas. */
+export const KEEP = { P: 40, w: 160, d: 120, oy: 150, shadowW: 240, shadowOy: 160 };
+
+/**
+ * A squat stone keep for the war room: a crenellated hall with a tower rising from its back, a studded door under a
+ * round arch, lit slits, blue banners either side, a pennant on the tower. Painted as a solid in the islands'
+ * projection and light, like the museum's front.
+ */
+export function paintKeep(flat = false): { body: Raster; shadow: Raster } {
+  const { w: FW, d: FD, oy: OY } = KEEP, fm = new Mirror(FW / 2);
+  const HALL = { x: 12, y0: 30, y1: 100, h: 46 }, TOWER = { x: 52, y0: 14, y1: 64, h: 92 };
+  const DOOR = { half: 9, spring: 26 }, SLITS = [30, 44];
+  const Part = { None: 0, Base: 1, Hall: 2, Tower: 3, Step: 4 } as const;
+  /** Merlons along a parapet: solid where `u` falls on a merlon (5 of every 8). */
+  const merlon = (u: number) => ((u % 8) + 8) % 8 < 5;
+  const parapet = (xf: number, gy: number, z: number, b: { x: number; y0: number; y1: number; h: number }) => {
+    if (z < b.h) return true;
+    const rim = xf < b.x + 3 || gy < b.y0 + 3 || gy > b.y1 - 3;
+    if (!rim || z >= b.h + 8) return false;
+    if (z < b.h + 3) return true;
+    return xf < b.x + 3 ? merlon(gy - b.y0) : merlon(xf - b.x);
+  };
+  const solid = (x: number, gy: number, z: number): number => {
+    if (x < 0 || x >= FW || gy < 0 || gy >= FD || z < 0) return Part.None;
+    const xf = fm.fold(x), d = FW / 2 - 1 - xf;
+    if (xf >= TOWER.x && gy >= TOWER.y0 && gy <= TOWER.y1 && parapet(xf, gy, z, TOWER)) return Part.Tower;
+    if (xf >= HALL.x && gy >= HALL.y0 && gy <= HALL.y1) {
+      const front = gy > HALL.y1 - 4;
+      if (front && d <= DOOR.half && z >= 4 && (z < DOOR.spring || (z - DOOR.spring + 0.5) ** 2 + (d + 0.5) ** 2 <= DOOR.half ** 2)) return Part.None;
+      if (front && gy > HALL.y1 - 2 && SLITS.some(s => Math.abs(xf + 0.5 - s) < 1.01) && z >= 18 && z < 32) return Part.None;
+      if (parapet(xf, gy, z, HALL)) return Part.Hall;
+    }
+    if (xf >= HALL.x - 3 && gy >= HALL.y0 - 3 && gy <= HALL.y1 + 2 && z < 4) return Part.Base;
+    if (d <= DOOR.half + 4 && gy > HALL.y1 + 2 && gy <= HALL.y1 + 8 && z < (gy <= HALL.y1 + 5 ? 3 : 1)) return Part.Step;
+    return Part.None;
+  };
+  const shadowed = (x: number, gy: number, z: number) => {
+    if (flat) return false;
+    for (let t = 1; z + t < TOWER.h + 10; t += 0.5)
+      if (solid(Math.floor(x + 0.5 - t), Math.floor(gy + 0.5 + 0.8 * t), Math.floor(z + 0.5 + t))) return true;
+    return false;
+  };
+  const step = (ramp: number[], i: number) => ramp[Math.max(0, Math.min(ramp.length - 1, i))];
+  const colour = (part: number, x: number, gy: number, z: number, top: boolean): number => {
+    const xf = fm.fold(x), d = FW / 2 - 1 - xf;
+    let ramp = STONE, i = 2;
+    if (part === Part.Hall || part === Part.Tower) {
+      const b = part === Part.Hall ? HALL : TOWER;
+      if (top) {
+        // Lead on the roofs inside the parapets, the walks along them stone.
+        const inner = z < b.h && !(xf < b.x + 3 || gy < b.y0 + 3 || gy > b.y1 - 3);
+        if (inner) return step(SLATEISH, (xf % 10 === 4 ? 2 : 1) + (shadowed(x, gy, z + 1) ? 2 : 0));
+        i = 0;
+      } else if (part === Part.Hall && gy === HALL.y1 - 4 && d <= DOOR.half && z >= 4 && z < DOOR.spring + DOOR.half) {
+        // The door: oak boards, iron straps and studs.
+        const board = (d + 20) % 4 === 0, strap = z === 10 || z === 20, stud = strap && (d + 20) % 4 === 2;
+        return stud ? STONE[1] : strap ? DARK[0] : board ? WOOD[5] : (d + 20) % 4 === 1 ? WOOD[3] : WOOD[4];
+      } else if (part === Part.Hall && gy > HALL.y1 - 4 && SLITS.some(s => Math.abs(xf + 0.5 - s) < 1.01) && z >= 18 && z < 32) {
+        // Firelight inside the slits, warmest low.
+        return z < 22 ? GOLD[2] : z < 27 ? TERRA[2] : TERRA[3];
+      } else if (part === Part.Hall && gy > HALL.y1 - 4 && d <= DOOR.half + 3 && z < DOOR.spring + DOOR.half + 3) {
+        // Voussoirs round the arch.
+        i = (Math.round(Math.atan2(z - DOOR.spring, d + 0.5) * 4) % 2) ? 1 : 3;
+      } else {
+        const course = Math.floor(z / 6), joint = z % 6 === 5 || (xf + (course % 2 ? 6 : 0)) % 12 === 0 || (gy + (course % 2 ? 6 : 0)) % 12 === 0 && xf < b.x + 1;
+        i = joint ? 4 : z >= b.h ? 1 : (valueNoise(xf / 5, z / 4, 61) > 0.68 ? 3 : 2);
+      }
+    } else if (part === Part.Base) i = top ? 1 : 4;
+    else if (part === Part.Step) i = top ? 0 : 3;
+    return step(ramp, i + (shadowed(x, gy, top ? z + 1 : z) ? 2 : 0));
+  };
+  const body = new Raster(FW, OY + FD);
+  for (let sy = 0; sy < OY + FD; sy++) for (let x = 0; x < FW; x++) {
+    const y = sy - OY;
+    for (let gy = FD - 1; gy >= 0; gy--) {
+      const z = gy - y;
+      if (z < 0) break;
+      const part = solid(x, gy, z);
+      if (!part) continue;
+      body.set(x, sy, colour(part, x, gy, z, !solid(x, gy, z + 1)));
+      break;
+    }
+  }
+  // Banners on the front either side of the door, and a shield over it: our blue, a gilt star.
+  const flag = banner(BLUE), front = OY + HALL.y1;
+  for (const cx of [FW / 2 - 1 - 20, FW / 2 + 20]) for (let y = 0; y < flag.h; y++) for (let x = 0; x < flag.w; x++) {
+    const c = flag.get(x, y);
+    if (c >= 0) body.set(cx - 4 + x, front - 42 + y, c);
+  }
+  // Even rows, centred on the axis between two pixels.
+  const SHIELD = [10, 10, 10, 10, 10, 8, 6, 4, 2], sy0 = front - (DOOR.spring + DOOR.half + 14);
+  SHIELD.forEach((wd, row) => {
+    for (let k = 0; k < wd; k++) {
+      const x = FW / 2 - wd / 2 + k, dx = Math.abs(x + 0.5 - FW / 2), edge = k === 0 || k === wd - 1 || row === 0 || row === SHIELD.length - 1;
+      const star = (row === 3 && dx < 3) || (dx < 1 && row >= 1 && row <= 6) || (row === 4 && dx < 2);
+      body.set(x, sy0 + row, edge ? GOLD[3] : star ? GOLD[1] : x < FW / 2 ? BLUE[2] : BLUE[3]);
+    }
+  });
+  const shadow = new Raster(KEEP.shadowW, KEEP.shadowOy + FD + 2);
+  for (let sy = 0; sy < shadow.h; sy++) for (let x = 0; x < shadow.w; x++) {
+    const gy = sy - KEEP.shadowOy;
+    if (solid(x, gy, 0)) continue;
+    if (shadowed(x, gy, 0)) { shadow.set(x, sy, 0x0a0d10, 82); continue; }
+    if ([[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dx, dy]) => solid(x + dx, gy + dy, 0))) shadow.set(x, sy, 0x0a0d10, 56);
+  }
+  return { body, shadow };
+}
+
+/** The keep's roof lead. */
+const SLATEISH = [0x8d97a3, 0x737e8c, 0x5d6878, 0x4a5464, 0x394150];
+
+let keepArt: { body: Texture; shadow: Texture; flags: Texture[]; glow: Texture } | undefined;
+
+export function warRoomBuilding(e: Entity): { body: Container; shadow: Container; update(time: number): void } {
+  if (!keepArt) {
+    const k = paintKeep();
+    keepArt = { body: k.body.texture(), shadow: k.shadow.texture(), flags: pennantFrames(10, BLUE).map(r => r.texture()), glow: glowTexture(30, 14, 3, 1.4) };
+  }
+  const a = keepArt, body = new Container(), shadow = new Container();
+  body.addChild(art(a.body, 0, KEEP.oy, KEEP.P));
+  shadow.addChild(art(a.shadow, 0, KEEP.shadowOy, KEEP.P));
+  // The pennant on a pole from the middle of the tower's roof (its own pole stands on this one).
+  const K = B / KEEP.P, base = { x: KEEP.w / 2 - 1, y: 39 - 92 };
+  const pole = new Raster(1, 8);
+  for (let y = 0; y < 8; y++) pole.set(0, y, GOLD[3]);
+  const p = art(pole.texture(), 0, 7, KEEP.P), flag = art(a.flags[0], 0, 11, KEEP.P);
+  p.position.set(base.x * K, base.y * K);
+  flag.position.set(base.x * K, (base.y - 8) * K);
+  body.addChild(p, flag);
+  // Firelight from the slits and under the door, on the ground before it.
+  const glow = new Sprite(a.glow);
+  glow.anchor.set(0.5);
+  glow.scale.set(B / 25);
+  glow.tint = 0xffb45a;
+  glow.blendMode = 'add';
+  glow.alpha = 0.5;
+  glow.position.set((KEEP.w / 2) * (B / KEEP.P), (100 + 9) * (B / KEEP.P));
+  shadow.addChild(glow);
+  body.position.set(e.x * B, e.y * B);
+  shadow.position.set(e.x * B, e.y * B);
+  body.zIndex = (e.y + (e.h ?? 1)) * B - 1;
+  return {
+    body, shadow,
+    update(time) { flag.texture = a.flags[Math.floor(time * 0.9 * a.flags.length) % a.flags.length]; },
+  };
+}

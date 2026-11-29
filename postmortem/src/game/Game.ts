@@ -75,6 +75,8 @@ const CLICK_LEEWAY = 0.5;
 const MIN_ZOOM = 0.4, MAX_ZOOM = 1.6;
 /** The farthest a fight eases the view out to keep a boss in it. */
 const FIGHT_ZOOM = 0.62;
+/** Seconds the view takes to glide out to a minigame's framing, and back. */
+const FRAME_GLIDE = 1.1;
 /** Seconds with no boss body in sight that end a fight. */
 const FIGHT_LOST = 5;
 /**
@@ -99,6 +101,10 @@ export interface GameCallbacks {
   onStatus(status: string | null): void;
   onPrompt(entity: Entity | null): void;
   onInteract(entity: Entity): void;
+  /** The player is at a room's minigame (the map table): its own mechanics, no attacks, the ability bar away. */
+  onEngaged?(on: boolean): void;
+  /** A name for what the pointer is over in a minigame, or null. */
+  onHint?(text: string | null): void;
   /** Called when the champion's abilities or a cooldown's step change. */
   onAbilities(abilities: AbilityState[]): void;
   /** Called when a monster kills the champion; the game waits, paused, for `respawn`. */
@@ -235,6 +241,11 @@ export class Game {
   private prize: { memento: Memento; at: number } | null = null;
   /** The fight camera's zoom, over the player's own. */
   private fightZoom = 1;
+  /** At a room's minigame, whose mechanics replace play's: keys and clicks go to the room. */
+  private engaged = false;
+  /** How far the camera has eased toward the minigame's framing (0 to 1), and the framing last asked for. */
+  private frameT = 0;
+  private framing: { x0: number; y0: number; x1: number; y1: number } | null = null;
   private arenas = new Map<Level, Arena>();
   /** Rooms whose boss has had its reveal: a retry skips it. */
   private revealed = new Set<string>();
@@ -374,6 +385,7 @@ export class Game {
     this.app.canvas.addEventListener('pointerdown', this.onPointerDown);
     this.app.canvas.addEventListener('pointermove', this.onPointerMove);
     this.app.canvas.addEventListener('contextmenu', this.onContextMenu);
+    window.addEventListener('pointerup', this.onPointerUp);
     stage.addChild(this.iris.view);
     this.app.ticker.add(t => this.update(t.deltaMS / 1000));
     this.updateFov(true);
@@ -394,6 +406,7 @@ export class Game {
       this.app.canvas.removeEventListener('pointerdown', this.onPointerDown);
       this.app.canvas.removeEventListener('pointermove', this.onPointerMove);
       this.app.canvas.removeEventListener('contextmenu', this.onContextMenu);
+      window.removeEventListener('pointerup', this.onPointerUp);
       this.app.destroy(true, { children: true });
     } catch { /* not initialised yet */ }
   }
@@ -603,6 +616,15 @@ export class Game {
     level.room = def.build({
       atlases: this.atlases, world, ground, shadows: level.shadows, sorted: level.sorted, over,
       renderer: this.app.renderer, time: () => this.time,
+      engage: on => {
+        if (this.level !== level || on === this.engaged) return;
+        this.engaged = on;
+        this.keys.clear();
+        this.queued = null;
+        this.callbacks.onEngaged?.(on);
+        if (!on) this.callbacks.onHint?.(null);
+      },
+      hint: text => { if (this.level === level && this.engaged) this.callbacks.onHint?.(text); },
       bodies: () => {
         const mine = this.level === level ? this.champions() : [];
         return [...level.units.filter(u => !u.dead && (u.entity || mine.includes(u))), ...mine.filter(u => !level.units.includes(u))].map(u => ({
@@ -638,10 +660,18 @@ export class Game {
   private onKeyDown = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+    // At a minigame, E, Enter or Escape steps back from it; a walking key steps back and walks.
+    if (this.engaged) {
+      if (['e', 'enter', 'escape'].includes(k)) { if (!e.repeat) this.level.room?.leave?.(); return; }
+      if (!['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) return;
+      this.level.room?.leave?.();
+      this.keys.add(k);
+      return;
+    }
     // Not on auto-repeat, so holding the key that closed a dialogue doesn't reopen it.
     if ((k === 'e' || k === 'enter') && !e.repeat && !this.paused && !this.travel && this.prompt) {
       if (this.prompt.door) this.travelTo(this.roomEntry(this.prompt.door));
-      else this.callbacks.onInteract(this.prompt);
+      else if (!this.level.room?.use?.(this.prompt)) this.callbacks.onInteract(this.prompt);
       return;
     }
     const ability = abilitiesFor(this.sprite).find(a => a.key === k);
@@ -666,12 +696,26 @@ export class Game {
 
   private onPointerDown = (e: PointerEvent) => {
     this.pointer = { x: e.clientX, y: e.clientY };
+    if (this.engaged) {
+      e.preventDefault();
+      if (!this.paused && !this.travel) this.toRoom('down', e);
+      return;
+    }
     const ability = abilitiesFor(this.sprite).find(a => a.button === e.button);
     if (!ability || this.paused || this.travel) return;
     e.preventDefault();
     this.trigger(ability, this.tileAt(this.pointer), this.worldAt(this.pointer));
   };
-  private onPointerMove = (e: PointerEvent) => { this.pointer = { x: e.clientX, y: e.clientY }; };
+  private onPointerMove = (e: PointerEvent) => {
+    this.pointer = { x: e.clientX, y: e.clientY };
+    if (this.engaged && !this.paused && !this.travel) this.toRoom('move', e);
+  };
+  private onPointerUp = (e: PointerEvent) => { if (this.engaged) this.toRoom('up', e); };
+  /** A pointer event for the room's minigame, at its world pixel. */
+  private toRoom(kind: 'down' | 'move' | 'up', e: PointerEvent) {
+    const w = this.worldAt({ x: e.clientX, y: e.clientY });
+    this.level.room?.pointer?.(kind, w.x * B, w.y * B, e.button, e.buttons);
+  }
 
   /** A screen point in tiles, tile (x, y) spanning [x, x + 1). */
   private worldAt(p: { x: number; y: number }): Point {
@@ -774,6 +818,9 @@ export class Game {
 
   /** Moves the player, its partner and the camera to a portal's level and tile at once. */
   private switchLevel(p: Portal) {
+    if (this.engaged) this.level.room?.leave?.();
+    this.frameT = 0;
+    this.framing = null;
     const from = this.level, to = p.level === 'outdoor' ? this.outdoor : this.room(p.level);
     for (const e of this.effects) e.effect.dispose();
     this.effects = [];
@@ -878,7 +925,7 @@ export class Game {
       }
       if (this.move) return;
     }
-    if (this.paused || this.travel || this.time < this.stunnedUntil) return;
+    if (this.paused || this.travel || this.engaged || this.time < this.stunnedUntil) return;
     let [dx, dy] = this.heldDirection();
     if (!dx && !dy) return;
     const { x, y } = this.tile;
@@ -968,11 +1015,26 @@ export class Game {
     const k = 1 - Math.exp(-dt * 7), target = this.cameraTarget();
     this.cam.x += (target.x - this.cam.x) * k;
     this.cam.y += (target.y - this.cam.y) * k;
-    const scale = this.viewScale();
+    let scale = this.viewScale(), cx = this.cam.x, cy = this.cam.y;
+    // A minigame's framing: the view glides out to it and back, centre and zoom together (zoom by its logarithm, so
+    // it moves evenly through the scales).
+    const frame = this.engaged ? this.level.room?.frame?.() ?? null : null;
+    if (frame) this.framing = frame;
+    this.frameT = clamp(this.frameT + (frame ? dt : -dt) / FRAME_GLIDE, 0, 1);
+    const f = this.framing, e = this.frameT * this.frameT * (3 - 2 * this.frameT);
+    if (f && e > 0) {
+      let fit = Math.min(width / (f.x1 - f.x0), height / (f.y1 - f.y0));
+      // Whole screen pixels to an art pixel where there are two or more, so the minigame's pixels come out even.
+      const art = (fit * B) / ART_RES;
+      if (art >= 2) fit = (Math.floor(art) * ART_RES) / B;
+      scale = Math.exp(lerp(Math.log(scale), Math.log(fit), e));
+      cx = lerp(cx, (f.x0 + f.x1) / 2, e);
+      cy = lerp(cy, (f.y0 + f.y1) / 2, e);
+    }
     this.camera.scale.set(scale);
     this.kick *= Math.exp(-dt * 12);
     const kx = this.kick > 0.004 ? (Math.random() * 2 - 1) * this.kick * B : 0, ky = this.kick > 0.004 ? (Math.random() * 2 - 1) * this.kick * B : 0;
-    this.camera.position.set(Math.round(width / 2 - (this.cam.x + this.fxShake.x + kx) * scale), Math.round(height / 2 - (this.cam.y + this.fxShake.y + ky) * scale));
+    this.camera.position.set(Math.round(width / 2 - (cx + this.fxShake.x + kx) * scale), Math.round(height / 2 - (cy + this.fxShake.y + ky) * scale));
   }
 
   private viewRect() {
@@ -1408,6 +1470,7 @@ export class Game {
   /** Killed by `sprite`, which the death screen calls `name` (a boss's is a proper name). */
   private die(sprite: string, name: string, proper = false, verb?: string) {
     if (this.dead) return;
+    if (this.engaged) this.level.room?.leave?.();
     this.dead = true;
     this.setPaused(true);
     // Caught carrying them: they are gone.
