@@ -7,12 +7,13 @@ import { bakeGround, groundKey, loadBakedGround, toCanvas, type BakedGround } fr
 import { clamp, lerp, periodicFbm } from './noise';
 import { buildCliffs, buildWalls, buildWallShadows } from './terrain';
 import { Body } from './breath';
-import { champion } from './champions';
+import { BASE_HEALTH, champion } from './champions';
+import { DeathScene } from './death';
 import {
-  abilitiesFor, COOLDOWN_STEPS, type Ability, type AbilityState, type AttackAbility, type DashAbility, type GroundAbility, type SelfAbility, type UnitAbility,
+  abilitiesFor, COOLDOWN_STEPS, ROUND, type Ability, type AbilityState, type AttackAbility, type DashAbility, type GroundAbility, type SelfAbility, type UnitAbility,
 } from './abilities';
 import { chirp, dashTrail, DASH_MOTION, IMPACT_SHAKE, MELEE_RAM, type Effect, type EffectContext, type Origin, type Point } from './effects';
-import { ruinSlam, StunOrbit, type Caster } from './spells';
+import { CAMP_ATTACKS, ruinSlam, StunOrbit, type Caster } from './spells';
 import { HEALTH_BAR, HealthBar, settle, type Health } from './health';
 import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
 import { THEMES } from './themes';
@@ -29,7 +30,16 @@ const STEP_MS = 200;
 const BREATH_PERIOD = 3.2;
 /** Camps, which the game's area spells hit; the monsters among them also flinch red. */
 const CAMPS = new Set(['wolf', 'elk', 'golem-sprite', 'monolith', 'gem-cluster', 'gold-cluster']);
-const MONSTERS = new Set(['wolf', 'elk', 'golem-sprite', 'monolith']);
+/** The monsters' Strength and range, from the game's stats. */
+const MONSTER_STATS: Record<string, { strength: number; range: number }> = {
+  wolf: { strength: 20, range: 3 }, elk: { strength: 60, range: 4 }, 'golem-sprite': { strength: 120, range: 4 }, monolith: { strength: 200, range: 5 },
+};
+const MONSTERS = new Set(Object.keys(MONSTER_STATS));
+/** An awake monster sleeps after this many camp phases in a row with no champion in its range. */
+const SLEEP_PHASES = 2;
+/** The monsters as the death screen names them, and what it says they did, a different verb each death. */
+const MONSTER_NAMES: Record<string, string> = { wolf: 'wolf', elk: 'elk', 'golem-sprite': 'golem', monolith: 'monolith' };
+const VERBS = ['killed', 'eviscerated', 'demolished', 'obliterated', 'flattened', 'pulverised', 'annihilated', 'vanquished', 'wrecked', 'destroyed'];
 /** A stun takes the target's next turn; its stars stay up a few of the cooldown's 0.75 s rounds, long enough to read. */
 const STUN_SECONDS = 2.25;
 /** How far, in tiles, a click may miss a camp's sprite and still target it. */
@@ -37,10 +47,10 @@ const CLICK_LEEWAY = 0.5;
 /** Zoom limits: in to about 7 tiles top to bottom, out to about 27. */
 const MIN_ZOOM = 0.4, MAX_ZOOM = 1.6;
 /**
- * Each hit takes an eighth of a camp's health. A camp left alone for CAMP_RECOVER seconds heals back to full; one
+ * Each hit takes an eighth of a camp's health. Anything left unhurt for RECOVER seconds heals back to full; a camp
  * killed fades out over DEATH_FADE seconds and returns once its tile has been out of sight for CAMP_RESPAWN seconds.
  */
-const CAMP_HIT = 1 / 8, CAMP_RECOVER = 5, DEATH_FADE = 0.6, CAMP_RESPAWN = 10;
+const CAMP_HIT = 1 / 8, RECOVER = 5, DEATH_FADE = 0.6, CAMP_RESPAWN = 10;
 
 export interface GameCallbacks {
   onStatus(status: string | null): void;
@@ -48,7 +58,12 @@ export interface GameCallbacks {
   onInteract(entity: Entity): void;
   /** Called when the champion's abilities or a cooldown's step change. */
   onAbilities(abilities: AbilityState[]): void;
+  /** Called when a monster kills the champion; the game waits, paused, for `respawn`. */
+  onDeath(death: Death): void;
 }
+
+/** "{champion} was {verb} by a {monster}." `plural` for Cassi & Issac. */
+export interface Death { champion: string; plural: boolean; verb: string; monster: string }
 
 interface Unit {
   entity?: Entity;
@@ -67,6 +82,10 @@ interface Unit {
   bar?: HealthBar;
   /** A killed camp: when it died, and how long its tile has been out of sight since. */
   dead?: { at: number; unseen: number };
+  /** A camp's group, itself included: the camps cardinally connected to it, which wake together. */
+  group?: Unit[];
+  /** An awake monster: camp phases in a row with no champion in range, and `fresh` for the phase after it woke. */
+  awake?: { quiet: number; fresh: boolean };
 }
 
 type Move = { fx: number; fy: number; tx: number; ty: number; t: number; dur: number; dash?: boolean };
@@ -117,6 +136,13 @@ export class Game {
   private bars = new Container();
   /** Units hit, with the game time the hit landed. */
   private hits = new Map<Unit, number>();
+  /** The round of the last camp phase. */
+  private campRound = 0;
+  /** Where the player started, and returns to after dying. */
+  private spawn = { x: 0, y: 0 };
+  private dead = false;
+  private deaths = 0;
+  private deathScene: DeathScene | null = null;
   /** Stunned units' stars, with the game time they wear off. */
   private stuns = new Map<Unit, { orbit: StunOrbit; until: number }>();
   /** The pointer's last place on screen, which keyed casts aim at. */
@@ -206,8 +232,10 @@ export class Game {
     buildWalls(this.world, this.atlases, this.sorted);
     this.foliage = new Foliage(this.world, this.atlases, shrubImage, this.sorted);
     for (const e of this.world.entities) this.units.push(this.addUnit(e.sprite, e.x, e.y, e.flip, e));
+    this.groupCamps();
     const at = params.get('at')?.split(',').map(Number);
     this.tile = at?.length === 2 && this.world.walkable(at[0], at[1]) ? { x: at[0], y: at[1] } : { ...this.world.start };
+    this.spawn = { ...this.tile };
     this.player = this.addUnit('prism', this.tile.x, this.tile.y);
     this.cam = { x: this.player.x, y: this.player.y };
     const over = layer(this.camera);
@@ -291,6 +319,7 @@ export class Game {
 
   private dropUnit(u: Unit) {
     this.effects = this.effects.filter(e => e.owner !== u || (e.effect.dispose(), false));
+    this.hits.delete(u);
     u.bar?.destroy();
     u.sprite.destroy({ children: true });
     u.shadow.destroy();
@@ -496,6 +525,7 @@ export class Game {
     this.stepPartner(dt);
     this.updateCamera(dt);
     this.animateUnits(dt);
+    this.updateCamps();
     this.updateEffects(dt);
     this.updateHits();
     this.updateHealth(dt);
@@ -509,6 +539,7 @@ export class Game {
     this.fog.update(dt, this.time, view);
     this.updateMotes(dt);
     this.updateSparkles(dt, view);
+    if (this.deathScene && !this.deathScene.update(dt, this.app.screen.width, this.app.screen.height)) this.deathScene = null;
     if (this.fx.length) {
       const f = { dt, time: this.time, view, scale: this.camera.scale.x, player: { x: this.player.x, y: this.player.y } };
       for (const m of this.fx) m.update(f);
@@ -675,6 +706,8 @@ export class Game {
 
   /** Stars over a unit until the stun wears off; a second stun only extends it. */
   private stun(u: Unit) {
+    if (u.dead) return;
+    this.wake(u);
     const s = this.stuns.get(u);
     if (s) s.until = this.time + STUN_SECONDS;
     else this.stuns.set(u, { orbit: new StunOrbit(this.effectContext), until: this.time + STUN_SECONDS });
@@ -792,6 +825,7 @@ export class Game {
   /** A camp struck: it shakes, monsters flinch, and it loses a share of its health, dying at none. */
   private hit(u: Unit) {
     if (u.dead) return;
+    this.wake(u);
     this.hits.set(u, this.time);
     this.hurt(u, CAMP_HIT);
     if (u.health!.hp > 0) return;
@@ -801,17 +835,17 @@ export class Game {
     this.stuns.delete(u);
   }
 
-  /** Takes `amount` of max health, the shield absorbing first. The player never drops below a sliver. */
-  private hurt(u: Unit, amount: number) {
-    const h = this.health(u), absorbed = Math.min(h.shield, amount), floor = u.entity ? 0 : Math.min(h.hp, 0.02);
+  /** Takes `amount` of max health, the shield absorbing first, down to `floor`. */
+  private hurt(u: Unit, amount: number, floor = 0) {
+    const h = this.health(u), absorbed = Math.min(h.shield, amount);
     h.shield -= absorbed;
     // Rounded, so eight eighths come to exactly none.
     h.hp = Math.max(floor, Math.round((h.hp - (amount - absorbed)) * 1e9) / 1e9);
     h.hitAt = this.time;
   }
 
-  /** Hurts the player by a fraction of its max health; nothing in the world does, so this is for testing heals. */
-  hurtPlayer(amount = 0.5) { this.hurt(this.player, amount); }
+  /** Hurts the player by a fraction of its max health, for testing heals. */
+  hurtPlayer(amount = 0.5) { this.hurt(this.player, amount, Math.min(this.health(this.player).hp, 0.02)); }
 
   /** A dead camp fades out, then waits for its tile to stay out of sight before it returns at full health. */
   private updateDead(u: Unit, dt: number) {
@@ -822,7 +856,7 @@ export class Game {
     d.unseen = this.visible[e.y * this.world.width + e.x] ? 0 : d.unseen + dt;
     const taken = (t: Point) => t.x === e.x && t.y === e.y;
     if (fade > 0 || d.unseen < CAMP_RESPAWN || taken(this.tile) || (this.partner && taken(this.partner.tile))) return;
-    u.dead = u.health = undefined;
+    u.dead = u.health = u.awake = undefined;
     u.sprite.alpha = u.shadow.alpha = 1;
     u.sprite.visible = u.shadow.visible = true;
     this.world.occupy(e);
@@ -830,12 +864,12 @@ export class Game {
 
   private updateHealth(dt: number) {
     const w = this.world;
-    for (const u of [...this.units, this.player]) {
+    for (const u of [...this.units, ...this.champions()]) {
       if (u.dead) { this.updateDead(u, dt); continue; }
       const h = u.health;
       if (!h) continue;
       if (h.shield && this.time >= h.shieldUntil) h.shield = 0;
-      if (u.entity && h.hp < 1 && this.time - h.hitAt >= CAMP_RECOVER) h.hp = 1;
+      if (h.hp < 1 && this.time - h.hitAt >= RECOVER) h.hp = 1;
       const shown = settle(h, dt) && (!u.entity || !this.fogEnabled || !!this.visible[u.entity.y * w.width + u.entity.x]);
       if (!shown) { if (u.bar) u.bar.view.visible = false; continue; }
       if (!u.bar) {
@@ -847,6 +881,105 @@ export class Game {
       u.bar.place(u.x + (u.nudge?.x ?? 0), u.y - (u.hop ?? 0) + (u.nudge?.y ?? 0), u.frame.anchorY);
       u.bar.draw(h);
     }
+  }
+
+  // ------------------------------------------------------------------ camps
+
+  /** The player's bodies: the player, and Issac behind Cassi. */
+  private champions(): Unit[] { return this.partner ? [this.player, this.partner.unit] : [this.player]; }
+
+  private groupCamps() {
+    const at = new Map<string, Unit>();
+    for (const u of this.units) if (u.entity && CAMPS.has(u.entity.sprite)) at.set(`${u.entity.x},${u.entity.y}`, u);
+    for (const u of at.values()) {
+      if (u.group) continue;
+      const group = (u.group = [u]);
+      for (let i = 0; i < group.length; i++) {
+        const e = group[i].entity!;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const v = at.get(`${e.x + dx},${e.y + dy}`);
+          if (v && !v.group) { v.group = group; group.push(v); }
+        }
+      }
+    }
+  }
+
+  /** Damage or a stun to any camp wakes its group's sleeping monsters. */
+  private wake(u: Unit) {
+    for (const m of u.group ?? []) if (!m.dead && !m.awake && MONSTERS.has(m.entity!.sprite)) m.awake = { quiet: 0, fresh: true };
+  }
+
+  /**
+   * The game's camp phase, once a round: each awake monster attacks the nearest champion in its range, the player
+   * winning ties, unless stunned; one that has found nobody in range SLEEP_PHASES phases running falls asleep.
+   */
+  private updateCamps() {
+    const round = Math.floor(this.time / ROUND);
+    if (round === this.campRound) return;
+    this.campRound = round;
+    if (this.paused) return;
+    const bodies = this.champions(), tiles = this.partner ? [this.tile, this.partner.tile] : [this.tile];
+    for (const u of this.units) {
+      const a = u.awake, e = u.entity!;
+      if (!a || u.dead) continue;
+      const range = MONSTER_STATS[e.sprite].range;
+      let target: Unit | null = null, best = Infinity;
+      for (const [i, t] of tiles.entries()) {
+        const d = Math.max(Math.abs(t.x - e.x), Math.abs(t.y - e.y));
+        if (d <= range && d < best) { best = d; target = bodies[i]; }
+      }
+      a.quiet = target || a.fresh ? 0 : a.quiet + 1;
+      a.fresh = false;
+      if (a.quiet >= SLEEP_PHASES) u.awake = undefined;
+      else if (target && !this.stuns.has(u)) this.campAttack(u, target);
+    }
+  }
+
+  /** A monster's attack on one of the player's bodies, which takes its Strength over the champion's base health. */
+  private campAttack(u: Unit, target: Unit) {
+    const name = target === this.player ? this.sprite : champion(this.champ)!.partner!;
+    const damage = MONSTER_STATS[u.entity!.sprite].strength / BASE_HEALTH[name];
+    this.effects.push({
+      effect: CAMP_ATTACKS[u.entity!.sprite](this.effectContext, this.centre(u), this.centre(target, true)), t: 0, owner: target,
+      onImpact: () => {
+        if (this.dead) return;
+        this.hits.set(target, this.time);
+        this.hurt(target, damage);
+        if (target.health!.hp <= 0) this.die(u);
+      },
+    });
+  }
+
+  /** Killed by `killer`: the game pauses behind the death screen. Cassi and Issac fall together. */
+  private die(killer: Unit) {
+    this.dead = true;
+    this.setPaused(true);
+    const c = champion(this.champ)!, monster = killer.entity!.sprite;
+    this.deathScene?.view.destroy({ children: true });
+    this.deathScene = new DeathScene(this.atlases, c.partner ? [c.sprite, c.partner] : [c.sprite], monster, VOID_COLOR, BREATH_PERIOD);
+    this.app.stage.addChild(this.deathScene.view);
+    this.callbacks.onDeath({ champion: this.champ, plural: !!c.partner, verb: VERBS[this.deaths++ % VERBS.length], monster: MONSTER_NAMES[monster] });
+  }
+
+  /** Back where the player started, at full health with every ability ready, and every monster asleep. */
+  respawn() {
+    if (!this.dead) return;
+    this.dead = false;
+    this.deathScene?.leave();
+    this.move = this.queued = null;
+    this.empowered = false;
+    this.readyAt.clear();
+    this.tile = { ...this.spawn };
+    this.facing = 1;
+    const old = this.player;
+    this.player = this.addUnit(this.sprite, this.tile.x, this.tile.y);
+    this.dropUnit(old);
+    this.setPartner(champion(this.champ)!.partner);
+    for (const u of this.units) u.awake = undefined;
+    this.cam = { x: this.player.x, y: this.player.y - B * 0.4 };
+    this.updateFov(true);
+    this.updatePrompt();
+    this.setPaused(false);
   }
 
   private get effectContext(): EffectContext {
@@ -956,8 +1089,8 @@ export class Game {
     for (const [u, at] of this.hits) {
       const age = this.time - at, done = age >= s.durationMs / 1000;
       const shake = chirp(age, s.durationMs / 1000, s.minDamageFraction, s.startHz, s.endHz) * s.amplitude * 40;
-      u.sprite.position.x = u.x + Math.round(shake) * art;
-      if (MONSTERS.has(u.entity!.sprite)) u.sprite.tint = done ? 0xffffff : age < 0.09 ? 0xff4a4a : age < 0.18 ? 0xff9a9a : 0xffffff;
+      u.sprite.position.x = u.x + (u.nudge?.x ?? 0) + Math.round(shake) * art;
+      if (u.entity && MONSTERS.has(u.entity.sprite)) u.sprite.tint = done ? 0xffffff : age < 0.09 ? 0xff4a4a : age < 0.18 ? 0xff9a9a : 0xffffff;
       if (done) this.hits.delete(u);
     }
   }

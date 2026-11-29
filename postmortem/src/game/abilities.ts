@@ -10,8 +10,8 @@ export interface IconCell { row: number; column: number }
 
 /** Cooldowns run down in the game's 8 rounds: a slot cast in round t is ready again in round t+8. */
 export const COOLDOWN_STEPS = 8;
-/** Seconds per game round: a champion's turn, which allows one basic attack. */
-const ROUND = 0.75;
+/** Seconds per game round: a champion's turn, which allows one basic attack, and one camp phase. */
+export const ROUND = 0.75;
 
 interface AbilityBase {
   id: string;

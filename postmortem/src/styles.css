@@ -137,3 +137,21 @@ kbd {
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: translateY(calc(10 * var(--px))); } }
+
+/* The death screen's words, below the spotlights (death.ts), appearing once both lights are on. */
+.death {
+  position: fixed; left: 0; right: 0; top: 66%; display: flex; flex-direction: column; align-items: center;
+  gap: calc(22 * var(--px)); text-align: center; pointer-events: none;
+}
+.death-line {
+  margin: 0; padding: 0 4vw; font-size: calc(30 * var(--px)); color: var(--ink);
+  animation: fade 0.5s ease-out var(--delay) both;
+}
+.death-line b { font-weight: 600; color: var(--gold); }
+/* The visualiser's camp-damage pink. */
+.death-line em { font-style: normal; color: #d94f85; }
+.death-retry {
+  font-family: var(--pixel); font-size: calc(14 * var(--px)); letter-spacing: 0.14em; color: var(--gold); text-transform: uppercase;
+  animation: fade 0.5s ease-out calc(var(--delay) + 0.4s) both, pulse 1.4s ease-in-out calc(var(--delay) + 0.9s) infinite;
+}
+.death-retry::before { content: '▸ '; }

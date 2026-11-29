@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TitleCard } from './fx-ui';
 import { ABILITY_ATLAS, COOLDOWN_STEPS, type AbilityState } from './game/abilities';
-import { Game } from './game/Game';
+import { Game, type Death } from './game/Game';
 import { CHAMPIONS, type Champion } from './game/champions';
 import { parseFx } from './game/fx';
 import type { Entity } from './game/world';
@@ -192,6 +192,39 @@ function Dialogue({ entity, onClose }: { entity: Entity; onClose: () => void }) 
   );
 }
 
+/** Seconds before the death screen's words appear and it takes a key: after both spotlights are on (death.ts). */
+const DEATH_READY = 1.3;
+
+/** The words under the death screen's spotlights; any key or click after they appear tries again. */
+function DeathScreen({ death, onRetry }: { death: Death; onRetry: () => void }) {
+  useEffect(() => {
+    const start = performance.now();
+    const retry = (e: Event) => {
+      // Every key stops here, so the one that retries doesn't also walk or cast.
+      e.stopPropagation();
+      e.preventDefault();
+      if ((e as KeyboardEvent).repeat || performance.now() - start < DEATH_READY * 1000) return;
+      onRetry();
+    };
+    window.addEventListener('keydown', retry, true);
+    window.addEventListener('pointerdown', retry, true);
+    return () => {
+      window.removeEventListener('keydown', retry, true);
+      window.removeEventListener('pointerdown', retry, true);
+    };
+  }, [onRetry]);
+
+  const article = /^[aeiou]/.test(death.monster) ? 'an' : 'a';
+  return (
+    <div className="death" style={{ ['--delay' as string]: `${DEATH_READY}s` }}>
+      <p className="death-line">
+        <b>{death.champion}</b> {death.plural ? 'were' : 'was'} <em>{death.verb}</em> by {article} <b>{death.monster}</b>.
+      </p>
+      <div className="death-retry">Try again</div>
+    </div>
+  );
+}
+
 export default function App() {
   const host = useRef<HTMLDivElement>(null);
   const game = useRef<Game | null>(null);
@@ -200,6 +233,7 @@ export default function App() {
   const [talking, setTalking] = useState<Entity | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [abilities, setAbilities] = useState<AbilityState[]>([]);
+  const [death, setDeath] = useState<Death | null>(null);
   const fx = useMemo(() => parseFx(), []);
   /** The `?fx=title` card, up until its iris has opened. */
   const [title, setTitle] = useState(() => fx.has('title'));
@@ -216,6 +250,7 @@ export default function App() {
       onPrompt: setPrompt,
       onInteract: e => { g.setPaused(true); setTalking(e); },
       onAbilities: setAbilities,
+      onDeath: setDeath,
     });
     game.current = g;
     return () => g.destroy();
@@ -226,27 +261,30 @@ export default function App() {
       if (e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey) return;
       // Kept from the game's own key handler even when it can't open the menu.
       e.stopPropagation();
-      if (e.repeat || talking || choosing || status || title) return;
+      if (e.repeat || talking || choosing || status || title || death) return;
       game.current?.setPaused(true);
       setChoosing(true);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [talking, choosing, status, title]);
+  }, [talking, choosing, status, title, death]);
 
   const close = () => { setTalking(null); game.current?.setPaused(false); };
   const closeMenu = () => { setChoosing(false); game.current?.setPaused(false); };
   const pick = (name: string) => { game.current?.setCharacter(name); closeMenu(); };
+  const retry = useCallback(() => { setDeath(null); game.current?.respawn(); }, []);
+  const hud = !status && !talking && !choosing && !title && !death;
 
   return (
     <>
       <div ref={host} className="stage" />
       <div className="vignette" />
       {status && !title && <div className="loading"><span>{status}</span></div>}
-      {prompt && !talking && !choosing && !title && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
-      {!status && !talking && !choosing && !title && <Abilities abilities={abilities} />}
+      {prompt && hud && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
+      {hud && <Abilities abilities={abilities} />}
       {talking && <Dialogue entity={talking} onClose={close} />}
       {choosing && <ChampionMenu current={game.current?.character ?? 'Prism'} onPick={pick} onClose={closeMenu} />}
+      {death && <DeathScreen death={death} onRetry={retry} />}
       {title && <TitleCard status={status} onOpen={() => game.current?.setPaused(false)} onDone={() => setTitle(false)} />}
     </>
   );

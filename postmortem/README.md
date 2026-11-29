@@ -61,7 +61,7 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 | `wait:MS`, `shot` | Wait; shot now. |
 | `eval:<js>` | Print the result. |
 
-`window.game` is exposed for `eval:`, private fields included: `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)`, `game.units`, `game.camera`. A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`.
+`window.game` is exposed for `eval:`, private fields included: `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`. A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`.
 
 ## The world
 
@@ -93,7 +93,7 @@ A wolf camp near the start sits at (91,73), (92,73) and (91,74): stand at 89,73 
 
 ## Combat
 
-Code: `abilities.ts`, `spells.ts`, `effects.ts`, `health.ts`, `Game.ts`.
+Code: `abilities.ts`, `spells.ts`, `effects.ts`, `health.ts`, `champions.ts`, `death.ts`, `Game.ts`.
 
 Every champion has the visualiser's basic attack, one per round (0.75 s): melee champions lunge at range 1, ranged ones fire their own shot at range 3. Kits fill R-Click, then Q, then E, the attacking or signature spell first.
 
@@ -113,7 +113,9 @@ Every champion has the visualiser's basic attack, one per round (0.75 s): melee 
 
 - **Targeting:** clicks take a camp whose sprite is within half a tile of the pointer; keyed casts take the camp nearest it. The camp must be in range and in sight, or the cast fails without spending its cooldown.
 - **Ported rules:** stuns last 2.25 s, Varg's attacks splash the camps around the target, and Attack Reset always readies the attack (in the game it fails while the attack is unspent).
-- **Health:** the visualiser's health bar shows over anything below full health. Each hit takes an eighth of a camp's health; a camp left alone for 5 s heals to full. A camp at 0 fades out and frees its tile, and returns once that tile has been out of sight for 10 s.
+- **Health:** the visualiser's health bar shows over anything below full health. Each hit takes an eighth of a camp's health; anything left unhurt for 5 s heals to full. A camp at 0 fades out and frees its tile, and returns asleep once that tile has been out of sight for 10 s.
+- **Camps fight back,** as in the game: damage or a stun wakes the camp's group (the camps cardinally connected to it). Once a round, each awake monster hits the nearest champion in its range (wolf 3, elk and golem 4, monolith 5; the player wins ties with Issac) with the visualiser's camp attack: wolves' lightning, elks' missiles, golems' rock, the monolith's beam. A monster with nobody in range for 2 rounds running falls asleep; a stunned one holds its attack. A hit takes the monster's Strength over the champion's base health (a wolf takes 20/700 of Prism).
+- **Death** (`death.ts`): a champion at 0 falls (Cassi and Issac together) and the world pauses behind a death screen: the champion and its killer facing each other in the dark, each under a pixel-stepped spotlight that switches on in turn, then "Ryth was eviscerated by a golem.", the verb a different one each death, and a pulsing "Try again". Any key respawns the champion where the game started (`?at=` included), at full health with every ability ready and every monster asleep.
 - **Heal and shield** scale from the game's base stats: Willow heals 60% of her health, Varg shields 25% and Heart of Ruin 12%. A shield lasts 3.75 s, absorbs damage first, and shows as a bubble around the caster (ours; the visualiser shows shields only on the bar).
 
 ## HUD

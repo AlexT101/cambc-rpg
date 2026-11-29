@@ -25,3 +25,9 @@ export const CHAMPIONS: Champion[] = [
 ];
 
 export const champion = (name: string) => CHAMPIONS.find(c => c.name === name);
+
+/** Base health by sprite, from the game's stats: a camp's hit takes its Strength over this. */
+export const BASE_HEALTH: Record<string, number> = {
+  cassi: 600, issac: 900, ryth: 1200, xayah: 1000, prism: 700, stella: 650, vendetta: 900, marcella: 1200, tavi: 900, willow: 700,
+  ren: 900, varg: 1000, 'heart-of-ruin-sprite': 1000,
+};

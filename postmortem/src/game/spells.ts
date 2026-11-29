@@ -89,6 +89,13 @@ const RUIN_SPIKES = {
   chirp: { durationMs: 180, amplitude: 0.08, startHz: 14, endHz: 32, frequencyVariation: 0.25 },
   rubble: { cornersPerTile: 1, count: 4, originSpread: 0.04, durationMs: Math.min(RUIN_SPIKES_FADE_MS, RUIN_BOLT.fadeMs) / 1.5, spread: 0.35, height: 0.4, scale: 1, spin: PRISM_BARRAGE.spin },
 };
+/** The camps' attacks: the wolf's bolt and monolith's beam recolour Prism's and Stellar's; the golem's `Xs` hurls a rock along a cubic ease. */
+const WOLF_LIGHTNING: LightningConfig = { ...PRISM_LIGHTNING, primaryColor: 16768896, secondaryColor: 15115566, glowColor: 16761395 };
+const MONOLITH_BEAM: BeamConfig = {
+  ...STELLAR_BEAM,
+  bands: [{ color: 15115566, width: 1 }, { color: 16768896, width: 2 }, { color: 16777164, width: 3 }, { color: 16768896, width: 2 }, { color: 15115566, width: 1 }],
+};
+const GOLEM_ROCK = { flightMs: 650 / 2, control1: 0.05 / 2, control2: 0.2 };
 /** The camera's pitch, which flattens the stun stars' orbit. */
 const CAMERA_PITCH = Math.PI / 2.75;
 
@@ -164,7 +171,8 @@ function projectiles(ctx: EffectContext, o: Projectiles): Effect {
       const point = f.path((ms - f.startMs) / (f.landMs - f.startMs)), fade = f.fadeInMs ? Math.min(1, (ms - f.startMs) / f.fadeInMs) : 1;
       add(t.sprites, ms, t.lifetimeMs, point, o.scale * t.scale * (0.8 + rand() * 0.4), sym() * t.drift, 0, 0, t.fall * (0.7 + rand() * 0.6), t.opacity * fade, false);
     }
-    const land = f.path(1);
+    // Read live, so a shot at a champion on the move bursts where it lands.
+    const land: Origin = { get x() { return f.path(1).x; }, get y() { return f.path(1).y; }, get offsetX() { return f.path(1).offsetX; }, get offsetY() { return f.path(1).offsetY; } };
     if (o.burst && t.sprites.length) bursts.push(burst(ctx, { ...o.burst, scale: o.scale * t.scale }, t.sprites, land, f.landMs));
     const r = o.rubble;
     if (r) for (let k = 0; k < r.count; k++) {
@@ -567,6 +575,30 @@ export const willowWisps = shot('willow-gold-wisp', WILLOW_WISPS, false, true);
 export const prismBolt: UnitEffect = (ctx, origin, target) => {
   const bolt = lightning(ctx, PRISM_LIGHTNING, origin, target);
   return combine([bolt, burst(ctx, PRISM_SPARKS, withTrail(ctx, 'prism-crystal-barrage').trail.sprites, target, bolt.impactMs)], bolt.impactMs);
+};
+
+/** The golem's rock: one throw, slow off the hand and fast at the end. */
+const golemRock: UnitEffect = (ctx, origin, target) => {
+  const c = GOLEM_ROCK;
+  const flight: Flight = {
+    target: { x: target.x, y: target.y }, startMs: 0, landMs: c.flightMs,
+    path(n) {
+      const t = 3 * (1 - n) ** 2 * n * c.control1 + 3 * (1 - n) * n * n * c.control2 + n ** 3;
+      return {
+        x: origin.x + (target.x - origin.x) * t, y: origin.y + (target.y - origin.y) * t,
+        offsetX: origin.offsetX + (target.offsetX - origin.offsetX) * t, offsetY: origin.offsetY + (target.offsetY - origin.offsetY) * t,
+      };
+    },
+  };
+  return projectiles(ctx, { ...withTrail(ctx, 'golem-rock', 3), scale: 1.4, flights: [flight], faceTravel: true, burst: IMPACT_EXPLOSION });
+};
+
+/** The visualiser's `campAttacks`, by camp sprite; gem and gold clusters have none. */
+export const CAMP_ATTACKS: Record<string, UnitEffect> = {
+  wolf: (ctx, origin, target) => lightning(ctx, WOLF_LIGHTNING, origin, target),
+  elk: shot('monolith-missile', CASSI_BLUE, true, true, 3),
+  'golem-sprite': golemRock,
+  monolith: (ctx, origin, target) => beam(ctx, MONOLITH_BEAM, origin, target),
 };
 
 /** The visualiser's `Ts`: a beam onto the target, which bursts into the spell's sparks. */
