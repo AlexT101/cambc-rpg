@@ -47,6 +47,8 @@ npm run dev       # http://localhost:5173
 npm run bake      # with dev running: pre-bakes every island's ground into public/baked/
 ```
 
+URL options (all but `?fx=` and `?ui=` are dev features; see [Dev features](#dev-features)):
+
 | URL option | Effect |
 | --- | --- |
 | `?at=x,y` | Start tile (see [The world](#the-world)). |
@@ -71,7 +73,7 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 | `wait:MS`, `shot` | Wait; shot now. |
 | `eval:<js>` | Print the result. |
 
-`window.game` is exposed for `eval:`, private fields included: `game.level.room.night(true)` (or `night(true, true)`, at once) and `game.level.room.trophy()` in the coliseum or the cave (its memento), `game.fishMemento(); game.prize.at = game.time` outdoors (Fish's, at once), `game.level.room.lights(false)` in the cave (its art unlit, as painted), `game.revealed.add('coliseum')` to skip its reveal, `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`, `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile, walkable or not), `game.teleport('fish')` (a teleport without the menu; ids in `TELEPORTS`, `teleport.ts`). A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`. For fights: `game.level.boss` (its `state`, `ready` cooldowns; BattleCats' `bag`, `banking`, `mining`), `game.hitFoe(u, damage, stun)` on a boss body's unit (`u.foe`), `game.hurtBody(game.player, 5, u.foe)` (kills), `game.wake(u)` for a camp.
+`window.game` is exposed for `eval:` in dev builds, private fields included: `game.level.room.night(true)` (or `night(true, true)`, at once) and `game.level.room.trophy()` in the coliseum or the cave (its memento), `game.fishMemento(); game.prize.at = game.time` outdoors (Fish's, at once), `game.level.room.lights(false)` in the cave (its art unlit, as painted), `game.revealed.add('coliseum')` to skip its reveal, `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`, `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile, walkable or not), `game.teleport('fish')` (a teleport without the menu; ids in `TELEPORTS`, `teleport.ts`). A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`. For fights: `game.level.boss` (its `state`, `ready` cooldowns; BattleCats' `bag`, `banking`, `mining`), `game.hitFoe(u, damage, stun)` on a boss body's unit (`u.foe`), `game.hurtBody(game.player, 5, u.foe)` (kills), `game.wake(u)` for a camp.
 
 ## The world
 
@@ -166,8 +168,8 @@ The islands and each room are separate levels, each with its own `World`, layers
 | Space, Tab, Click | Advance dialogue. |
 | C | Champion select. |
 | T | Teleport (see [Teleport](#teleport)). |
-| F | Testing: fog off and on. |
-| P | Testing: freezes bosses (their clock, moves, attacks and warnings); hits still land, and a knockout resolves once unfrozen. |
+| F | Dev: fog off and on. |
+| P | Dev: freezes bosses (their clock, moves, attacks and warnings); hits still land, and a knockout resolves once unfrozen. |
 | + / − | Zoom, 0.4× to 1.6×. |
 
 At the war room's table:
@@ -283,13 +285,9 @@ Code: `src/game/fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and `
 | `deep` | Far islets in the void. Opt-in. |
 | `title` | Opening card. Opt-in. |
 
-## Before release
+## Dev features
 
-Strip the dev features from the released game:
-
-- **Keys:** F (fog off and on) and P (freezes bosses), in `Game.ts`'s key handler.
-- **URL options** that skip or change play: `?at=`, `?room=`, `?fog=0`, `?boss=0`, `?seed=`, `?theme=`, `?rebake`, `?res=`.
-- **`window.game`**, set in `Game.ts` for `shot.mjs`'s `eval:`. Keep it only in dev builds (`import.meta.env.DEV`) so screenshots still work.
+`DEV` in `src/dev.ts` switches the testing features on and off together: the F and P keys, the URL options that skip or change play (`?at=`, `?room=`, `?fog=0`, `?boss=0`, `?seed=`, `?theme=`, `?rebake`, `?res=`), and `window.game`, which `shot.mjs`, `bake.mjs` and `art.mjs` drive. It follows Vite's mode, on in the dev server and off in `npm run build`, so a release build drops them with nothing to strip by hand; set it to `true` or `false` to override.
 
 ## Development notes
 

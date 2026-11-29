@@ -33,6 +33,7 @@ import { DANGER, lineTiles, onTiles, Telegraphs } from './combat/telegraph';
 import { channelRing } from './combat/visuals';
 import { Beam, BEAM_IN, BEAM_OUT, type BeamPose } from './teleport';
 import { Tour } from './tour';
+import { DEV } from '../dev';
 
 const VOID_COLOR = 0x0d0e12;
 /** Tiles visible top to bottom at zoom 1: well inside the 17-tile sight square. */
@@ -296,7 +297,8 @@ export class Game {
   }
 
   private async start() {
-    const params = new URLSearchParams(location.search);
+    // Every option here is a testing one.
+    const params = new URLSearchParams(DEV ? location.search : '');
     this.fogEnabled = !this.options.showcase && params.get('fog') !== '0';
     const resolution = Number(params.get('res') ?? 100);
     // ?theme=autumn,snow repaints the islands, in order, in other maps' themes (see themes.ts).
@@ -423,7 +425,7 @@ export class Game {
     const room = params.get('room');
     if (room && ROOMS[room] && !this.tour) this.switchLevel(this.roomEntry(room)());
     this.callbacks.onStatus(null);
-    (window as unknown as { game: Game }).game = this;
+    if (DEV) (window as unknown as { game: Game }).game = this;
   }
 
   /**
@@ -743,8 +745,8 @@ export class Game {
     }
     if (k === '=' || k === '+') this.zoom = clamp(this.zoom * 1.15, MIN_ZOOM, MAX_ZOOM);
     if (k === '-') this.zoom = clamp(this.zoom / 1.15, MIN_ZOOM, MAX_ZOOM);
-    if (k === 'f') { this.fogEnabled = !this.fogEnabled; this.updateFov(); }
-    if (k === 'p' && !e.repeat) {
+    if (DEV && k === 'f') { this.fogEnabled = !this.fogEnabled; this.updateFov(); }
+    if (DEV && k === 'p' && !e.repeat) {
       this.bossFrozen = !this.bossFrozen;
       // Warnings already laid would hang on the floor until it resumes.
       if (this.bossFrozen) this.level.telegraphs.clear();
