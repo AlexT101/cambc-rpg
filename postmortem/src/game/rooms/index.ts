@@ -30,6 +30,10 @@ export interface RoomScene {
   update(f: { dt: number; time: number; view: { x0: number; y0: number; x1: number; y1: number }; player: Point }): void;
   /** The player landed a blow or cast: a room with an audience reacts. */
   cheer?(): void;
+  /** Something big happened in a fight (a boss's arrival, a knockout): the whole crowd rises in a wave. */
+  roar?(): void;
+  /** Tiles a boss may stand on: the fighting floor, not the ways out. */
+  arena?(x: number, y: number): boolean;
 }
 
 /**

@@ -69,6 +69,11 @@ export function coliseumWorld(): World {
   return w;
 }
 
+/** The floor proper, inside the podium: not the passage out through the stands. */
+function isFloor(x: number, y: number) {
+  return Math.hypot(x + 0.5 - ROOM.cx, (y + 0.6 - ROOM.cy) / ROOM.k) < R.R0 - 0.5;
+}
+
 /** The last floor tile going south down a column, before the passage. */
 function southmost(x: number) {
   let y = Math.floor(ROOM.cy);
@@ -392,6 +397,14 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       }
     },
     cheer() { if (cheerAt < 0) cheerAt = ctx.time(); },
+    // A boss keeps to the floor, out of the passage.
+    arena: isFloor,
+    roar() {
+      const t = ctx.time();
+      cheerAt = t;
+      // A wave now, unless one is already going round.
+      if (t < waveAt || t > waveAt + WAVE_LAP) waveAt = t;
+    },
   };
   console.debug(`coliseum painted in ${Math.round(performance.now() - t0)} ms`);
   return scene;

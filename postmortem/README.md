@@ -44,6 +44,7 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 | `?at=x,y` | Start tile (see [The world](#the-world)). |
 | `?room=coliseum` | Start in a room, at its door (see [Rooms](#rooms)). |
 | `?fog=0` | Fog off. |
+| `?boss=0` | No boss outdoors (Fish's crew). |
 | `?seed=N` | World seed. |
 | `?fx=...` | Effects (see [Effects](#effects)). |
 | `?theme=a,b,...` | Repaints the islands in order, baking live, for previews. |
@@ -62,7 +63,7 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 | `wait:MS`, `shot` | Wait; shot now. |
 | `eval:<js>` | Print the result. |
 
-`window.game` is exposed for `eval:`, private fields included: `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`, `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile, walkable or not). A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`.
+`window.game` is exposed for `eval:`, private fields included: `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`, `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile, walkable or not). A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`. For fights: `game.level.boss` (its `state`, `ready` cooldowns), `game.hitFoe(u, damage, stun)` on a boss body's unit (`u.foe`), `game.hurtBody(game.player, 5, u.foe)` (kills), `game.wake(u)` for a camp.
 
 ## The world
 
@@ -74,7 +75,7 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 | The coliseum's door | meadow | 70,78 |
 | East island | barren | 141,62 |
 | North island | snow | 66,19 (crevasse), 100,18 (watchtower) |
-| West island | autumn | 20,40 (north), 20,78 (elk pen) |
+| West island | autumn | 20,40 (north), 20,78 (elk pen), 24,57 (by Fish's crew) |
 | Bridges east, north, west | | 106,64; 77,31; 42,60 |
 
 A wolf camp near the start sits at (91,73), (92,73) and (91,74): stand at 89,73 to test ranged attacks, 90,73 for melee.
@@ -110,7 +111,7 @@ The islands and each room are separate levels, each with its own `World`, layers
 
 ## Combat
 
-Code: `abilities.ts`, `spells.ts`, `effects.ts`, `health.ts`, `champions.ts`, `death.ts`, `Game.ts`.
+Code: `abilities.ts`, `spells.ts`, `effects.ts`, `health.ts`, `champions.ts`, `death.ts`, `combat/`, `Game.ts`.
 
 Every champion has the visualiser's basic attack, one per round (0.75 s): melee champions lunge at range 1, ranged ones fire their own shot at range 3. Kits fill R-Click, then Q, then E, the attacking or signature spell first.
 
@@ -131,9 +132,35 @@ Every champion has the visualiser's basic attack, one per round (0.75 s): melee 
 - **Targeting:** clicks take a camp whose sprite is within half a tile of the pointer; keyed casts take the camp nearest it. The camp must be in range and in sight, or the cast fails without spending its cooldown.
 - **Ported rules:** stuns last 2.25 s, Varg's attacks splash the camps around the target, and Attack Reset always readies the attack (in the game it fails while the attack is unspent).
 - **Health:** the visualiser's health bar shows over anything below full health. Each hit takes an eighth of a camp's health; anything left unhurt for 5 s heals to full. A camp at 0 fades out and frees its tile, and returns asleep once that tile has been out of sight for 10 s.
+- **Warnings** (`combat/telegraph.ts`, ours): heavy blows are laid on the ground first, the struck tiles outlined in red on the art-pixel grid and filling in from their middles over the windup, then flashing as they land on whoever still stands there. A dash leaves the champion untouchable for 0.25 s. Stunning or killing the caster first calls its warnings off.
 - **Camps fight back,** as in the game: damage or a stun wakes the camp's group (the camps cardinally connected to it). Once a round, each awake monster hits the nearest champion in its range (wolf 3, elk and golem 4, monolith 5; the player wins ties with Issac) with the visualiser's camp attack: wolves' lightning, elks' missiles, golems' rock, the monolith's beam. A monster with nobody in range for 2 rounds running falls asleep; a stunned one holds its attack. A hit takes the monster's Strength over the champion's base health (a wolf takes 20/700 of Prism).
+- **Heavy camps' attacks are dodgeable:** a golem's rock is warned on the champion's tile (0.6 s) and a monolith's beam on the whole line through it to the end of its range (0.7 s); wolves' and elks' still land at once.
+- **Being hit:** the champion flinches red, as monsters do, and the camera kicks a little.
+- **Gem carry,** Prism's strategy: a camp group cleared pays out its gems (the game's: wolf 4, elk 15, golem 36, gem cluster 7, monolith 200), flying to the champion and counted bottom left. Each carried gem is +1.5 Focus to Prism's spells, as her passive: they hit camps that much harder (on top of the eighth) and bosses too. Dying loses them all. There is no tribute and no race to 1000.
 - **Death** (`death.ts`): a champion at 0 falls (Cassi and Issac together) and the world pauses behind a death screen: the champion and its killer facing each other in the dark, each under a pixel-stepped spotlight that switches on in turn, then "Ryth was eviscerated by a golem.", the verb a different one each death, and a pulsing "Try again". Any key respawns the champion where the game started (`?at=` included), at full health with every ability ready and every monster asleep.
 - **Heal and shield** scale from the game's base stats: Willow heals 60% of her health, Varg shields 25% and Heart of Ruin 12%. A shield lasts 3.75 s, absorbs damage first, and shows as a bubble around the caster (ours; the visualiser shows shields only on the bar).
+
+## Bosses
+
+Code: `combat/` (`boss.ts` the framework, `mite.ts`, `fish.ts`, `damage.ts`, `visuals.ts`), `Game.ts` (`makeBoss`, `arenaFor`, `updateBoss`, `updateFoes`), `App.tsx`.
+
+A boss is a rival team's champions, scripted: its bodies (`Foe`s) are drawn and targeted as camps are, and its script moves them and lays warnings through its level's `Arena`. Each is built from what our replay studies found the team doing (`research/EXPERIMENTS.md`).
+
+- **Waking:** coming close plays its reveal once (the champion's splash art on a band sweeping across the dark, the team's name, draft-style), then the fight; retries skip it.
+- **Damage:** a player's blow deals its game damage (Strength, or the spell's multiple of Focus, `damage.ts`) over the body's health in the same units; a boss's blow is a share of a 1000-health champion, scaled by the champion's base health. Stuns on a boss last 1 s, call off what it was winding up, and leave it immune for 4 s.
+- **During a fight:** the boss bar shows across the top, the champion doesn't heal back, and the camera eases out (to 0.62×) to frame both the player and the nearest boss body. A fight with no boss body in sight for 5 s is off, and a fresh boss waits again. Moments are written large for 3 s; a win, in gold between two rules, for 6.
+- **Dying** to a boss retries at its room's door, or outdoors at its checkpoint.
+
+**Mite** (coliseum), as its Vesper Vale, keeping to the floor (`RoomScene.arena`), never the passage:
+- keeps at range 3–4 and shoots a warned feather every 1.15 s at the player's body with the lowest health; fans feathers along 3–5 lines; dashes aside and resets for two quick shots;
+- gold appears on the floor every 11 s: each Mite reaches is a Greed stack (+25% damage, a gold tint, more fan lines, up to 3); a player who breaks it first heals 15%;
+- below 40% health it dashes away and recalls (a clock ring at its feet, 5 rounds): any damage cancels it and stuns it, otherwise it returns at full health; once a life;
+- two lives: the first knockout is a bracket reset, after which its crew's Ryth in the loge drops stunning Sky Beams on the player every 5.5 s.
+
+**Intercontinental Fish** (autumn island, by the most bush clear of camps), as Cassi & Issac with Heart of Ruin:
+- Cassi waits in the bushes, unseen unless a body of the player's is next to her or in her patch, or walks into her (then 2.5 s); area spells hit her anyway. She fires warned blue blasts, and a stun wave along a line that does no damage; found, she slips off to another patch;
+- Issac chases, charges along a warned line, and strikes twice; Heart of Ruin shields once hurt, slams down (3×3, stunning) on whoever hits the pair or is stunned, hits harder as its health falls, and returns 20 s after dying;
+- one pick, two bodies: when Cassi or Issac falls both do and the fight is won. The crew chases no further than 18 tiles from its ground.
 
 ## HUD
 

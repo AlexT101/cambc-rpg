@@ -155,3 +155,106 @@ kbd {
   animation: fade 0.5s ease-out calc(var(--delay) + 0.4s) both, pulse 1.4s ease-in-out calc(var(--delay) + 0.9s) infinite;
 }
 .death-retry::before { content: '▸ '; }
+
+/* ---------------------------------------------------------------- boss fights */
+
+/* The reveal: a band of splash art sweeping in across the dark, the boss's name over its lower edge. */
+.reveal {
+  position: fixed; inset: 0; pointer-events: none; background: rgba(13, 14, 18, 0.82);
+  animation: fade 0.35s ease-out both;
+}
+.reveal.leaving { animation: reveal-out 0.38s ease-in both; }
+@keyframes reveal-out { to { opacity: 0; } }
+.reveal-band {
+  position: absolute; left: 0; right: 0; top: 24%; height: 42%; overflow: hidden;
+  border-top: calc(2 * var(--px)) solid var(--gold-dim); border-bottom: calc(2 * var(--px)) solid var(--gold-dim);
+  animation: band-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both;
+}
+.reveal-band img { position: absolute; height: auto; animation: band-drift 3.4s linear both; }
+@keyframes band-in { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0 0 0 0); } }
+@keyframes band-drift { from { transform: translateX(2.5%); } to { transform: translateX(-1%); } }
+.reveal-name {
+  position: absolute; left: 8%; top: calc(66% + 18 * var(--px)); display: flex; flex-direction: column; gap: calc(6 * var(--px));
+  animation: pop 0.5s ease-out 0.55s both;
+}
+.reveal-title {
+  font-family: var(--pixel); font-size: calc(54 * var(--px)); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink);
+  text-shadow: calc(3 * var(--px)) calc(3 * var(--px)) 0 #0d0e12;
+}
+.reveal-sub {
+  font-family: var(--pixel); font-size: calc(14 * var(--px)); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold);
+  text-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 #0d0e12;
+}
+
+/* The boss bar, across the top. */
+.boss {
+  position: fixed; left: 50%; top: 4%; transform: translateX(-50%); width: min(56vw, calc(520 * var(--px)));
+  display: flex; flex-direction: column; gap: calc(6 * var(--px)); pointer-events: none; animation: pop 0.4s ease-out both;
+}
+.boss-head { display: flex; align-items: center; gap: calc(10 * var(--px)); justify-content: center; }
+.boss-name {
+  font-family: var(--pixel); font-size: calc(15 * var(--px)); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink);
+  text-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 #0d0e12;
+}
+.boss-lives, .boss-stacks { display: flex; gap: calc(5 * var(--px)); min-width: calc(30 * var(--px)); }
+.boss-lives { justify-content: flex-end; }
+.boss-lives i, .boss-stacks i {
+  width: calc(8 * var(--px)); height: calc(8 * var(--px)); transform: rotate(45deg); display: block;
+  border: var(--px) solid var(--gold-dim); background: transparent;
+}
+.boss-lives i.on { background: #e8534f; border-color: #f39a8c; }
+.boss-stacks i { background: #ffd56a; border-color: #fff1c4; animation: ready 0.36s steps(3) both; }
+.boss-bar {
+  position: relative; height: calc(12 * var(--px)); background: var(--panel); border: calc(2 * var(--px)) solid var(--gold-dim);
+  box-shadow: 0 0 0 calc(2 * var(--px)) #0d0e12;
+}
+.boss-bar span { position: absolute; top: 0; bottom: 0; left: 0; }
+.boss-trail { background: #ffdc45; }
+.boss-fill { background: #e8534f; box-shadow: inset 0 calc(2 * var(--px)) 0 #f39a8c, inset 0 calc(-2 * var(--px)) 0 #b23a3a; }
+.boss-shield { background: #dce8ed; }
+
+/* A moment in a fight, written large. */
+.banner {
+  position: fixed; left: 0; right: 0; top: 22%; display: flex; flex-direction: column; align-items: center; gap: calc(8 * var(--px));
+  pointer-events: none; animation: banner 3s ease-in-out both;
+}
+@keyframes banner { 0% { opacity: 0; transform: scale(1.08); } 12% { opacity: 1; transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
+.banner-title {
+  font-family: var(--pixel); font-size: calc(46 * var(--px)); letter-spacing: 0.1em; color: var(--ink);
+  text-shadow: calc(3 * var(--px)) calc(3 * var(--px)) 0 #0d0e12;
+}
+.banner-sub {
+  font-family: var(--pixel); font-size: calc(15 * var(--px)); letter-spacing: 0.22em; text-transform: uppercase; color: var(--gold);
+  text-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 #0d0e12;
+}
+
+/* Gems carried, bottom left: a pink gem and the count, bumping as gems arrive. */
+.gems {
+  position: fixed; left: 3%; bottom: 4%; display: flex; align-items: center; gap: calc(10 * var(--px));
+  font-family: var(--pixel); font-size: calc(16 * var(--px)); letter-spacing: 0.08em; color: #ffd6f6;
+  padding: calc(8 * var(--px)) calc(14 * var(--px)); background: var(--panel); border: var(--px) solid #9c5a8e;
+  animation: ready 0.36s steps(3) both; pointer-events: none;
+}
+.gems i { width: calc(10 * var(--px)); height: calc(10 * var(--px)); transform: rotate(45deg); background: #ff9df2; border: var(--px) solid #ffe4fb; }
+
+/* A won fight: larger, in gold, on a dark band between two gold rules, held for longer. */
+.banner.victory {
+  top: 30%; gap: calc(14 * var(--px)); padding: calc(26 * var(--px)) 0;
+  background: linear-gradient(90deg, transparent, rgba(13, 14, 18, 0.78) 20%, rgba(13, 14, 18, 0.78) 80%, transparent);
+  animation: victory 6s ease-in-out both;
+}
+@keyframes victory {
+  0% { opacity: 0; } 6% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; }
+}
+.banner.victory .banner-title {
+  font-size: calc(84 * var(--px)); letter-spacing: 0.14em; text-transform: uppercase; color: #ffd56a;
+  text-shadow: calc(4 * var(--px)) calc(4 * var(--px)) 0 #5a3d12, 0 0 calc(24 * var(--px)) rgba(255, 213, 106, 0.35);
+  animation: victory-title 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes victory-title { from { transform: scale(1.35); opacity: 0; } }
+.banner.victory .banner-sub { font-size: calc(18 * var(--px)); color: var(--ink); animation: pop 0.5s ease-out 0.5s both; }
+.banner-rule {
+  width: min(46vw, calc(520 * var(--px))); height: calc(2 * var(--px)); background: var(--gold);
+  box-shadow: 0 calc(2 * var(--px)) 0 #5a3d12; animation: rule 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) 0.2s both;
+}
+@keyframes rule { from { transform: scaleX(0); } }

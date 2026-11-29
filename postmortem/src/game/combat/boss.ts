@@ -1,0 +1,155 @@
+import type { Effect, EffectContext, Origin, Point } from '../effects';
+import type { Entity, World } from '../world';
+import type { Telegraphs } from './telegraph';
+
+/**
+ * Boss fights: rival teams' champions with scripted kits, ours. A boss's bodies are foes, which the game draws and
+ * the player's attacks target as they do camps; the boss's script moves them and lays telegraphed attacks through
+ * its arena.
+ */
+
+/** A slide from one tile to the next, in game seconds. */
+export interface Motion { from: Point; to: Point; t0: number; dur: number; dash: boolean; hop: number }
+
+export class Foe {
+  /** Its health as a fraction, and its shield in the same units. */
+  hp = 1;
+  shield = 0;
+  facing = -1;
+  motion: Motion | null = null;
+  /** Game seconds until which it is stunned, and immune to another stun. */
+  stunnedUntil = 0;
+  stunImmuneUntil = 0;
+  /** Unseen: drawn faint, and attacks can't target it. */
+  hidden = false;
+  /** Game seconds until which it stays seen though it would hide: walked into, as an unseen unit is in the game. */
+  revealedUntil = 0;
+  /** Untouchable (mid-leap, in a cutscene). */
+  invulnerable = false;
+  /** The game's tint over its sprite: a Greed stack's gold, an enrage. */
+  tint = 0xffffff;
+  /** Drawn this much larger than the game's sprites. */
+  scale = 1;
+  /** Seconds of a channel under way, and its total, for the ring at its feet. */
+  channel: { from: number; until: number; color: number } | null = null;
+  dead = false;
+  constructor(readonly entity: Entity, readonly maxHealth: number, readonly kind: 'boss' | 'prop' = 'boss', readonly label = '') {}
+  get sprite() { return this.entity.sprite; }
+  get tile(): Point { return { x: this.entity.x, y: this.entity.y }; }
+  stunned(time: number) { return time < this.stunnedUntil; }
+}
+
+/** One of the player's bodies, as a boss sees it. */
+export interface Target { tile: Point; hp: number; dashing: boolean; partner: boolean }
+
+/** What the HUD shows of a boss: its name, its health, its lives left, and any stacks it holds. */
+export interface BossBar { name: string; hp: number; trail?: number; lives: number; livesMax: number; stacks: number; shield: number }
+
+/** A full-screen reveal, draft-style: the boss's splash art and name. */
+export interface Reveal { splash: string; name: string; subtitle: string; crop: { x: number; y: number; zoom: number } }
+
+export interface Arena {
+  readonly time: number;
+  readonly world: World;
+  readonly ctx: EffectContext;
+  readonly telegraphs: Telegraphs;
+  targets(): Target[];
+  /** Adds a foe on a free tile. */
+  spawn(sprite: string, tile: Point, maxHealth: number, kind?: 'boss' | 'prop', label?: string): Foe;
+  remove(foe: Foe): void;
+  /** Slides a foe to a tile now (its tile changes at once, as the player's does). */
+  move(foe: Foe, to: Point, seconds: number, dash?: boolean): void;
+  /** Puts a foe on a tile with no slide: a leap's landing, a recall's arrival. */
+  place(foe: Foe, to: Point): void;
+  /** Strikes the player's bodies on `tiles`, unless dashing: `damage` of a 1000-health champion; returns whether any was hit. */
+  strike(tiles: Point[], damage: number, by: Foe, stun?: number): boolean;
+  /** Hits a body with no chance to dodge. */
+  hurt(target: Target, damage: number, by: Foe): void;
+  play(effect: Effect, onImpact?: () => void): void;
+  /** A melee lunge at a tile: the body eases toward it and springs back. */
+  lunge(foe: Foe, tile: Point): void;
+  /** A shield's bubble round a body for `seconds`. */
+  bubble(foe: Foe, seconds: number): void;
+  /** A foe's sprite centre, live as it moves; a target's. */
+  centre(foe: Foe): Origin;
+  targetCentre(t: Target): Origin;
+  /** Free for a foe to step onto: walkable and not a player's body. */
+  free(x: number, y: number): boolean;
+  /** A room's crowd: a cheer for the player, a gasp, a roar. */
+  crowd(kind: 'cheer' | 'roar'): void;
+  /** Words written large for a moment; a `victory` is bigger, gold, and holds longer. */
+  banner(title: string, subtitle?: string, victory?: boolean): void;
+  heal(amount: number): void;
+  /** Camera shake, in tiles. */
+  shake(amount: number): void;
+}
+
+export interface Boss {
+  readonly reveal: Reveal;
+  /** The death screen's name for it ("Mite"), a proper name so no article. */
+  readonly name: string;
+  /** Started once revealed. */
+  started: boolean;
+  /** Won by the player. */
+  defeated: boolean;
+  foes: Foe[];
+  /** Where a champion it killed tries again, for a boss outdoors; rooms retry from their door. */
+  checkpoint?: Point;
+  /** Whether the player has come close enough to wake it. */
+  wakes(player: Point): boolean;
+  start(arena: Arena): void;
+  update(arena: Arena, dt: number): void;
+  /** A foe took `damage` (game units) and maybe a stun; the arena has already applied the damage. */
+  hit(arena: Arena, foe: Foe, damage: number, stun: boolean): void;
+  bar(): BossBar | null;
+  /** Its foes leave the level: on the player's death, before a fresh one waits again. */
+  dispose(arena: Arena): void;
+}
+
+// ------------------------------------------------------------------ helpers for scripts
+
+export const cheb = (a: Point, b: Point) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+
+/** The next tile on a shortest king-step path from `from` to within `within` of `goal`, or null. */
+export function stepToward(arena: Arena, from: Point, goal: Point, within = 0, limit = 400): Point | null {
+  if (cheb(from, goal) <= within) return null;
+  const key = (p: Point) => p.y * arena.world.width + p.x;
+  const prev = new Map<number, number>([[key(from), -1]]);
+  const queue: Point[] = [from];
+  for (let i = 0; i < queue.length && i < limit; i++) {
+    const p = queue[i];
+    if (cheb(p, goal) <= within) {
+      let k = key(p), w = arena.world.width;
+      while (prev.get(k) !== key(from)) k = prev.get(k)!;
+      return { x: k % w, y: Math.floor(k / w) };
+    }
+    for (const [dx, dy] of DIRS) {
+      const q = { x: p.x + dx, y: p.y + dy }, kq = key(q);
+      if (prev.has(kq) || !arena.free(q.x, q.y)) continue;
+      prev.set(kq, key(p));
+      queue.push(q);
+    }
+  }
+  return null;
+}
+
+/** Free tiles within `r` of a point, by Chebyshev distance. */
+export function freeAround(arena: Arena, c: Point, r: number): Point[] {
+  const out: Point[] = [];
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (arena.free(c.x + dx, c.y + dy)) out.push({ x: c.x + dx, y: c.y + dy });
+  return out;
+}
+
+/** The free tile a dash of up to 2 king steps from `from` would reach nearest `aim`, or null. */
+export function dashTarget(arena: Arena, from: Point, aim: Point): Point | null {
+  let best: Point | null = null, bestD = Infinity;
+  for (const p of freeAround(arena, from, 2)) {
+    const d = Math.hypot(p.x - aim.x, p.y - aim.y);
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  return best;
+}
+
+export const pickOne = <T>(list: T[]): T | undefined => list[Math.floor(Math.random() * list.length)];

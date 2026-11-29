@@ -5,6 +5,7 @@ import { Game, type Death } from './game/Game';
 import { CHAMPIONS, type Champion } from './game/champions';
 import { parseFx } from './game/fx';
 import type { Entity } from './game/world';
+import type { BossBar, Reveal } from './game/combat/boss';
 import { ICON_SIZE, UI_SCALE } from './ui';
 
 /** Splash art per speaker: where the face sits in the 1920x1080 image (fractions) and how far to zoom. */
@@ -192,6 +193,82 @@ function Dialogue({ entity, onClose }: { entity: Entity; onClose: () => void }) 
   );
 }
 
+/** Seconds the reveal holds before the fight, and before a key can skip it. */
+const REVEAL_SECONDS = 2.9, REVEAL_SKIP = 0.9;
+
+/** A boss's reveal, draft-style: its champion's splash art sweeping in on a band across the dark, and its name. */
+function RevealCard({ reveal, onDone }: { reveal: Reveal; onDone: () => void }) {
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    const start = performance.now();
+    let done = false;
+    const finish = () => { if (done) return; done = true; setLeaving(true); setTimeout(onDone, 380); };
+    const id = setTimeout(finish, REVEAL_SECONDS * 1000);
+    const skip = (e: Event) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (performance.now() - start > REVEAL_SKIP * 1000) finish();
+    };
+    window.addEventListener('keydown', skip, true);
+    window.addEventListener('pointerdown', skip, true);
+    return () => { clearTimeout(id); window.removeEventListener('keydown', skip, true); window.removeEventListener('pointerdown', skip, true); };
+  }, [onDone]);
+  const { x, y, zoom } = reveal.crop;
+  // Clamped so the art always spans the band's width.
+  const left = Math.min(0, Math.max(1 - zoom, 0.5 - x * zoom));
+  return (
+    <div className={`reveal${leaving ? ' leaving' : ''}`}>
+      <div className="reveal-band">
+        <img src={reveal.splash} alt="" style={{ width: `${zoom * 100}vw`, left: `${left * 100}vw`, top: `calc(50% - ${y * zoom * (9 / 16) * 100}vw)` }} />
+      </div>
+      <div className="reveal-name">
+        <span className="reveal-sub">{reveal.subtitle}</span>
+        <span className="reveal-title">{reveal.name}</span>
+      </div>
+    </div>
+  );
+}
+
+/** The boss's bar across the top: its name, the lives it has left as diamonds, any Greed stacks as gold ones. */
+function BossBarView({ bar }: { bar: BossBar }) {
+  const [trail, setTrail] = useState(bar.hp);
+  useEffect(() => {
+    // The damage trail drains after the health, as the visualiser's bars do.
+    if (trail <= bar.hp) { setTrail(bar.hp); return; }
+    const id = setTimeout(() => setTrail(t => Math.max(bar.hp, t - 0.02)), 30);
+    return () => clearTimeout(id);
+  }, [bar.hp, trail]);
+  return (
+    <div className="boss">
+      <div className="boss-head">
+        <span className="boss-lives">{Array.from({ length: bar.livesMax }, (_, i) => <i key={i} className={i < bar.lives ? 'on' : ''} />)}</span>
+        <span className="boss-name">{bar.name}</span>
+        <span className="boss-stacks">{Array.from({ length: bar.stacks }, (_, i) => <i key={i} />)}</span>
+      </div>
+      <div className="boss-bar">
+        <span className="boss-trail" style={{ width: `${trail * 100}%` }} />
+        <span className="boss-fill" style={{ width: `${bar.hp * 100}%` }} />
+        {bar.shield > 0 && <span className="boss-shield" style={{ left: `${bar.hp * 100}%`, width: `${Math.min(1 - bar.hp, bar.shield) * 100}%` }} />}
+      </div>
+    </div>
+  );
+}
+
+/** A moment in a fight, written large for a few seconds: a scoreline and what it meant. */
+function Banner({ title, subtitle, victory }: { title: string; subtitle?: string; victory?: boolean }) {
+  return (
+    <div className={victory ? 'banner victory' : 'banner'}>
+      {victory && <div className="banner-rule" />}
+      <div className="banner-title">{title}</div>
+      {subtitle && <div className="banner-sub">{subtitle}</div>}
+      {victory && <div className="banner-rule" />}
+    </div>
+  );
+}
+
+/** Seconds a banner stays up: a victory holds longer. */
+const BANNER_SECONDS = 3, VICTORY_SECONDS = 6;
+
 /** Seconds before the death screen's words appear and it takes a key: after both spotlights are on (death.ts). */
 const DEATH_READY = 1.3;
 
@@ -214,11 +291,11 @@ function DeathScreen({ death, onRetry }: { death: Death; onRetry: () => void }) 
     };
   }, [onRetry]);
 
-  const article = /^[aeiou]/.test(death.monster) ? 'an' : 'a';
+  const article = death.proper ? '' : /^[aeiou]/.test(death.monster) ? 'an ' : 'a ';
   return (
     <div className="death" style={{ ['--delay' as string]: `${DEATH_READY}s` }}>
       <p className="death-line">
-        <b>{death.champion}</b> {death.plural ? 'were' : 'was'} <em>{death.verb}</em> by {article} <b>{death.monster}</b>.
+        <b>{death.champion}</b> {death.plural ? 'were' : 'was'} <em>{death.verb}</em> by {article}<b>{death.monster}</b>.
       </p>
       <div className="death-retry">Try again</div>
     </div>
@@ -234,6 +311,15 @@ export default function App() {
   const [choosing, setChoosing] = useState(false);
   const [abilities, setAbilities] = useState<AbilityState[]>([]);
   const [death, setDeath] = useState<Death | null>(null);
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const [gems, setGems] = useState(0);
+  const [bossBar, setBossBar] = useState<BossBar | null>(null);
+  const [banner, setBanner] = useState<{ title: string; subtitle?: string; victory?: boolean; n: number } | null>(null);
+  useEffect(() => {
+    if (!banner) return;
+    const id = setTimeout(() => setBanner(b => (b?.n === banner.n ? null : b)), (banner.victory ? VICTORY_SECONDS : BANNER_SECONDS) * 1000);
+    return () => clearTimeout(id);
+  }, [banner]);
   const fx = useMemo(() => parseFx(), []);
   /** The `?fx=title` card, up until its iris has opened. */
   const [title, setTitle] = useState(() => fx.has('title'));
@@ -251,6 +337,10 @@ export default function App() {
       onInteract: e => { g.setPaused(true); setTalking(e); },
       onAbilities: setAbilities,
       onDeath: setDeath,
+      onReveal: setReveal,
+      onBoss: setBossBar,
+      onGems: setGems,
+      onBanner: (title, subtitle, victory) => setBanner(b => ({ title, subtitle, victory, n: (b?.n ?? 0) + 1 })),
     });
     game.current = g;
     return () => g.destroy();
@@ -273,7 +363,8 @@ export default function App() {
   const closeMenu = () => { setChoosing(false); game.current?.setPaused(false); };
   const pick = (name: string) => { game.current?.setCharacter(name); closeMenu(); };
   const retry = useCallback(() => { setDeath(null); game.current?.respawn(); }, []);
-  const hud = !status && !talking && !choosing && !title && !death;
+  const revealed = useCallback(() => { setReveal(null); game.current?.endReveal(); }, []);
+  const hud = !status && !talking && !choosing && !title && !death && !reveal;
 
   return (
     <>
@@ -282,6 +373,10 @@ export default function App() {
       {status && !title && <div className="loading"><span>{status}</span></div>}
       {prompt && hud && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
       {hud && <Abilities abilities={abilities} />}
+      {hud && bossBar && <BossBarView bar={bossBar} />}
+      {hud && gems > 0 && <div className="gems" key={gems}><i />{gems}</div>}
+      {hud && banner && <Banner key={banner.n} title={banner.title} subtitle={banner.subtitle} victory={banner.victory} />}
+      {reveal && <RevealCard reveal={reveal} onDone={revealed} />}
       {talking && <Dialogue entity={talking} onClose={close} />}
       {choosing && <ChampionMenu current={game.current?.character ?? 'Prism'} onPick={pick} onClose={closeMenu} />}
       {death && <DeathScreen death={death} onRetry={retry} />}

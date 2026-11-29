@@ -13,7 +13,7 @@ import {
   abilitiesFor, COOLDOWN_STEPS, ROUND, type Ability, type AbilityState, type AttackAbility, type DashAbility, type GroundAbility, type SelfAbility, type UnitAbility,
 } from './abilities';
 import { chirp, dashTrail, DASH_MOTION, IMPACT_SHAKE, MELEE_RAM, type Effect, type EffectContext, type Origin, type Point } from './effects';
-import { CAMP_ATTACKS, ruinSlam, StunOrbit, type Caster } from './spells';
+import { CAMP_ATTACKS, ruinSlam, shieldBubble, StunOrbit, type Caster } from './spells';
 import { HEALTH_BAR, HealthBar, settle, type Health } from './health';
 import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
 import { THEMES } from './themes';
@@ -21,6 +21,12 @@ import { createFx, parseFx, type FxLayers, type FxModule, type FxUnit, type Move
 import { generateWorld, type Entity, type Portal, type World } from './world';
 import { Iris } from './iris';
 import { BUILDINGS, ROOMS, type RoomScene } from './rooms';
+import { Foe, type Arena, type Boss, type BossBar, type Reveal, type Target } from './combat/boss';
+import { abilityDamage } from './combat/damage';
+import { Fish } from './combat/fish';
+import { Mite } from './combat/mite';
+import { DANGER, lineTiles, onTiles, Telegraphs } from './combat/telegraph';
+import { channelRing } from './combat/visuals';
 
 const VOID_COLOR = 0x0d0e12;
 /** Tiles visible top to bottom at zoom 1: well inside the 17-tile sight square. */
@@ -37,6 +43,13 @@ const MONSTER_STATS: Record<string, { strength: number; range: number }> = {
   wolf: { strength: 20, range: 3 }, elk: { strength: 60, range: 4 }, 'golem-sprite': { strength: 120, range: 4 }, monolith: { strength: 200, range: 5 },
 };
 const MONSTERS = new Set(Object.keys(MONSTER_STATS));
+/** Gems each camp pays when its group is cleared, from the game's stats. */
+const CAMP_GEMS: Record<string, number> = { wolf: 4, elk: 15, 'golem-sprite': 36, 'gem-cluster': 7, monolith: 200 };
+const PRISM_FOCUS = 90;
+/** Camps whose attacks are warned and dodgeable (see `slowAttack`): seconds of windup, and whether a line. */
+const SLOW_ATTACKS: Record<string, { windup: number; line: boolean }> = {
+  'golem-sprite': { windup: 0.6, line: false }, monolith: { windup: 0.7, line: true },
+};
 /** An awake monster sleeps after this many camp phases in a row with no champion in its range. */
 const SLEEP_PHASES = 2;
 /** The monsters as the death screen names them, and what it says they did, a different verb each death. */
@@ -48,13 +61,28 @@ const STUN_SECONDS = 2.25;
 const CLICK_LEEWAY = 0.5;
 /** Zoom limits: in to about 7 tiles top to bottom, out to about 27. */
 const MIN_ZOOM = 0.4, MAX_ZOOM = 1.6;
+/** The farthest a fight eases the view out to keep a boss in it. */
+const FIGHT_ZOOM = 0.62;
+/** Seconds with no boss body in sight that end a fight. */
+const FIGHT_LOST = 5;
 /**
  * Each hit takes an eighth of a camp's health. Anything left unhurt for RECOVER seconds heals back to full; a camp
  * killed fades out over DEATH_FADE seconds and returns once its tile has been out of sight for CAMP_RESPAWN seconds.
  */
 const CAMP_HIT = 1 / 8, RECOVER = 5, DEATH_FADE = 0.6, CAMP_RESPAWN = 10;
+/** Seconds a dash leaves the champion untouchable: its slide and a little after. */
+const DODGE = 0.25;
+/** The other team's health bar: the visualiser's red. */
+const ENEMY_COLOR = 0xe8534f;
 
 export interface GameCallbacks {
+  /** A boss's draft-style reveal: the game waits, paused, for `endReveal`. */
+  onReveal?(reveal: Reveal): void;
+  /** The boss bar, or null when no fight is on. */
+  onBoss?(bar: BossBar | null): void;
+  onBanner?(title: string, subtitle?: string, victory?: boolean): void;
+  /** The gems the champion carries. */
+  onGems?(gems: number): void;
   onStatus(status: string | null): void;
   onPrompt(entity: Entity | null): void;
   onInteract(entity: Entity): void;
@@ -65,7 +93,7 @@ export interface GameCallbacks {
 }
 
 /** "{champion} was {verb} by a {monster}." `plural` for Cassi & Issac. */
-export interface Death { champion: string; plural: boolean; verb: string; monster: string }
+export interface Death { champion: string; plural: boolean; verb: string; monster: string; proper?: boolean }
 
 interface Unit {
   entity?: Entity;
@@ -88,6 +116,8 @@ interface Unit {
   group?: Unit[];
   /** An awake monster: camp phases in a row with no champion in range, and `fresh` for the phase after it woke. */
   awake?: { quiet: number; fresh: boolean };
+  /** A boss's body, which its script moves. */
+  foe?: Foe;
 }
 
 type Move = { fx: number; fy: number; tx: number; ty: number; t: number; dur: number; dash?: boolean };
@@ -110,6 +140,9 @@ interface Level {
   /** Outdoors only: rooms are lit throughout. */
   fog?: FogOfWar;
   room?: RoomScene;
+  /** Ground warnings, under the sprites. */
+  telegraphs: Telegraphs;
+  boss?: Boss;
 }
 
 /** Seconds the iris takes to close, stays shut, and takes to open when changing levels. */
@@ -158,7 +191,7 @@ export class Game {
   /** Marcella's reset: her next basic attack stuns. */
   private empowered = false;
   /** `owner`'s effects go when it does (a champion swapped out). */
-  private effects: { effect: Effect; t: number; onImpact?: () => void; owner?: Unit }[] = [];
+  private effects: { effect: Effect; t: number; onImpact?: () => void; owner?: Unit; source?: Unit }[] = [];
   /** Units hit, with the game time the hit landed. */
   private hits = new Map<Unit, number>();
   /** The round of the last camp phase. */
@@ -178,6 +211,29 @@ export class Game {
   private fxShake = { x: 0, y: 0 };
   private fxUnits: FxUnit[] = [];
   private fxUnitsAt = -1;
+  /** Game seconds of play: stops while paused, dead or changing level, so a boss's windups wait too. */
+  private fightTime = 0;
+  private lair?: { home: Point; checkpoint: Point } | null;
+  /** The fight camera's zoom, over the player's own. */
+  private fightZoom = 1;
+  private arenas = new Map<Level, Arena>();
+  /** Rooms whose boss has had its reveal: a retry skips it. */
+  private revealed = new Set<string>();
+  /** What the HUD's boss bar last showed: unset, so a new game clears a bar left from an old one. */
+  private shownBar: string | null = null;
+  /** Seconds a fight has gone with none of the boss's bodies in sight; at FIGHT_LOST it is over. */
+  private unseenFor = 0;
+  /** Game time until which the player's dash makes it untouchable, and until which it is stunned. */
+  private dodgeUntil = 0;
+  private stunnedUntil = 0;
+  /** Camera kick in tiles, decaying. */
+  private kick = 0;
+  /** Removed foes fading out, and channel rings at foes' feet. */
+  private fading: { u: Unit; level: Level; at: number }[] = [];
+  private rings = new Map<Foe, Graphics>();
+  /** Gems carried: lost on death, and Prism's Focus while carried. */
+  private gems = 0;
+  private gemFlights: { g: Graphics; from: Point; t: number; lift: number }[] = [];
 
   constructor(private host: HTMLElement, private callbacks: GameCallbacks) {
     this.start().catch(e => {
@@ -250,7 +306,7 @@ export class Game {
     view.addChild(groundMask, groundLayer);
 
     view.addChild(buildWallShadows(this.world));
-    view.addChild(this.shadows);
+    view.addChild(this.shadows, this.outdoor.telegraphs.view);
     this.buildClouds(coast);
     const onGround = layer(view);
     view.addChild(this.sorted);
@@ -269,6 +325,7 @@ export class Game {
     this.tile = at?.length === 2 && this.world.walkable(at[0], at[1]) ? { x: at[0], y: at[1] } : { ...this.world.start };
     this.spawn = { ...this.tile };
     this.player = this.addUnit('prism', this.tile.x, this.tile.y);
+    if (params.get('boss') !== '0') this.makeBoss(this.outdoor);
     this.cam = { x: this.player.x, y: this.player.y };
     const over = layer(view);
     this.outdoor.fog = new FogOfWar(this.world, view);
@@ -377,14 +434,14 @@ export class Game {
 
   // ------------------------------------------------------------------ setup
 
-  private addUnit(name: string, x: number, y: number, flip = false, entity?: Entity): Unit {
+  private addUnit(name: string, x: number, y: number, flip = false, entity?: Entity, level = this.level): Unit {
     const frame = this.atlases.sprite('characters', name, 0);
     const sprite = new Body(name, frame);
     const scale = B / 40;
     sprite.scale.set(flip ? -scale : scale, scale);
     const shadow = new Graphics().ellipse(0, 0, Math.min(frame.width * scale * 0.42, B * 0.55), B * 0.16).fill({ color: 0x000000, alpha: 0.32 });
-    this.shadows.addChild(shadow);
-    this.sorted.addChild(sprite);
+    level.shadows.addChild(shadow);
+    level.sorted.addChild(sprite);
     const unit: Unit = { entity, sprite, shadow, frame, x: (x + 0.5) * B, y: (y + 0.72) * B, bob: Math.random() * 10 };
     // The altar is two sprites: a floating top over a fixed base.
     if (name === 'altar') {
@@ -392,7 +449,7 @@ export class Game {
       const s = new Sprite(base.texture);
       s.anchor.set(base.anchorX / base.width, base.anchorY / base.height);
       s.scale.set(scale);
-      this.sorted.addChild(s);
+      level.sorted.addChild(s);
       unit.extra = s;
     }
     this.placeUnit(unit, 0);
@@ -488,7 +545,7 @@ export class Game {
     const n = world.width * world.height;
     const level: Level = {
       name, world, view: new Container(), sorted: new Container(), shadows: new Container(), bars: new Container(), units: [],
-      explored: new Uint8Array(n), visible: new Uint8Array(n),
+      explored: new Uint8Array(n), visible: new Uint8Array(n), telegraphs: new Telegraphs(),
     };
     level.sorted.sortableChildren = true;
     this.camera.addChild(level.view);
@@ -501,9 +558,10 @@ export class Game {
     const built = this.levels.get(name);
     if (built) return built;
     const def = ROOMS[name], world = def.world(), level = this.makeLevel(name, world), ground = new Container();
-    level.view.addChild(ground, level.shadows, level.sorted, level.bars);
+    level.view.addChild(ground, level.shadows, level.telegraphs.view, level.sorted, level.bars);
     level.view.visible = false;
     level.room = def.build({ atlases: this.atlases, world, ground, shadows: level.shadows, sorted: level.sorted, time: () => this.time });
+    this.makeBoss(level);
     return level;
   }
 
@@ -596,6 +654,7 @@ export class Game {
     this.updateCamera(dt);
     this.animateUnits(dt);
     this.updateCamps();
+    this.updateBoss(dt);
     this.updateEffects(dt);
     this.updateHits();
     this.updateHealth(dt);
@@ -612,6 +671,7 @@ export class Game {
     } else this.level.room!.update({ dt, time: this.time, view, player: { x: this.player.x, y: this.player.y } });
     this.updateMotes(dt);
     this.updateSparkles(dt, view);
+    this.updateGemFlights(dt);
     this.updateTravel(dt);
     if (this.deathScene && !this.deathScene.update(dt, this.app.screen.width, this.app.screen.height)) this.deathScene = null;
     // The effects belong to the islands, but for the grade, which is the camera's.
@@ -657,8 +717,13 @@ export class Game {
     this.stuns.clear();
     for (const u of this.hits.keys()) { u.sprite.tint = 0xffffff; this.positionUnit(u); }
     this.hits.clear();
-    // What was chasing the player loses it.
+    // What was chasing the player loses it; a boss fight left half done waits for the next visit.
     for (const u of from.units) { u.awake = undefined; if (u.bar) u.bar.view.visible = false; }
+    from.telegraphs.clear();
+    for (const f of this.gemFlights) f.g.destroy();
+    this.gemFlights = [];
+    if (from !== to && from.boss?.started && !from.boss.defeated) this.resetBoss(from);
+    this.stunnedUntil = 0;
     this.move = this.queued = null;
     from.view.visible = false;
     to.view.visible = true;
@@ -749,7 +814,7 @@ export class Game {
       }
       if (this.move) return;
     }
-    if (this.paused || this.travel) return;
+    if (this.paused || this.travel || this.time < this.stunnedUntil) return;
     let [dx, dy] = this.heldDirection();
     if (!dx && !dy) return;
     const { x, y } = this.tile;
@@ -757,7 +822,7 @@ export class Game {
     if (!this.world.walkable(x + dx, y + dy)) {
       if (dx && dy && this.world.walkable(x + dx, y)) dy = 0;
       else if (dx && dy && this.world.walkable(x, y + dy)) dx = 0;
-      else { if (dx) this.facing = dx; return; }
+      else { if (dx) this.facing = dx; this.bump(x + dx, y + dy); return; }
     }
     if (dx) this.facing = dx;
     this.tile = { x: x + dx, y: y + dy };
@@ -789,9 +854,12 @@ export class Game {
 
   /** Where the camera heads: above the player's feet, and in a room held over its middle and kept inside it. */
   private cameraTarget(): Point {
-    const px = this.player.x, py = this.player.y - B * 0.4, c = this.level.room?.camera;
+    let px = this.player.x, py = this.player.y - B * 0.4;
+    const c = this.level.room?.camera, foe = this.fightFocus();
+    // In a fight the view holds the boss too, over the middle of the two.
+    if (foe) { px = (px + foe.x) / 2; py = (py + foe.y - B * 0.4) / 2; }
     if (!c) return { x: px, y: py };
-    const { width, height } = this.app.screen, scale = (height / (VIEW_TILES * B)) * this.zoom;
+    const { width, height } = this.app.screen, scale = this.viewScale();
     const hw = width / 2 / scale, hh = height / 2 / scale, b = c.bounds, h = c.hold;
     let x = clamp(px, h.x0, h.x1), y = clamp(py, h.y0, h.y1);
     x = clamp(x, px - Math.max(0, hw - c.margin), px + Math.max(0, hw - c.margin));
@@ -801,14 +869,39 @@ export class Game {
     return { x, y };
   }
 
+  /** The boss body a fight's camera keeps in view, in world pixels: the nearest seen one. */
+  private fightFocus(): Point | null {
+    if (!this.fighting) return null;
+    let best: Point | null = null, far = Infinity;
+    for (const u of this.units) {
+      const f = u.foe;
+      if (!f || f.kind !== 'boss' || f.dead || f.hidden) continue;
+      const d = Math.hypot(u.x - this.player.x, u.y - this.player.y);
+      if (d < far) { far = d; best = { x: u.x, y: u.y }; }
+    }
+    return best;
+  }
+
+  private viewScale() { return (this.app.screen.height / (VIEW_TILES * B)) * this.zoom * this.fightZoom; }
+
   private updateCamera(dt: number) {
+    // A fight eases the view out until both the player and the boss fit, with room round them.
+    const foe = this.fightFocus(), { width, height } = this.app.screen;
+    let want = 1;
+    if (foe) {
+      const base = (height / (VIEW_TILES * B)) * this.zoom;
+      const dx = Math.abs(foe.x - this.player.x) + 6 * B, dy = Math.abs(foe.y - this.player.y) + 6 * B;
+      want = clamp(Math.min(width / (dx * base), height / (dy * base)), FIGHT_ZOOM, 1);
+    }
+    this.fightZoom += (want - this.fightZoom) * (1 - Math.exp(-dt * 2.5));
     const k = 1 - Math.exp(-dt * 7), target = this.cameraTarget();
     this.cam.x += (target.x - this.cam.x) * k;
     this.cam.y += (target.y - this.cam.y) * k;
-    const { width, height } = this.app.screen;
-    const scale = (height / (VIEW_TILES * B)) * this.zoom;
+    const scale = this.viewScale();
     this.camera.scale.set(scale);
-    this.camera.position.set(Math.round(width / 2 - (this.cam.x + this.fxShake.x) * scale), Math.round(height / 2 - (this.cam.y + this.fxShake.y) * scale));
+    this.kick *= Math.exp(-dt * 12);
+    const kx = this.kick > 0.004 ? (Math.random() * 2 - 1) * this.kick * B : 0, ky = this.kick > 0.004 ? (Math.random() * 2 - 1) * this.kick * B : 0;
+    this.camera.position.set(Math.round(width / 2 - (this.cam.x + this.fxShake.x + kx) * scale), Math.round(height / 2 - (this.cam.y + this.fxShake.y + ky) * scale));
   }
 
   private viewRect() {
@@ -853,7 +946,7 @@ export class Game {
 
   /** Casts toward a tile if the ability is ready; returns whether it went off. */
   cast(ability: Ability, tile: Point, at?: Point): boolean {
-    if (this.time < (this.readyAt.get(ability.id) ?? 0)) return false;
+    if (this.time < (this.readyAt.get(ability.id) ?? 0) || this.time < this.stunnedUntil) return false;
     const done = ability.kind === 'ground' ? this.castGround(ability, tile)
       : ability.kind === 'unit' ? this.castUnit(ability, tile, at)
       : ability.kind === 'attack' ? this.castAttack(ability, tile, at)
@@ -880,14 +973,24 @@ export class Game {
     };
   }
 
-  private campAt(x: number, y: number): Unit | undefined {
-    return this.units.find(u => u.entity && !u.dead && CAMPS.has(u.entity.sprite) && u.entity.x === x && u.entity.y === y);
+  private campAt(x: number, y: number, unseen = false): Unit | undefined {
+    return this.units.find(u => this.targetable(u, unseen) && u.entity!.x === x && u.entity!.y === y);
+  }
+
+  /** A camp, or a boss's body that is in play; `unseen` takes hidden ones too, as area spells do. */
+  private targetable(u: Unit, unseen = false): boolean {
+    const e = u.entity;
+    if (!e || u.dead) return false;
+    if (u.foe) return !u.foe.dead && !u.foe.invulnerable && (unseen || !u.foe.hidden);
+    return CAMPS.has(e.sprite);
   }
 
   /** Stars over a unit until the stun wears off; a second stun only extends it. */
   private stun(u: Unit) {
     if (u.dead) return;
+    if (u.foe) { this.hitFoe(u, 0, true); return; }
     this.wake(u);
+    this.callOff(u);
     const s = this.stuns.get(u);
     if (s) s.until = this.time + STUN_SECONDS;
     else this.stuns.set(u, { orbit: new StunOrbit(this.effectContext), until: this.time + STUN_SECONDS });
@@ -909,7 +1012,7 @@ export class Game {
     let target: Unit | null = null, best = Infinity;
     for (const u of this.units) {
       const e = u.entity;
-      if (!e || u.dead || !CAMPS.has(e.sprite) || Math.max(Math.abs(e.x - x), Math.abs(e.y - y)) > range || !this.visible[e.y * w.width + e.x]) continue;
+      if (!e || !this.targetable(u) || Math.max(Math.abs(e.x - x), Math.abs(e.y - y)) > range || !this.visible[e.y * w.width + e.x]) continue;
       let d = Math.hypot(e.x - click.x, e.y - click.y);
       if (at) {
         const f = u.frame, left = u.x / B - (u.sprite.scale.x < 0 ? f.width - f.anchorX : f.anchorX) / 40, top = u.y / B - f.anchorY / 40;
@@ -936,7 +1039,7 @@ export class Game {
     this.faceUnit(target);
     this.effects.push({
       effect: ability.effect(this.effectContext, this.centre(this.player), this.centre(target)), t: 0,
-      onImpact: () => { if (ability.damage) this.hit(target); if (ability.stun) this.stun(target); },
+      onImpact: () => { if (ability.damage) this.hit(target, this.damage(ability.id), this.gemScale(ability.id)); if (ability.stun) this.stun(target); },
     });
     return true;
   }
@@ -951,21 +1054,25 @@ export class Game {
     this.effects.push({
       effect, t: 0,
       onImpact: () => {
-        this.hit(target);
+        const damage = this.damage('attack');
+        this.hit(target, damage);
         if (stun) this.stun(target);
         if (ability.splash) for (const u of this.units)
-          if (u !== target && u.entity && !u.dead && CAMPS.has(u.entity.sprite) && Math.max(Math.abs(u.entity.x - e.x), Math.abs(u.entity.y - e.y)) <= 1) this.hit(u);
+          if (u !== target && this.targetable(u, true) && Math.max(Math.abs(u.entity!.x - e.x), Math.abs(u.entity!.y - e.y)) <= 1) this.hit(u, damage);
       },
     });
     return true;
   }
 
   /** The visualiser's melee lunge: the player's body eases toward the target, then springs back. */
-  private ram(to: Point): Effect {
-    const c = MELEE_RAM, u = this.player, dx = (to.x - this.tile.x) * B * c.distance, dy = (to.y - this.tile.y) * B * c.distance;
+  private ram(to: Point): Effect { return this.lunge(this.player, to, this.tile); }
+
+  /** The visualiser's melee lunge for any body, from `from` (its tile) toward `to`. */
+  private lunge(u: Unit, to: Point, from: Point = u.entity ?? this.tile): Effect {
+    const c = MELEE_RAM, player = u === this.player, dx = (to.x - from.x) * B * c.distance, dy = (to.y - from.y) * B * c.distance;
     const place = (d: number) => {
       // A champion swapped mid-lunge is gone.
-      if (u !== this.player) return;
+      if (player && u !== this.player) return;
       u.nudge = d ? { x: dx * d, y: dy * d } : undefined;
       this.positionUnit(u);
     };
@@ -1003,16 +1110,52 @@ export class Game {
   }
 
   /** A camp struck: it shakes, monsters flinch, and it loses a share of its health, dying at none. */
-  private hit(u: Unit) {
+  private hit(u: Unit, damage = 0, scale = 1) {
     if (u.dead) return;
+    if (u.foe) { this.hitFoe(u, damage, false); return; }
     this.wake(u);
     this.hits.set(u, this.time);
-    this.hurt(u, CAMP_HIT);
+    this.hurt(u, CAMP_HIT * scale);
     if (u.health!.hp > 0) return;
     u.dead = { at: this.time, unseen: 0 };
+    this.callOff(u);
     this.world.vacate(u.entity!);
     this.stuns.get(u)?.orbit.destroy();
     this.stuns.delete(u);
+    // A group cleared pays out its gems to the champion, as a capture would.
+    const group = u.group ?? [u];
+    if (group.every(m => m.dead)) this.takeGems(group);
+  }
+
+  /** Gems flying from a cleared group's camps to the player, counted as they arrive. */
+  private takeGems(group: Unit[]) {
+    const n = group.reduce((s, m) => s + (CAMP_GEMS[m.entity!.sprite] ?? 0), 0);
+    if (!n) return;
+    for (const m of group) for (let k = 0; k < Math.min(6, Math.ceil((CAMP_GEMS[m.entity!.sprite] ?? 0) / 4)); k++) {
+      const g = new Graphics().rect(-1.5, -1.5, 3, 3).fill(0xff9df2);
+      g.rotation = Math.PI / 4;
+      g.zIndex = 1e9;
+      this.sorted.addChild(g);
+      this.gemFlights.push({ g, from: { x: m.x + (Math.random() - 0.5) * B * 0.6, y: m.y - B * 0.4 }, t: -k * 0.06 - Math.random() * 0.1, lift: 0.6 + Math.random() * 0.8 });
+    }
+    this.gems += n;
+    this.callbacks.onGems?.(this.gems);
+  }
+
+  private updateGemFlights(dt: number) {
+    for (let i = this.gemFlights.length - 1; i >= 0; i--) {
+      const f = this.gemFlights[i];
+      f.t += dt / 0.65;
+      const t = clamp(f.t, 0, 1), e = t * t * (3 - 2 * t), to = { x: this.player.x, y: this.player.y - B * 0.5 };
+      f.g.visible = f.t > 0;
+      f.g.position.set(lerp(f.from.x, to.x, e), lerp(f.from.y, to.y, e) - Math.sin(Math.PI * t) * B * f.lift);
+      if (f.t >= 1) { f.g.destroy(); this.gemFlights.splice(i, 1); }
+    }
+  }
+
+  /** Prism's passive: each carried gem adds 1.5 Focus, so her spells hit camps that much harder. */
+  private gemScale(ability: string) {
+    return this.sprite === 'prism' && ability !== 'attack' ? (PRISM_FOCUS + 1.5 * this.gems) / PRISM_FOCUS : 1;
   }
 
   /** Takes `amount` of max health, the shield absorbing first, down to `floor`. */
@@ -1046,15 +1189,25 @@ export class Game {
     const w = this.world;
     for (const u of [...this.units, ...this.champions()]) {
       if (u.dead) { this.updateDead(u, dt); continue; }
+      const f = u.foe;
+      if (f) {
+        // A boss's body shows its own health; props and fallen ones show none.
+        const h = this.health(u);
+        h.hp = f.hp;
+        h.shield = f.shield;
+        h.hitAt = this.time;
+        if (f.kind !== 'boss' || f.dead || f.hidden || f.invulnerable) { settle(h, dt); if (u.bar) u.bar.view.visible = false; continue; }
+      }
       const h = u.health;
       if (!h) continue;
       if (h.shield && this.time >= h.shieldUntil) h.shield = 0;
-      if (h.hp < 1 && this.time - h.hitAt >= RECOVER) h.hp = 1;
+      // No healing back mid-fight.
+      if (h.hp < 1 && this.time - h.hitAt >= RECOVER && !f && !(this.fighting && !u.entity)) h.hp = 1;
       const shown = settle(h, dt) && (!u.entity || !this.fogEnabled || !!this.visible[u.entity.y * w.width + u.entity.x]);
       if (!shown) { if (u.bar) u.bar.view.visible = false; continue; }
       if (!u.bar) {
-        const camp = !!u.entity;
-        u.bar = new HealthBar(this.atlases, camp ? HEALTH_BAR.campColor : HEALTH_BAR.teamColor, camp ? HEALTH_BAR.campDamageColor : HEALTH_BAR.championDamageColor);
+        const camp = !!u.entity && !f;
+        u.bar = new HealthBar(this.atlases, camp ? HEALTH_BAR.campColor : f ? ENEMY_COLOR : HEALTH_BAR.teamColor, camp ? HEALTH_BAR.campDamageColor : HEALTH_BAR.championDamageColor);
         this.bars.addChild(u.bar.view);
       }
       u.bar.view.visible = true;
@@ -1119,26 +1272,67 @@ export class Game {
   private campAttack(u: Unit, target: Unit) {
     const name = target === this.player ? this.sprite : champion(this.champ)!.partner!;
     const damage = MONSTER_STATS[u.entity!.sprite].strength / BASE_HEALTH[name];
+    const slow = SLOW_ATTACKS[u.entity!.sprite];
+    if (slow) { this.slowAttack(u, target === this.player ? this.tile : this.partner!.tile, slow); return; }
     this.effects.push({
       effect: CAMP_ATTACKS[u.entity!.sprite](this.effectContext, this.centre(u), this.centre(target, true)), t: 0, owner: target,
       onImpact: () => {
         if (this.dead) return;
         this.hits.set(target, this.time);
         this.hurt(target, damage);
-        if (target.health!.hp <= 0) this.die(u);
+        if (target.health!.hp <= 0) this.die(u.entity!.sprite, MONSTER_NAMES[u.entity!.sprite]);
       },
     });
   }
 
   /** Killed by `killer`: the game pauses behind the death screen. Cassi and Issac fall together. */
-  private die(killer: Unit) {
+  /**
+   * The heavy camps' attacks, ours: thrown at where the champion stands when the camp phase comes, warned on the
+   * ground, and landing a windup later on whoever is still there. A golem's rock strikes one tile; a monolith's beam
+   * the whole line through the champion to the end of its range. Killing or stunning the camp first calls it off.
+   */
+  private slowAttack(u: Unit, at: Point, c: { windup: number; line: boolean }) {
+    const e = u.entity!, w = this.world, range = MONSTER_STATS[e.sprite].range;
+    const tiles = c.line ? lineTiles(e, at, range).filter(p => w.isLand(p.x, p.y) && !w.isWall(p.x, p.y)) : [at];
+    if (!tiles.length) return;
+    const end = tiles[tiles.length - 1];
+    const effect = CAMP_ATTACKS[e.sprite](this.effectContext, this.centre(u), { x: end.x, y: end.y + 0.22, offsetX: 0, offsetY: 0.42 });
+    // Started late, so it lands as the warning flashes.
+    this.effects.push({ effect, t: Math.min(0, effect.impactMs - c.windup * 1000), source: u });
+    this.level.telegraphs.add({
+      tiles, from: this.fightTime, at: this.fightTime + c.windup, color: DANGER, owner: u,
+      onStrike: () => {
+        if (this.dead) return;
+        for (const t of this.targets()) {
+          if (t.dashing || !onTiles(tiles, t.tile)) continue;
+          const body = t.partner ? this.partner!.unit : this.player, name = t.partner ? champion(this.champ)!.partner! : this.sprite;
+          this.hits.set(body, this.time);
+          this.hurt(body, MONSTER_STATS[e.sprite].strength / BASE_HEALTH[name]);
+          this.kick = Math.max(this.kick, 0.05);
+          if (body.health!.hp <= 0) { this.die(e.sprite, MONSTER_NAMES[e.sprite]); return; }
+        }
+      },
+    });
+  }
+
+  /** A camp's warnings and the attacks still winding up behind them, called off. */
+  private callOff(u: Unit) {
+    this.level.telegraphs.cancel(u, this.fightTime);
+    this.effects = this.effects.filter(f => f.source !== u || f.t >= 0 || (f.effect.dispose(), false));
+  }
+
+  /** Killed by `sprite`, which the death screen calls `name` (a boss's is a proper name). */
+  private die(sprite: string, name: string, proper = false) {
+    if (this.dead) return;
     this.dead = true;
     this.setPaused(true);
-    const c = champion(this.champ)!, monster = killer.entity!.sprite;
+    // Caught carrying them: they are gone.
+    if (this.gems) { this.gems = 0; this.callbacks.onGems?.(0); }
+    const c = champion(this.champ)!;
     this.deathScene?.view.destroy({ children: true });
-    this.deathScene = new DeathScene(this.atlases, c.partner ? [c.sprite, c.partner] : [c.sprite], monster, VOID_COLOR, BREATH_PERIOD);
+    this.deathScene = new DeathScene(this.atlases, c.partner ? [c.sprite, c.partner] : [c.sprite], sprite, VOID_COLOR, BREATH_PERIOD);
     this.app.stage.addChild(this.deathScene.view);
-    this.callbacks.onDeath({ champion: this.champ, plural: !!c.partner, verb: VERBS[this.deaths++ % VERBS.length], monster: MONSTER_NAMES[monster] });
+    this.callbacks.onDeath({ champion: this.champ, plural: !!c.partner, verb: VERBS[this.deaths++ % VERBS.length], monster: name, proper });
   }
 
   /** Back where the player started, at full health with every ability ready, and every monster asleep. */
@@ -1146,18 +1340,26 @@ export class Game {
     if (!this.dead) return;
     this.dead = false;
     this.deathScene?.leave();
-    if (this.level !== this.outdoor) this.switchLevel({ level: 'outdoor', ...this.spawn });
+    // In a boss's room, the fight is tried again from its door.
+    const lvl = this.level, boss = lvl.boss;
+    const entry = boss && lvl.room ? lvl.room.entry : boss?.started && boss.checkpoint ? boss.checkpoint : null;
+    if (entry) { this.resetBoss(lvl); this.switchLevel({ level: lvl.name, ...entry }); }
+    else {
+      if (boss?.started) this.resetBoss(lvl);
+      if (lvl !== this.outdoor) this.switchLevel({ level: 'outdoor', ...this.spawn });
+    }
     this.move = this.queued = null;
     this.empowered = false;
     this.readyAt.clear();
-    this.tile = { ...this.spawn };
+    this.stunnedUntil = 0;
+    this.tile = entry ? { x: entry.x, y: entry.y } : { ...this.spawn };
     this.facing = 1;
     const old = this.player;
     this.player = this.addUnit(this.sprite, this.tile.x, this.tile.y);
     this.dropUnit(old);
     this.setPartner(champion(this.champ)!.partner);
     for (const u of this.units) u.awake = undefined;
-    this.cam = { x: this.player.x, y: this.player.y - B * 0.4 };
+    this.cam = this.cameraTarget();
     this.updateFov(true);
     this.updatePrompt();
     this.setPaused(false);
@@ -1187,11 +1389,13 @@ export class Game {
     // From the caster's sprite centre, as the visualiser's origin; the feet sit 0.22 of a tile below the tile centre.
     const f = this.player.frame;
     const origin = { x, y: y + 0.22, offsetX: ((f.width / 2 - f.anchorX) / 40) * this.facing, offsetY: (f.anchorY - f.height / 2) / 40 };
-    const hit = this.units.filter(u => u.entity && !u.dead && CAMPS.has(u.entity.sprite) && tiles.some(t => t.x === u.entity!.x && t.y === u.entity!.y));
+    // Area spells strike unseen bodies too, as the game's do.
+    const hit = this.units.filter(u => this.targetable(u, true) && tiles.some(t => t.x === u.entity!.x && t.y === u.entity!.y));
+    const damage = this.damage(ability.id);
     this.effects.push({
       effect: ability.effect(this.effectContext, origin, tiles), t: 0,
       onImpact: () => {
-        for (const u of hit) { this.hit(u); if (ability.stun) this.stun(u); }
+        for (const u of hit) { this.hit(u, damage, this.gemScale(ability.id)); if (ability.stun) this.stun(u); }
         for (const m of this.fx) m.impact?.(tiles);
       },
     });
@@ -1204,7 +1408,11 @@ export class Game {
    */
   private dash(ability: DashAbility, click: Point): boolean {
     const w = this.world, from = this.tile;
-    const camp = (x: number, y: number) => { const id = w.entityAt(x, y); return id >= 0 && (CAMPS.has(w.entities[id].sprite) || !!BUILDINGS[w.entities[id].sprite]); };
+    const foes = new Set(this.units.filter(u => u.foe && !u.foe.hidden).map(u => u.entity));
+    const camp = (x: number, y: number) => {
+      const id = w.entityAt(x, y);
+      return id >= 0 && (CAMPS.has(w.entities[id].sprite) || !!BUILDINGS[w.entities[id].sprite] || foes.has(w.entities[id]));
+    };
     const seen = new Set([`${from.x},${from.y}`]);
     let frontier = [from], best: Point | null = null, bestScore = Infinity;
     const far = (p: Point) => Math.hypot(p.x - click.x, p.y - click.y);
@@ -1225,6 +1433,8 @@ export class Game {
     const p = this.player;
     if (best.x !== from.x) this.facing = Math.sign(best.x - from.x);
     this.tile = best;
+    // A dash slips through blows landing as it goes, and for a moment after.
+    this.dodgeUntil = this.time + DODGE;
     this.move = { fx: p.x, fy: p.y, tx: (best.x + 0.5) * B, ty: (best.y + 0.72) * B, t: 0, dur: DASH_MOTION.durationMs, dash: true };
     this.follow(from.x, from.y, DASH_MOTION.durationMs, true);
     this.fxMove(p.x, p.y, this.move.tx, this.move.ty, 'dash');
@@ -1240,14 +1450,14 @@ export class Game {
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const t = { x: at.x + dx, y: at.y + dy };
       if ((!dx && !dy) || !this.world.isLand(t.x, t.y)) continue;
-      const camp = this.campAt(t.x, t.y);
+      const camp = this.campAt(t.x, t.y, true);
       if (camp) hit.push(camp);
       tiles.push(t);
       targets.push(camp ? this.centre(camp) : { ...t, offsetX: 0, offsetY: 0 });
     }
     this.effects.push({
       effect: ruinSlam(this.effectContext, tiles, targets), t: 0,
-      onImpact: () => { for (const u of hit) { this.hit(u); this.stun(u); } },
+      onImpact: () => { const damage = this.damage('dash'); for (const u of hit) { this.hit(u, damage); this.stun(u); } },
     });
   }
 
@@ -1271,7 +1481,9 @@ export class Game {
       const age = this.time - at, done = age >= s.durationMs / 1000;
       const shake = chirp(age, s.durationMs / 1000, s.minDamageFraction, s.startHz, s.endHz) * s.amplitude * 40;
       u.sprite.position.x = u.x + (u.nudge?.x ?? 0) + Math.round(shake) * art;
-      if (u.entity && MONSTERS.has(u.entity.sprite)) u.sprite.tint = done ? 0xffffff : age < 0.09 ? 0xff4a4a : age < 0.18 ? 0xff9a9a : 0xffffff;
+      // Monsters, bosses and the player's own bodies flinch red.
+      const base = u.foe?.tint ?? 0xffffff;
+      if (!u.entity || u.foe || MONSTERS.has(u.entity.sprite)) u.sprite.tint = done ? base : age < 0.09 ? 0xff4a4a : age < 0.18 ? 0xff9a9a : base;
       if (done) this.hits.delete(u);
     }
   }
@@ -1285,6 +1497,272 @@ export class Game {
     this.shown = { character: this.sprite, steps };
     this.callbacks.onAbilities(abilities.map((a, i) => ({ id: a.id, name: a.name, input: a.input, icon: a.icon, step: steps[i] })));
   }
+
+  // ------------------------------------------------------------------ bosses
+
+  /** A room's boss, waiting: Mite in the coliseum, at the floor's far end from the door. */
+  private makeBoss(level: Level) {
+    if (level === this.outdoor) {
+      const lair = (this.lair ??= this.fishLair());
+      if (lair) { level.boss = new Fish(this.arenaFor(level), lair.home); level.boss.checkpoint = lair.checkpoint; }
+      return;
+    }
+    if (level.name !== 'coliseum' || !level.room) return;
+    const entry = level.room.entry, w = level.world;
+    let y = 0;
+    while (y < w.height && !w.walkable(entry.x, y)) y++;
+    level.boss = new Mite(this.arenaFor(level), { x: entry.x, y: y + 1 }, entry);
+  }
+
+  /** A fresh boss in place of one fought: its bodies leave, its warnings go. */
+  private resetBoss(level: Level) {
+    const boss = level.boss;
+    if (!boss || boss.defeated) return;
+    boss.dispose(this.arenaFor(level));
+    level.telegraphs.clear();
+    for (const f of this.fading.filter(f => f.level === level)) this.dropFoe(f);
+    this.fading = this.fading.filter(f => f.level !== level);
+    level.boss = undefined;
+    this.makeBoss(level);
+  }
+
+  private get fighting() { const b = this.level.boss; return !!b && b.started && !b.defeated; }
+
+  /** Called once the reveal has played. */
+  endReveal() {
+    const boss = this.level.boss;
+    this.setPaused(false);
+    if (boss && !boss.started) boss.start(this.arenaFor(this.level));
+  }
+
+  private updateBoss(dt: number) {
+    const level = this.level, boss = level.boss, live = !this.paused && !this.dead && !this.travel;
+    if (live) this.fightTime += dt;
+    level.telegraphs.update(this.fightTime);
+    if (boss && live) {
+      const arena = this.arenaFor(level);
+      if (!boss.started && boss.wakes(this.tile)) {
+        if (this.revealed.has(level.name) || !this.callbacks.onReveal) boss.start(arena);
+        else {
+          this.revealed.add(level.name);
+          this.setPaused(true);
+          this.callbacks.onReveal(boss.reveal);
+        }
+      } else boss.update(arena, dt);
+      // Out of sight of every body long enough, the fight is off; a boss that keeps up keeps it on.
+      if (boss.started && !boss.defeated) {
+        const seen = boss.foes.some(f => !f.dead && !f.hidden && this.visible[f.entity.y * level.world.width + f.entity.x]);
+        this.unseenFor = seen ? 0 : this.unseenFor + dt;
+        if (this.unseenFor >= FIGHT_LOST) { this.unseenFor = 0; this.resetBoss(level); }
+      } else this.unseenFor = 0;
+    }
+    this.updateFoes();
+    // A reset fight has a fresh boss by now.
+    this.updateBossBar(level.boss);
+  }
+
+  private updateBossBar(boss?: Boss) {
+    const bar = boss?.bar() ?? null, key = bar ? `${bar.hp.toFixed(3)},${bar.lives},${bar.stacks},${bar.shield.toFixed(3)},${bar.name}` : '';
+    if (key !== this.shownBar) { this.shownBar = key; this.callbacks.onBoss?.(bar); }
+  }
+
+  private foeUnit(level: Level, foe: Foe) { return level.units.find(u => u.foe === foe); }
+
+  private arenaFor(level: Level): Arena {
+    const known = this.arenas.get(level);
+    if (known) return known;
+    const game = this;
+    const arena: Arena = {
+      get time() { return game.fightTime; },
+      world: level.world,
+      get ctx() { return game.effectContext; },
+      telegraphs: level.telegraphs,
+      targets: () => game.targets(),
+      spawn: (sprite, tile, maxHealth, kind = 'boss', label = '') => {
+        const e = level.world.add({ sprite, x: tile.x, y: tile.y });
+        const foe = new Foe(e, maxHealth, kind, label), u = game.addUnit(sprite, tile.x, tile.y, false, e, level);
+        u.foe = foe;
+        level.units.push(u);
+        return foe;
+      },
+      remove: foe => {
+        const u = game.foeUnit(level, foe);
+        foe.dead = true;
+        foe.channel = null;
+        level.world.vacate(foe.entity);
+        if (u) game.fading.push({ u, level, at: game.time });
+      },
+      move: (foe, to, seconds, dash = false) => game.moveFoe(level, foe, to, seconds, dash),
+      place: (foe, to) => game.moveFoe(level, foe, to, 0, false),
+      strike: (tiles, damage, by, stun) => {
+        let any = false;
+        for (const t of game.targets()) if (!t.dashing && onTiles(tiles, t.tile)) { game.hurtBody(t.partner ? game.partner!.unit : game.player, damage, by, stun); any = true; }
+        return any;
+      },
+      hurt: (t, damage, by) => game.hurtBody(t.partner ? game.partner!.unit : game.player, damage, by),
+      play: (effect, onImpact) => { if (game.level === level) game.effects.push({ effect, t: 0, onImpact }); else effect.dispose(); },
+      lunge: (foe, tile) => { const u = game.foeUnit(level, foe); if (u && game.level === level) game.effects.push({ effect: game.lunge(u, tile), t: 0, owner: u }); },
+      bubble: (foe, seconds) => {
+        const u = game.foeUnit(level, foe);
+        if (!u || game.level !== level) return;
+        const body: Caster = { frame: u.frame, get flip() { return Math.sign(u.sprite.scale.x) || 1; } };
+        game.effects.push({ effect: shieldBubble(seconds)(game.effectContext, game.centre(u, true), body), t: 0, owner: u });
+      },
+      centre: foe => { const u = game.foeUnit(level, foe); return u ? game.centre(u, true) : { ...foe.tile, offsetX: 0, offsetY: 0.4 }; },
+      targetCentre: t => game.centre(t.partner ? game.partner!.unit : game.player, true),
+      free: (x, y) => level.world.walkable(x, y) && (level.room?.arena?.(x, y) ?? true) && !game.targets().some(t => t.tile.x === x && t.tile.y === y),
+      crowd: kind => { const r = level.room; if (kind === 'roar' && r?.roar) r.roar(); else r?.cheer?.(); },
+      banner: (title, subtitle, victory) => game.callbacks.onBanner?.(title, subtitle, victory),
+      heal: amount => { for (const u of game.champions()) { const h = game.health(u); h.hp = Math.min(1, h.hp + amount); } },
+      shake: amount => { game.kick = Math.max(game.kick, amount); },
+    };
+    this.arenas.set(level, arena);
+    return arena;
+  }
+
+  /** The player's bodies as a boss sees them; none while dead. */
+  private targets(): Target[] {
+    if (this.dead) return [];
+    const list: Target[] = [{ tile: this.tile, hp: this.health(this.player).hp, dashing: this.time < this.dodgeUntil, partner: false }];
+    const f = this.partner;
+    if (f) list.push({ tile: f.tile, hp: this.health(f.unit).hp, dashing: this.time < this.dodgeUntil, partner: true });
+    return list;
+  }
+
+  /** A boss's blow on one of the player's bodies: `damage` of a 1000-health champion, scaled to this one's base health. */
+  private hurtBody(u: Unit, damage: number, by: Foe, stun = 0) {
+    if (this.dead) return;
+    const name = u === this.player ? this.sprite : champion(this.champ)!.partner!;
+    this.hits.set(u, this.time);
+    this.hurt(u, (damage * 1000) / BASE_HEALTH[name]);
+    this.kick = Math.max(this.kick, 0.03 + damage * 0.25);
+    if (stun > 0 && this.champ !== 'Marcella') {
+      // Marcella is immune to stuns, as in the game.
+      this.stunnedUntil = Math.max(this.stunnedUntil, this.time + stun);
+      const s = this.stuns.get(this.player);
+      if (s) s.until = this.stunnedUntil;
+      else this.stuns.set(this.player, { orbit: new StunOrbit(this.effectContext), until: this.stunnedUntil });
+    }
+    if (u.health!.hp <= 0) this.die(by.sprite, this.level.boss?.name ?? by.sprite, true);
+  }
+
+  /** A blow on a boss's body: its shield first, then health; its boss decides what follows. */
+  private hitFoe(u: Unit, damage: number, stun: boolean) {
+    const f = u.foe!, boss = this.level.boss;
+    if (f.dead || f.invulnerable) return;
+    if (damage > 0) {
+      this.hits.set(u, this.time);
+      const d = damage / f.maxHealth, absorbed = Math.min(f.shield, d);
+      f.shield -= absorbed;
+      f.hp = Math.max(0, f.hp - (d - absorbed));
+    }
+    const was = f.stunnedUntil;
+    boss?.hit(this.arenaFor(this.level), f, damage, stun);
+    if (f.stunnedUntil > was && f.stunnedUntil > this.fightTime) {
+      const until = this.time + (f.stunnedUntil - this.fightTime), s = this.stuns.get(u);
+      if (s) s.until = until;
+      else this.stuns.set(u, { orbit: new StunOrbit(this.effectContext), until });
+    }
+  }
+
+  private moveFoe(level: Level, foe: Foe, to: Point, seconds: number, dash: boolean) {
+    const w = level.world, e = foe.entity, from = foe.tile, u = this.foeUnit(level, foe);
+    w.vacate(e);
+    e.x = to.x;
+    e.y = to.y;
+    w.occupy(e);
+    if (to.x !== from.x) foe.facing = Math.sign(to.x - from.x);
+    if (!u) return;
+    const tx = (to.x + 0.5) * B, ty = (to.y + 0.72) * B;
+    if (seconds <= 0) { foe.motion = null; u.x = tx; u.y = ty; this.placeUnit(u, 0); return; }
+    foe.motion = { from: { x: u.x, y: u.y }, to: { x: tx, y: ty }, t0: this.fightTime, dur: seconds, dash, hop: dash ? 0 : 0.16 };
+    if (dash && level === this.level)
+      this.effects.push({ effect: dashTrail(this.effectContext, u.frame, foe.facing, { x: from.x, y: from.y + 0.22 }, { x: to.x, y: to.y + 0.22 }), t: 0 });
+  }
+
+  /** Boss bodies follow their motion and tint, hidden ones fade from view, and channels draw their rings. */
+  private updateFoes() {
+    const s = B / 40;
+    for (const u of this.units) {
+      const f = u.foe;
+      if (!f) continue;
+      const m = f.motion;
+      if (m) {
+        const t = Math.min(1, (this.fightTime - m.t0) / m.dur);
+        u.x = lerp(m.from.x, m.to.x, t);
+        u.y = lerp(m.from.y, m.to.y, t);
+        this.placeUnit(u, Math.sin(Math.PI * t) * B * m.hop);
+        if (t >= 1) f.motion = null;
+      }
+      u.sprite.scale.set(f.facing * s * f.scale, s * f.scale);
+      if (!this.hits.has(u)) u.sprite.tint = f.tint;
+      if (!f.dead) {
+        const want = f.hidden ? 0 : 1;
+        u.sprite.alpha += (want - u.sprite.alpha) * 0.18;
+        u.shadow.alpha = u.sprite.alpha;
+      }
+      let ring = this.rings.get(f);
+      if (f.channel && !f.dead) {
+        if (!ring) { ring = new Graphics(); this.rings.set(f, ring); this.level.shadows.addChild(ring); }
+        const c = f.channel, n = Math.min(1, (this.fightTime - c.from) / (c.until - c.from));
+        channelRing(ring, u.x, u.y - B * 0.22, n, c.color);
+      } else if (ring) { ring.destroy(); this.rings.delete(f); }
+    }
+    for (let i = this.fading.length - 1; i >= 0; i--) {
+      const f = this.fading[i], a = clamp(1 - (this.time - f.at) / DEATH_FADE, 0, 1);
+      f.u.sprite.alpha = f.u.shadow.alpha = Math.min(f.u.sprite.alpha, a);
+      if (f.u.bar) f.u.bar.view.visible = false;
+      if (a <= 0) { this.dropFoe(f); this.fading.splice(i, 1); }
+    }
+  }
+
+  private dropFoe(f: { u: Unit; level: Level }) {
+    const units = f.level.units, i = units.indexOf(f.u);
+    if (i >= 0) units.splice(i, 1);
+    this.stuns.get(f.u)?.orbit.destroy();
+    this.stuns.delete(f.u);
+    if (f.u.foe) { this.rings.get(f.u.foe)?.destroy(); this.rings.delete(f.u.foe); }
+    this.dropUnit(f.u);
+  }
+
+  /** Walking into an unseen boss body shows it, as acting onto a hidden unit's tile does in the game. */
+  private bump(x: number, y: number) {
+    const u = this.units.find(u => u.foe && !u.foe.dead && u.foe.hidden && u.entity!.x === x && u.entity!.y === y);
+    if (u) u.foe!.revealedUntil = this.fightTime + 2.5;
+  }
+
+  /**
+   * Fish's crew, waiting on the autumn island: the open tile with the most bush around it (Cassi hides in it) and
+   * room to fight, clear of the camps; and a checkpoint for retries, out of its sight.
+   */
+  private fishLair(): { home: Point; checkpoint: Point } | null {
+    const w = this.outdoor.world, island = w.islands[3];
+    if (!island) return null;
+    const camps = w.entities.filter(e => CAMPS.has(e.sprite) || e.label);
+    let best: Point | null = null, score = -Infinity;
+    for (let y = island.area.y0 + 4; y < island.area.y0 + island.area.height - 4; y++)
+      for (let x = island.area.x0 + 4; x < island.area.x0 + island.area.width - 4; x++) {
+        if (!w.walkable(x, y) || w.isBush(x, y) || camps.some(e => Math.max(Math.abs(e.x - x), Math.abs(e.y - y)) < 9)) continue;
+        let bush = 0, open = 0;
+        for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) {
+          if (w.isBush(x + i, y + j)) bush++;
+          if (Math.abs(i) <= 3 && Math.abs(j) <= 3 && w.walkable(x + i, y + j) && !w.isBush(x + i, y + j)) open++;
+        }
+        if (open < 26 || bush < 8) continue;
+        const s = Math.min(bush, 30) + open * 0.5 - Math.hypot(x - (island.area.x0 + island.area.width / 2), y - (island.area.y0 + island.area.height / 2)) * 0.2;
+        if (s > score) { score = s; best = { x, y }; }
+      }
+    if (!best) return null;
+    let checkpoint = best, far = 0;
+    for (let y = best.y - 12; y <= best.y + 12; y++) for (let x = best.x - 12; x <= best.x + 12; x++) {
+      const d = Math.max(Math.abs(x - best.x), Math.abs(y - best.y));
+      if (d >= 10 && d <= 12 && w.walkable(x, y) && !w.isBush(x, y) && d > far) { far = d; checkpoint = { x, y }; }
+    }
+    return { home: best, checkpoint };
+  }
+
+  /** What the player's ability deals to a boss, in the game's units. */
+  private damage(ability: string) { return abilityDamage(this.sprite, ability, this.health(this.player).hp, this.gems); }
 
   // ------------------------------------------------------------------ fog
 
