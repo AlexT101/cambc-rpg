@@ -1,6 +1,7 @@
 import type { Container, Filter, Renderer } from 'pixi.js';
 import type { Atlases, Frame } from '../atlas';
 import type { Entity, World } from '../world';
+import { buildCave, caveMouth, caveWorld } from './cave';
 import { buildColiseum, coliseumBuilding, coliseumWorld } from './coliseum';
 import { buildMuseum, museumBuilding, museumWorld } from './museum';
 
@@ -58,6 +59,10 @@ export interface RoomScene {
   trophy?(): void;
   /** A moment the camera frames along with the player, as it does a boss (world pixels), or null. */
   focus?(): { x: number; y: number } | null;
+  /** Walls block sight here, as outdoors: the player can only target what it can see. */
+  sight?: boolean;
+  /** A fight here is over and a fresh one waits: whatever it left in the room goes. */
+  reset?(): void;
 }
 
 /**
@@ -67,10 +72,12 @@ export interface RoomScene {
 export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): RoomScene }> = {
   coliseum: { world: coliseumWorld, build: buildColiseum },
   museum: { world: museumWorld, build: buildMuseum },
+  cave: { world: caveWorld, build: buildCave },
 };
 
 /** Buildings drawn in place of a character sprite, by `Entity.sprite`: a body sorted with the sprites and a ground shadow. */
 export const BUILDINGS: Record<string, (e: Entity) => { body: Container; shadow: Container; update?(time: number): void }> = {
   coliseum: coliseumBuilding,
   museum: museumBuilding,
+  cave: caveMouth,
 };

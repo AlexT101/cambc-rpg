@@ -147,11 +147,12 @@ export class Night {
   /**
    * `ambient`: the room's stone in greys, the share of the ambient each pixel gets, clear where there is none;
    * `wash`: the fires' light baked over the ground, added as it is; `px` world pixels an art pixel; `matter`: texture sources whose sprites in `effects` are lit, not lights
-   * (smoke, rubble, dash afterimages), the effects atlas only when the sprite is grey.
+   * (smoke, rubble, dash afterimages), the effects atlas only when the sprite is grey; `ambientColor` the ambient's
+   * colour at full share.
    */
   constructor(
     private renderer: Renderer, ambient: HTMLCanvasElement, wash: HTMLCanvasElement | null, private px: number,
-    private matter: { always: unknown; grey: unknown },
+    private matter: { always: unknown; grey: unknown }, private ambientColor = AMBIENT,
   ) {
     const w = (this.w = ambient.width), h = (this.h = ambient.height);
     this.rt = RenderTexture.create({ width: w, height: h, scaleMode: 'nearest' });
@@ -162,7 +163,7 @@ export class Night {
     const tex = Texture.from(ambient);
     tex.source.scaleMode = 'nearest';
     const stone = new Sprite(tex);
-    stone.tint = rgb(AMBIENT[0], AMBIENT[1], AMBIENT[2]);
+    stone.tint = rgb(ambientColor[0], ambientColor[1], ambientColor[2]);
     this.ambientData = ambient.getContext('2d')!.getImageData(0, 0, w, h).data;
     this.lights.addChild(stone);
     if (wash) {
@@ -213,7 +214,7 @@ export class Night {
   lightAt(x: number, y: number): number {
     const i = Math.max(0, Math.min(this.w - 1, Math.round(x / this.px))), j = Math.max(0, Math.min(this.h - 1, Math.round(y / this.px)));
     const k = (j * this.w + i) * 4, a = this.ambientData[k + 3] / 255, s = this.ambientData[k] / 255;
-    const out = [0, 1, 2].map(c => 1 - a + a * s * AMBIENT[c] + (this.washData ? (this.washData[k + c] / 255) * (this.wash?.alpha ?? 1) : 0));
+    const out = [0, 1, 2].map(c => 1 - a + a * s * this.ambientColor[c] + (this.washData ? (this.washData[k + c] / 255) * (this.wash?.alpha ?? 1) : 0));
     return rgb(out[0], out[1], out[2]);
   }
 

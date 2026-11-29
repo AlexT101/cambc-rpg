@@ -22,6 +22,8 @@ import { createFx, parseFx, type FxLayers, type FxModule, type FxUnit, type Move
 import { generateWorld, type Entity, type Portal, type World } from './world';
 import { Iris } from './iris';
 import { BUILDINGS, ROOMS, type RoomScene } from './rooms';
+import type { CaveScene } from './rooms/cave';
+import { BattleCats } from './combat/battlecats';
 import { Foe, type Arena, type Boss, type BossBar, type Reveal, type Target } from './combat/boss';
 import { abilityDamage } from './combat/damage';
 import { Fish } from './combat/fish';
@@ -247,7 +249,7 @@ export class Game {
   private gems = 0;
   /** Gold earned: kept through death, as in the game. */
   private gold = 0;
-  private gemFlights: { g: Graphics; from: Point; t: number; lift: number }[] = [];
+  private gemFlights: { g: Graphics; from: Point; t: number; lift: number; to?: () => Point }[] = [];
 
   constructor(private host: HTMLElement, private callbacks: GameCallbacks) {
     this.start().catch(e => {
@@ -720,7 +722,11 @@ export class Game {
       this.clouds.tilePosition.set(Math.round((this.time * 9) / px) * px, Math.round((this.time * 4) / px) * px);
       this.fog.update(dt, this.time, view);
       for (const b of this.buildings) b(this.time);
-    } else this.level.room!.update({ dt, time: this.time, view, player: { x: this.player.x, y: this.player.y } });
+    } else {
+      this.level.room!.update({ dt, time: this.time, view, player: { x: this.player.x, y: this.player.y } });
+      // Rubble comes and goes in a room with sight, so what the player sees is cast again each frame.
+      if (this.level.room!.sight) this.updateFov();
+    }
     this.updateMotes(dt);
     this.updateSparkles(dt, view);
     this.updateGemFlights(dt);
@@ -1184,22 +1190,25 @@ export class Game {
 
   /** Gems (pink diamonds) and gold (squares) flying from a cleared group's camps to the player. */
   private takeRewards(group: Unit[]) {
-    const gems = group.reduce((s, m) => s + (CAMP_GEMS[m.entity!.sprite] ?? 0), 0);
+    for (const m of group) this.flyLoot({ x: m.x, y: m.y }, CAMP_GEMS[m.entity!.sprite] ?? 0, CAMP_GOLD[m.entity!.sprite] ?? 0);
+  }
+
+  /**
+   * Gems and gold flying from a point (a body's feet, world pixels) as pink diamonds and gold squares: to the player,
+   * who takes them, or to `to` for show.
+   */
+  private flyLoot(from: Point, gems: number, gold: number, to?: () => Point) {
+    const bits = [...Array<number>(Math.min(to ? 12 : 6, Math.ceil(gems / 4))).fill(GEM_COLOR), ...Array<number>(Math.min(6, Math.ceil(gold / 10))).fill(GOLD_COLOR)];
+    bits.forEach((color, k) => {
+      const g = new Graphics().rect(-1.5, -1.5, 3, 3).fill(color);
+      if (color === GEM_COLOR) g.rotation = Math.PI / 4;
+      g.zIndex = 1e9;
+      this.sorted.addChild(g);
+      this.gemFlights.push({ g, from: { x: from.x + (Math.random() - 0.5) * B * 0.6, y: from.y - B * 0.4 }, t: -k * 0.05 - Math.random() * 0.1, lift: 0.6 + Math.random() * 0.8, to });
+    });
+    if (to) return;
     // Vesper Vale's passive: +33% gold.
-    const gold = group.reduce((s, m) => s + (CAMP_GOLD[m.entity!.sprite] ?? 0), 0) * (this.sprite === 'xayah' ? 1.33 : 1);
-    for (const m of group) {
-      const bits = [
-        ...Array<number>(Math.min(6, Math.ceil((CAMP_GEMS[m.entity!.sprite] ?? 0) / 4))).fill(GEM_COLOR),
-        ...Array<number>(Math.min(6, Math.ceil((CAMP_GOLD[m.entity!.sprite] ?? 0) / 10))).fill(GOLD_COLOR),
-      ];
-      bits.forEach((color, k) => {
-        const g = new Graphics().rect(-1.5, -1.5, 3, 3).fill(color);
-        if (color === GEM_COLOR) g.rotation = Math.PI / 4;
-        g.zIndex = 1e9;
-        this.sorted.addChild(g);
-        this.gemFlights.push({ g, from: { x: m.x + (Math.random() - 0.5) * B * 0.6, y: m.y - B * 0.4 }, t: -k * 0.05 - Math.random() * 0.1, lift: 0.6 + Math.random() * 0.8 });
-      });
-    }
+    gold *= this.sprite === 'xayah' ? 1.33 : 1;
     if (gems) { this.gems += gems; this.callbacks.onGems?.(this.gems); }
     if (gold) { this.gold += gold; this.callbacks.onGold?.(Math.floor(this.gold)); }
   }
@@ -1208,7 +1217,7 @@ export class Game {
     for (let i = this.gemFlights.length - 1; i >= 0; i--) {
       const f = this.gemFlights[i];
       f.t += dt / 0.65;
-      const t = clamp(f.t, 0, 1), e = t * t * (3 - 2 * t), to = { x: this.player.x, y: this.player.y - B * 0.5 };
+      const t = clamp(f.t, 0, 1), e = t * t * (3 - 2 * t), to = f.to?.() ?? { x: this.player.x, y: this.player.y - B * 0.5 };
       f.g.visible = f.t > 0;
       f.g.position.set(lerp(f.from.x, to.x, e), lerp(f.from.y, to.y, e) - Math.sin(Math.PI * t) * B * f.lift);
       if (f.t >= 1) { f.g.destroy(); this.gemFlights.splice(i, 1); }
@@ -1265,7 +1274,10 @@ export class Game {
       if (h.shield && this.time >= h.shieldUntil) h.shield = 0;
       // No healing back mid-fight.
       if (h.hp < 1 && this.time - h.hitAt >= RECOVER && !f && !(this.fighting && !u.entity)) h.hp = 1;
-      const shown = settle(h, dt) && (!u.entity || !this.fogEnabled || !!this.visible[u.entity.y * w.width + u.entity.x]);
+      // In a fight every body wears its bar, full or not, as in the visualiser: red for the boss's, blue for ours, so a
+      // boss body of the player's own champion still reads as the enemy.
+      const marked = this.fighting && (!!f || !u.entity);
+      const shown = (settle(h, dt) || marked) && (!u.entity || !this.fogEnabled || !this.level.fog || !!this.visible[u.entity.y * w.width + u.entity.x]);
       if (!shown) { if (u.bar) u.bar.view.visible = false; continue; }
       if (!u.bar) {
         const camp = !!u.entity && !f;
@@ -1384,7 +1396,7 @@ export class Game {
   }
 
   /** Killed by `sprite`, which the death screen calls `name` (a boss's is a proper name). */
-  private die(sprite: string, name: string, proper = false) {
+  private die(sprite: string, name: string, proper = false, verb?: string) {
     if (this.dead) return;
     this.dead = true;
     this.setPaused(true);
@@ -1394,7 +1406,7 @@ export class Game {
     this.deathScene?.view.destroy({ children: true });
     this.deathScene = new DeathScene(this.atlases, c.partner ? [c.sprite, c.partner] : [c.sprite], sprite, VOID_COLOR, BREATH_PERIOD);
     this.app.stage.addChild(this.deathScene.view);
-    this.callbacks.onDeath({ champion: this.champ, plural: !!c.partner, verb: VERBS[this.deaths++ % VERBS.length], monster: name, proper });
+    this.callbacks.onDeath({ champion: this.champ, plural: !!c.partner, verb: verb ?? VERBS[this.deaths++ % VERBS.length], monster: name, proper });
   }
 
   /** Back where the player started, at full health with every ability ready, and every monster asleep. */
@@ -1428,7 +1440,8 @@ export class Game {
     return {
       atlases: this.atlases,
       layer: this.level.room?.effectLayer?.() ?? this.sorted,
-      visible: p => !this.fogEnabled || !!this.visible[Math.round(p.y) * w.width + Math.round(p.x)],
+      // Only fog hides effects: a room's sight limits what the player can target, not what it sees drawn.
+      visible: p => !this.fogEnabled || !this.level.fog || !!this.visible[Math.round(p.y) * w.width + Math.round(p.x)],
     };
   }
 
@@ -1558,13 +1571,14 @@ export class Game {
 
   // ------------------------------------------------------------------ bosses
 
-  /** A room's boss, waiting: Mite in the coliseum, at the floor's far end from the door. */
+  /** A room's boss, waiting: Mite in the coliseum, at the floor's far end from the door; BattleCats in the cave. */
   private makeBoss(level: Level) {
     if (level === this.outdoor) {
       const lair = (this.lair ??= this.fishLair());
       if (lair) level.boss = new Fish(this.arenaFor(level), lair.home);
       return;
     }
+    if (level.name === 'cave' && level.room) { level.boss = new BattleCats(this.arenaFor(level), level.room as CaveScene); return; }
     if (level.name !== 'coliseum' || !level.room) return;
     const entry = level.room.entry, w = level.world;
     let y = 0;
@@ -1583,6 +1597,7 @@ export class Game {
     level.boss = undefined;
     // A fresh fight starts by day.
     level.room?.night?.(false, true);
+    level.room?.reset?.();
     this.makeBoss(level);
   }
 
@@ -1611,7 +1626,8 @@ export class Game {
       } else boss.update(arena, dt);
       // Out of sight of every body long enough, the fight is off; a boss that keeps up keeps it on.
       if (boss.started && !boss.defeated) {
-        const seen = boss.foes.some(f => !f.dead && !f.hidden && this.visible[f.entity.y * level.world.width + f.entity.x]);
+        // A room is left only by its door, which ends the fight anyway: in one, hiding from sight doesn't.
+        const seen = !!level.room || boss.foes.some(f => !f.dead && !f.hidden && this.visible[f.entity.y * level.world.width + f.entity.x]);
         this.unseenFor = seen ? 0 : this.unseenFor + dt;
         if (this.unseenFor >= FIGHT_LOST) { this.unseenFor = 0; this.resetBoss(level); }
       } else this.unseenFor = 0;
@@ -1622,7 +1638,7 @@ export class Game {
   }
 
   private updateBossBar(boss?: Boss) {
-    const bar = boss?.bar() ?? null, key = bar ? `${bar.hp.toFixed(3)},${bar.lives},${bar.stacks},${bar.shield.toFixed(3)},${bar.name}` : '';
+    const bar = boss?.bar() ?? null, key = bar ? `${bar.hp.toFixed(3)},${bar.lives},${bar.stacks},${bar.shield.toFixed(3)},${bar.name},${bar.bag?.have},${bar.bag?.full}` : '';
     if (key !== this.shownBar) { this.shownBar = key; this.callbacks.onBoss?.(bar); }
   }
 
@@ -1677,6 +1693,14 @@ export class Game {
       shake: amount => { game.kick = Math.max(game.kick, amount); },
       night: on => level.room?.night?.(on),
       trophy: () => level.room?.trophy?.(),
+      loot: (from, gems, gold, to) => {
+        if (game.level !== level) return;
+        const at = (p: Point) => ({ x: (p.x + 0.5) * B, y: (p.y + 0.72) * B });
+        const dest = !to ? undefined : to instanceof Foe ? () => { const u = game.foeUnit(level, to); return u ? { x: u.x, y: u.y - B * 0.5 } : at(to.tile); } : () => ({ x: at(to).x, y: at(to).y - B * 0.6 });
+        game.flyLoot(at(from), gems, gold, dest);
+      },
+      hitFoe: (foe, damage, stun) => { const u = game.foeUnit(level, foe); if (u && !foe.dead) game.hitFoe(u, damage, stun); },
+      defeat: (by, verb) => game.die(by.sprite, level.boss?.name ?? by.sprite, true, verb),
     };
     this.arenas.set(level, arena);
     return arena;
@@ -1818,7 +1842,7 @@ export class Game {
 
   private updateFov(snap = false) {
     const w = this.world;
-    if (!this.level.fog) { this.visible.fill(1); this.level.explored.fill(1); return; }
+    if (!this.level.fog && !this.level.room?.sight) { this.visible.fill(1); this.level.explored.fill(1); return; }
     this.visible.fill(0);
     computeFov(this.tile.x, this.tile.y, Math.ceil(SIGHT_RADIUS), (x, y) => !w.inBounds(x, y) || w.isWall(x, y), (x, y) => {
       if (!w.inBounds(x, y) || Math.hypot(x - this.tile.x, y - this.tile.y) > SIGHT_RADIUS) return;
@@ -1826,7 +1850,8 @@ export class Game {
       this.visible[i] = 1;
       this.level.explored[i] = 1;
     });
-    this.fog.retarget(this.level.explored, this.fogEnabled, snap);
+    // A room with sight has no fog to draw: walls only hide what can be targeted.
+    if (this.level.fog) this.fog.retarget(this.level.explored, this.fogEnabled, snap);
   }
 
   // ------------------------------------------------------------------ ambience

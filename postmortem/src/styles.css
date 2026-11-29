@@ -220,6 +220,15 @@ kbd {
 .boss-trail { background: #ffdc45; }
 .boss-fill { background: #e8534f; box-shadow: inset 0 calc(2 * var(--px)) 0 #f39a8c, inset 0 calc(-2 * var(--px)) 0 #b23a3a; }
 .boss-shield { background: #dce8ed; }
+/* A bag under the bar: a gem for each share it holds toward its goal, pulsing once it covers it. */
+.boss-bag { display: flex; justify-content: center; gap: calc(6 * var(--px)); }
+.boss-bag i {
+  width: calc(6 * var(--px)); height: calc(6 * var(--px)); transform: rotate(45deg); display: block;
+  border: var(--px) solid #6e3373; background: transparent;
+}
+.boss-bag i.on { background: #c063c3; border-color: #fc86ff; animation: ready 0.36s steps(3) both; }
+.boss-bag.full i.on { animation: bag-full 0.8s steps(2) infinite; }
+@keyframes bag-full { 50% { background: #fc86ff; border-color: #ffffff; } }
 
 /* A moment in a fight, written large. */
 .banner {

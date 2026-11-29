@@ -50,7 +50,7 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 | URL option | Effect |
 | --- | --- |
 | `?at=x,y` | Start tile (see [The world](#the-world)). |
-| `?room=coliseum` | Start in a room, at its door (see [Rooms](#rooms)): `coliseum`, `museum`. |
+| `?room=coliseum` | Start in a room, at its door (see [Rooms](#rooms)): `coliseum`, `museum`, `cave`. |
 | `?fog=0` | Fog off. |
 | `?boss=0` | No boss outdoors (Fish's crew). |
 | `?seed=N` | World seed. |
@@ -71,7 +71,7 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 | `wait:MS`, `shot` | Wait; shot now. |
 | `eval:<js>` | Print the result. |
 
-`window.game` is exposed for `eval:`, private fields included: `game.level.room.night(true)` (or `night(true, true)`, at once) and `game.level.room.trophy()` in the coliseum, `game.revealed.add('coliseum')` to skip its reveal, `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`, `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile, walkable or not). A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`. For fights: `game.level.boss` (its `state`, `ready` cooldowns), `game.hitFoe(u, damage, stun)` on a boss body's unit (`u.foe`), `game.hurtBody(game.player, 5, u.foe)` (kills), `game.wake(u)` for a camp.
+`window.game` is exposed for `eval:`, private fields included: `game.level.room.night(true)` (or `night(true, true)`, at once) and `game.level.room.trophy()` in the coliseum, `game.level.room.lights(false)` in the cave (its art unlit, as painted), `game.revealed.add('coliseum')` to skip its reveal, `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`, `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile, walkable or not). A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`. For fights: `game.level.boss` (its `state`, `ready` cooldowns; BattleCats' `bag`, `banking`, `mining`), `game.hitFoe(u, damage, stun)` on a boss body's unit (`u.foe`), `game.hurtBody(game.player, 5, u.foe)` (kills), `game.wake(u)` for a camp.
 
 ## The world
 
@@ -95,6 +95,7 @@ Code: `world.ts`.
 | The causeway's head | meadow | 117,53 |
 | The grove's clearing; the altar | meadow | 70,54; 79,71 |
 | East mesa, the court's south gate | barren | 178,68 |
+| The cave's mouth, on the mesa's north shore | barren | 182,52 |
 | North glacier | snow | 74,8 (crevasse), 109,19 (watchtower), 139,12 (floe) |
 | West crescent | autumn | 24,40 (north), 24,90 (elk pen), 22,66 (by Fish's crew) |
 | Shoals, the lighthouse | slate | 196,112 |
@@ -106,7 +107,7 @@ A wolf camp just over the start's neck sits at (100,86), (101,86) and (100,87): 
 
 Code: `rooms/`, `iris.ts`, `Game.ts`.
 
-The islands and each room are separate levels, each with its own `World`, layers, units and sight; only the one the player is in is shown and updated. A room has no land link to anything. An entity's `door` names the room it opens into (E within a tile of its footprint), and stepping onto one of the room's `World.exits` leads back out of that door, or to the exit's own `to`. Changing level closes a pixel-stepped iris on the player, swaps levels while the view is dark (a room is built then, on first entry), and opens it again on the far side. Rooms are lit throughout, with no fog. Their camera holds over the room's middle but keeps the player clear of the view's edges. In a room only the `grade` effect runs.
+The islands and each room are separate levels, each with its own `World`, layers, units and sight; only the one the player is in is shown and updated. A room has no land link to anything. An entity's `door` names the room it opens into (E within a tile of its footprint), and stepping onto one of the room's `World.exits` leads back out of that door, or to the exit's own `to`. Changing level closes a pixel-stepped iris on the player, swaps levels while the view is dark (a room is built then, on first entry), and opens it again on the far side. Rooms have no fog, and all but the cave are lit throughout; in the cave sight is shadowcast as outdoors, so its pillars and rubble block targeting. Their camera holds over the room's middle but keeps the player clear of the view's edges. In a room only the `grade` effect runs.
 
 **The coliseum** (`rooms/coliseum.ts`), entered from the 3x3 coliseum on the heartland's inner isle. `rooms/amphitheatre.ts` paints both at their own scales: the room on the ground's 25 px a tile, the building on the characters' 40.
 
@@ -126,6 +127,16 @@ The islands and each room are separate levels, each with its own `World`, layers
 - **Exhibits:** eight on two rows of plinths in the hall, and three on the dais behind ropes either side of the runner (the altar, floating, between Prism and Vesper Vale recast in bronze, by their tones' ranks so the two match). Each is the game's own art, under glass for items, with a plaque read with E; Willow introduces them. Their lines are our season's measured results, sourced in `research/`.
 - **Light:** three shafts of daylight from above, flickering slowly with dust turning in them; glow pools under the gems, gold and altar; glints on the crystals.
 - **Exit:** the foyer's south door.
+
+**The cave** (`rooms/cave.ts`; `rooms/cavern.ts` paints it), where BattleCats bank their gems, entered from a sandstone outcrop on the mesa's north shore.
+
+- **Mouth:** at the characters' 40 px a tile, as the other buildings: a crag of the coast cliffs' rock (their ramp, a soil band under a lip of the mesa's dry grass) in four tiers, each face lit flat by its facing to the islands' sun (tops lit, west faces mid, east and south dark) and shaded where a taller tier shadows it, with courses, sparse joints and four cracks; its cast shadow falls as the other buildings'. A deep arch opens in its south face, black inside, its lip and east jamb lit. Two gem clusters after the visualiser's gem sprite stand either side, glinting now and then.
+- **Plan:** a chamber of blobs (an apse to the north with the altar between two torches on posts, alcoves and bays round it), a tunnel down from the mouth, the largest connected floor kept. Five stalagmites stand on the floor as walls; eight gem clusters and three of gold at the walls' feet, where a face rises behind them.
+- **Painting:** at the ground's 25 px a tile, as a heightfield in the game's projection: cliffs at the back rising to a roof fading to black, the near walls cut low as a cutaway. The rock is warped Voronoi plates, lit from the west, south and above, seams two steps dark under a plate and one on its east, a lit lip at the top of each face. The floor is packed earth in broad fields a step apart with dithered rims, darker toward the walls; large flagstones paving the apse and a few patches, whole slabs lit on their north edge; pools with rims and reflections; pebbles in sparse clusters, scree under the walls; a few cracks; then despeckled, so no lone pixel remains; roots and lichen under the shaft. Gem crystals and gold nuggets are painted into the faces, each with points where it glints. Stalagmites are painted by hand: a column tapering to a blunt tip, ringed with ledges lit on top and shaded under, a shorter spire nearer, on a skirt of flowstone; small ones crowd the walls' feet.
+- **Light:** always dark, through the night light map (`rooms/night.ts`) in a cool slate ambient. A wash baked from each surface's point: the torches (posts by the altar, sconces on the bays' faces), a shaft of daylight through a break in the roof onto the floor's middle, the day at the tunnel's foot, the altar's violet, and a little from every gem and nugget in the walls. Over it, each fire's flickering pool, each standing cluster's pink or gold pool (out while it's broken), and Prism's own glow, fuller as her bag fills. The shaft draws as a banded beam with dust turning in it; drips fall into the pools and ripple; the fighters' shadows run from the torches. After the win the shaft swells.
+- **Rock:** falling rock gathers a shadow on its tile, drops in its last fifth of a second, throws dust, and lies as rubble (a wall: it blocks walking and sight) for 12 s before it crumbles. A quake shakes grit from the roof.
+- **Memento:** the floor under the shaft (`MEMENTO`, tile 20,14) is left clear for one; the win calls `trophy()`, which for now only swells the shaft.
+- **Exit:** the tunnel's foot.
 
 ## Controls
 
@@ -175,13 +186,13 @@ Every champion has the visualiser's basic attack, one per round (0.75 s): melee 
 
 ## Bosses
 
-Code: `combat/` (`boss.ts` the framework, `mite.ts`, `fish.ts`, `damage.ts`, `visuals.ts`), `Game.ts` (`makeBoss`, `arenaFor`, `updateBoss`, `updateFoes`), `App.tsx`.
+Code: `combat/` (`boss.ts` the framework, `mite.ts`, `fish.ts`, `battlecats.ts`, `damage.ts`, `visuals.ts`), `Game.ts` (`makeBoss`, `arenaFor`, `updateBoss`, `updateFoes`), `App.tsx`.
 
 A boss is a rival team's champions, scripted: its bodies (`Foe`s) are drawn and targeted as camps are, and its script moves them and lays warnings through its level's `Arena`. Each is built from what our replay studies found the team doing (`research/EXPERIMENTS.md`).
 
 - **Waking:** coming close plays its reveal once (a band sweeping across the dark with a slanted panel of splash art for each of the team's picks, sliding in one after another, and the team's name, draft-style), then the fight; retries skip it.
 - **Damage:** a player's blow deals its game damage (Strength, or the spell's multiple of Focus, `damage.ts`) over the body's health in the same units; a boss's blow is a share of a 1000-health champion, scaled by the champion's base health. Stuns on a boss last 1 s, call off what it was winding up, and leave it immune for 4 s.
-- **During a fight:** the boss bar shows across the top, the champion doesn't heal back, and the camera eases out (to 0.62×) to frame both the player and the nearest boss body. A fight with no boss body in sight for 5 s is off, and a fresh boss waits again. Moments are written large for 3 s; a win, in gold between two rules, for 6.
+- **During a fight:** the boss bar shows across the top, every body wears its health bar, full or not (red for the boss's, blue for the player's, as the visualiser marks teams, so a boss body of the player's own champion still reads as the enemy), the champion doesn't heal back, and the camera eases out (to 0.62×) to frame both the player and the nearest boss body. A fight with no boss body in sight for 5 s is off, and a fresh boss waits again; in a room only leaving ends it. Moments are written large for 3 s; a win, in gold between two rules, for 6.
 - **Dying** to a boss respawns at the start, as any death does; the boss waits again, fresh.
 
 **Mite** (coliseum), as its Vesper Vale, keeping to the floor (`RoomScene.arena`), never the passage:
@@ -194,6 +205,13 @@ A boss is a rival team's champions, scripted: its bodies (`Foe`s) are drawn and 
 - Cassi waits in the bushes, unseen unless a body of the player's is next to her or in her patch, or walks into her (then 2.5 s); area spells hit her anyway. She fires warned blue blasts, and a stun wave along a line that does no damage; found, she slips off to another patch;
 - Issac chases, charges along a warned line, and strikes twice; Heart of Ruin shields once hurt, slams down (3×3, stunning) on whoever hits the pair or is stunned, and hits harder as its health falls;
 - one pick, two bodies: when Cassi or Issac falls both do. The fight is won only once both picks are down, the pair and Heart of Ruin. Each falls once, the other fights on alone, and the boss bar shows their health together and a diamond for each pick standing. The crew chases no further than 18 tiles from its ground.
+
+**BattleCats** (the cave), as Prism, Heart of Ruin and Marcella, the fixed draft and Prism bank our reverse-engineering found (`research/EXPERIMENTS.md`, 2026-11-12):
+- Prism mines the gem clusters (a 3-round channel, 7 gems each into her bag) and keeps every gem: each is +1.5 Focus, so her spells hit harder and her glow grows. Her bag shows under the boss bar as seven pink pips, one a cluster. Once it covers the goal (49), "Full bag": she walks to the altar and banks, a channel of 2 s per 10 gems. Damage doesn't stop it; a stun does (then she waits 4 s), and if it completes BattleCats win: the player is outbanked. Killing her spills her bag to the player. Breaking a cluster first takes its gems (and heals a little; gold clusters heal more and pay gold); clusters grow back after 30 s.
+- Prism's basic bolt goes to the lowest health, her spells to the nearest body: a warned 3×3 Barrage, and a stunning Beam down a warned line that needs a clear line of sight, so pillars and rubble are cover.
+- Heart of Ruin keeps by Prism and slams (warned 3×3, stunning) whoever comes near her; each slam brings down 3–5 warned rocks round its landing, after the stun has worn off, and hurt, one where its target stood. Rock hits anyone below, their own side too: a rock on Prism stuns her, and stops a bank. It shields once hurt and hits harder as its health falls; when it falls the roof comes down round it.
+- Marcella waits on dark tiles (light under `DARK`), unseen but for her eyes, unless a body of the player's is next to her. About three rounds after the player starts hitting a cluster or Prism, she dashes in along a warned line and slashes, then her reset blow stuns (warned on the tile), and she slips back into the dark; alone, she comes every 5 s. She is immune to stuns.
+- All three must fall, each once; the bar shows their health together and a diamond for each standing. The win calls the room's trophy.
 
 ## HUD
 

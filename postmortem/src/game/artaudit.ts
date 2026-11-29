@@ -7,6 +7,7 @@ import {
   bench, cloche, column, cushion, desk, FACADE, frame, hourglassFrames, P as GALLERY_P, paintFacade, paintGallery, planter, plinth, rope,
   stanchion, W as GALLERY_W,
 } from './rooms/gallery';
+import { cavePlan, paintCave, paintMouth, rubble, stalagmite } from './rooms/cavern';
 import { banner, brazier, canopy, flameFrames, pennantFrames, statue, tablet, torch } from './rooms/props';
 
 /**
@@ -81,6 +82,15 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('column', column(40));
   prop('frame', frame(20, 20));
   prop('museum tablet', tablet('MUSEUM'));
+
+  // The cave: its painted floor and walls, and the rock standing on them.
+  const caveArt = paintCave(cavePlan()), cave = image(caveArt.base), cSpots = orphans(cave);
+  const caveFloor = (x: number, y: number) => { const g = caveArt.groundY[y * cave.width + x]; return g >= 0 && !caveArt.height[g * cave.width + x]; };
+  out.push({ name: 'cave', image: cave, spots: cSpots, checks: { orphans: cSpots.length, 'floor orphans': orphans(cave, caveFloor).length } });
+  prop('stalagmite', stalagmite(25, 40, 52), false);
+  prop('small stalagmite', stalagmite(13, 18, 300), false);
+  prop('rubble', rubble(90), false);
+  prop('cave mouth', paintMouth().body, false);
 
   const ring = channelPixels(0.4), img = new ImageData(ring.w, ring.h);
   for (const [px, c] of [...ring.dim.map(p => [p, 0x555555] as const), ...ring.lit.map(p => [p, 0xffffff] as const)]) {

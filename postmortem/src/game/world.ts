@@ -477,7 +477,7 @@ function building(w: World, sprite: string, x: number, y: number, bw: number, bh
 
 /**
  * A dry mesa: the monolith in a square walled court with a gate in each side, a ruined hall of pillars to the
- * north-west, scrub and a few camps.
+ * north-west, scrub, a few camps, and the mouth of a cave to the north.
  */
 function mesa(w: World, r: Island, seed: number) {
   const at = (x: number, y: number) => ({ x: r.x0 + x, y: r.y0 + y });
@@ -517,6 +517,8 @@ function mesa(w: World, r: Island, seed: number) {
   place('elk', K.x + 14, K.y - 5);
   camp('wolf', r.x0 + 12, r.y0 + 34, [[0, 0], [1, 0]]);
   camp('gold-cluster', r.x0 + 38, r.y0 + 38, [[0, 0], [1, 0], [0, 1]]);
+  // The cave's mouth, north of the court, its back to the north shore.
+  building(w, 'cave', r.x0 + 31, r.y0 + 9, 3, 2, { label: 'Cave', door: 'cave' });
 }
 
 /**

@@ -43,7 +43,11 @@ export class Foe {
 export interface Target { tile: Point; hp: number; dashing: boolean; partner: boolean }
 
 /** What the HUD shows of a boss: its name, its health, its lives left, and any stacks it holds. */
-export interface BossBar { name: string; hp: number; trail?: number; lives: number; livesMax: number; stacks: number; shield: number }
+export interface BossBar {
+  name: string; hp: number; trail?: number; lives: number; livesMax: number; stacks: number; shield: number;
+  /** A bag filling toward a goal, as a row of pink gems under the bar; `full` pulses them. */
+  bag?: { have: number; need: number; full: boolean };
+}
 
 /**
  * A full-screen reveal, draft-style: a panel of splash art per pick, side by side, and the team's name. `crop` puts the
@@ -89,6 +93,15 @@ export interface Arena {
   /** A room's night falls or lifts; a room's prize for the win arrives. */
   night(on: boolean): void;
   trophy(): void;
+  /**
+   * Gems and gold flying off a tile: to the player, who takes them (the bag of a body it brought down, a cluster it
+   * broke), or to a body or a tile, for show (a cluster mined by the boss, a tribute).
+   */
+  loot(from: Point, gems: number, gold: number, to?: Foe | Point): void;
+  /** A blow on a foe from its own side's surroundings (falling rock): as the player's would land, stun and all. */
+  hitFoe(foe: Foe, damage: number, stun: boolean): void;
+  /** The player loses without a killing blow (a race lost): the death screen, `verb` saying how. */
+  defeat(by: Foe, verb: string): void;
 }
 
 export interface Boss {

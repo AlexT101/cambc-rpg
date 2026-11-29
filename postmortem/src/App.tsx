@@ -268,7 +268,7 @@ function RevealCard({ reveal, onDone }: { reveal: Reveal; onDone: () => void }) 
   );
 }
 
-/** The boss's bar across the top: its name, the lives it has left as diamonds, any Greed stacks as gold ones. */
+/** The boss's bar across the top: its name, the lives it has left as diamonds, any Greed stacks as gold ones, a bag under it. */
 function BossBarView({ bar }: { bar: BossBar }) {
   const [trail, setTrail] = useState(bar.hp);
   useEffect(() => {
@@ -289,6 +289,11 @@ function BossBarView({ bar }: { bar: BossBar }) {
         <span className="boss-fill" style={{ width: `${bar.hp * 100}%` }} />
         {bar.shield > 0 && <span className="boss-shield" style={{ left: `${bar.hp * 100}%`, width: `${Math.min(1 - bar.hp, bar.shield) * 100}%` }} />}
       </div>
+      {bar.bag && (
+        <div className={bar.bag.full ? 'boss-bag full' : 'boss-bag'}>
+          {Array.from({ length: bar.bag.need }, (_, i) => <i key={i} className={i < bar.bag!.have ? 'on' : ''} />)}
+        </div>
+      )}
     </div>
   );
 }
