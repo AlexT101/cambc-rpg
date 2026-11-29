@@ -67,18 +67,31 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 
 ## The world
 
-169×94 tiles of islands, each a rectangle with its own `Theme` and baked ground. `World.seams` mark the land bridges, where one theme gives way to the next in ragged clumps. Generation, cliffs, foliage and fog sample noise relative to `World.origin` (the start island's corner), so adding land to the north or west reshapes nothing already there.
+Code: `world.ts`.
+
+210×122 tiles of islands over the void, laid out as an open-world map: a hub with landmarks, an island in each direction with its own feature, and loops rather than dead ends. Each island is a rectangle with its own `name`, `Theme` and baked ground. `World.seams` mark the land bridges between islands, where one theme gives way to the next in ragged clumps. Generation, cliffs, foliage and fog sample noise relative to `World.origin` (the heartland's corner), so adding land to the north or west reshapes nothing already there. `?theme=` repaints the islands in the order heartland, east, north, west, shoals.
+
+- **Start islet:** off the heartland's south coast on a short neck, with the spawn's 3x3 tiles (the visualiser's spawn decal, `World.spawn`), Tavi beside them, and two standing stones where the path leaves.
+- **Heartland** (meadow): the altar in its broken ring among ruins to the west, a grove of dense bush hiding a gem clearing to the north-west, and to the east a chasm ringing an inner isle. The 3x3 coliseum stands at the isle's middle in a colonnade. One causeway crosses the chasm from the north, kept by a golem; on the south, where you first meet the chasm, only a fallen bridge's abutments face each other across it.
+- **North glacier** (snow): two lobes split by a crevasse with a bridge's stumps, a watchtower, and an ice floe out on a spit with a gem cache.
+- **West crescent** (autumn): curled round a cove, with a rampart along its spine and an elk pen. In the cove, on a spit, an isle of thicket round a clearing where Fish's crew waits (`World.landmarks.fish`).
+- **East mesa** (barren): the monolith in a square walled court with a gate in each side, a ruined hall of pillars, and sinkholes pocking the south.
+- **Shoals** (slate): five islets strung on thin spits, from a long spit off the heartland's south-east point up to the mesa, and out to a walled lighthouse round a gem cache.
 
 | Place | Theme | `?at=` |
 | --- | --- | --- |
-| Start island, by Tavi | meadow | 82,78 |
-| The coliseum's door | meadow | 70,78 |
-| East island | barren | 141,62 |
-| North island | snow | 66,19 (crevasse), 100,18 (watchtower) |
-| West island | autumn | 20,40 (north), 20,78 (elk pen), 24,57 (by Fish's crew) |
-| Bridges east, north, west | | 106,64; 77,31; 42,60 |
+| Start islet, by Tavi | meadow | 90,115 |
+| The coliseum's door | meadow | 118,68 |
+| The chasm's south rim, at the fallen bridge | meadow | 118,76 |
+| The causeway's head | meadow | 117,53 |
+| The grove's clearing; the altar | meadow | 70,54; 79,71 |
+| East mesa, the court's south gate | barren | 178,68 |
+| North glacier | snow | 74,8 (crevasse), 109,19 (watchtower), 139,12 (floe) |
+| West crescent | autumn | 24,40 (north), 24,90 (elk pen), 22,66 (by Fish's crew) |
+| Shoals, the lighthouse | slate | 196,112 |
+| Bridges east, north, west; spits to the shoals | | 150,63; 85,40; 53,69; 147,98 and 173,85 |
 
-A wolf camp near the start sits at (91,73), (92,73) and (91,74): stand at 89,73 to test ranged attacks, 90,73 for melee.
+A wolf camp just over the start's neck sits at (100,86), (101,86) and (100,87): stand at 98,86 to test ranged attacks, 99,86 for melee.
 
 ## Rooms
 
@@ -86,7 +99,7 @@ Code: `rooms/`, `iris.ts`, `Game.ts`.
 
 The islands and each room are separate levels, each with its own `World`, layers, units and sight; only the one the player is in is shown and updated. A room has no land link to anything. An entity's `door` names the room it opens into (E within a tile of its footprint), and stepping onto one of the room's `World.exits` leads back out of that door, or to the exit's own `to`. Changing level closes a pixel-stepped iris on the player, swaps levels while the view is dark (a room is built then, on first entry), and opens it again on the far side. Rooms are lit throughout, with no fog. Their camera holds over the room's middle but keeps the player clear of the view's edges. In a room only the `grade` effect runs.
 
-**The coliseum** (`rooms/coliseum.ts`), entered from a 2x2 coliseum west of the start. `rooms/amphitheatre.ts` paints both at their own scales: the room on the ground's 25 px a tile, the building on the characters' 40.
+**The coliseum** (`rooms/coliseum.ts`), entered from the 3x3 coliseum on the heartland's inner isle. `rooms/amphitheatre.ts` paints both at their own scales: the room on the ground's 25 px a tile, the building on the characters' 40.
 
 - **Plan:** a heightfield of rings round an elliptical floor (podium, stepped tiers, an arcaded outer wall, a plaza, the cliff under it). It is drawn column by column from the front in the game's projection, lit by the visualiser's sun with cast shadows.
 - **Near side:** the near wall is cut low, as a game's cutaway, so the near stands show over it. The south half's structures are a separate overlay, drawn over anything on the floor behind them.
@@ -157,7 +170,7 @@ A boss is a rival team's champions, scripted: its bodies (`Foe`s) are drawn and 
 - below 40% health it dashes away and recalls (a clock ring at its feet, 5 rounds): any damage cancels it and stuns it, otherwise it returns at full health; once a life;
 - two lives: the first knockout is a bracket reset, after which its crew's Ryth in the loge drops stunning Sky Beams on the player every 5.5 s.
 
-**Intercontinental Fish** (autumn island, by the most bush clear of camps), as Cassi & Issac with Heart of Ruin:
+**Intercontinental Fish** (the autumn crescent's cove isle, in the clearing in its thicket), as Cassi & Issac with Heart of Ruin:
 - Cassi waits in the bushes, unseen unless a body of the player's is next to her or in her patch, or walks into her (then 2.5 s); area spells hit her anyway. She fires warned blue blasts, and a stun wave along a line that does no damage; found, she slips off to another patch;
 - Issac chases, charges along a warned line, and strikes twice; Heart of Ruin shields once hurt, slams down (3×3, stunning) on whoever hits the pair or is stunned, and hits harder as its health falls;
 - one pick, two bodies: when Cassi or Issac falls both do. The fight is won only once both picks are down, the pair and Heart of Ruin. Each falls once, the other fights on alone, and the boss bar shows their health together and a diamond for each pick standing. The crew chases no further than 18 tiles from its ground.

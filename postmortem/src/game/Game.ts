@@ -313,6 +313,7 @@ export class Game {
     view.addChild(groundMask, groundLayer);
 
     view.addChild(buildWallShadows(this.world));
+    view.addChild(this.buildSpawn());
     view.addChild(this.shadows, this.outdoor.telegraphs.view);
     this.buildClouds(coast);
     const onGround = layer(view);
@@ -492,6 +493,19 @@ export class Game {
     };
     draw();
     this.app.renderer.on('resize', draw);
+  }
+
+  /** The spawn's tiles, marked as the visualiser marks them: its decal on each, at the ground's 25 pixels a tile. */
+  private buildSpawn(): Container {
+    const c = new Container(), r = this.world.spawn, f = this.atlases.sprite('tiles', 'decal-spawntile');
+    for (let y = r.y0; y < r.y0 + r.height; y++) for (let x = r.x0; x < r.x0 + r.width; x++) {
+      const s = new Sprite(f.texture);
+      s.anchor.set(f.anchorX / f.width, f.anchorY / f.height);
+      s.scale.set(B / 25);
+      s.position.set((x + 0.5) * B, (y + 0.5) * B);
+      c.addChild(s);
+    }
+    return c;
   }
 
   /** The baked ground over a rect of art pixels, averaged down to one colour per art pixel, from the island at its middle. */
@@ -1741,28 +1755,10 @@ export class Game {
     if (u) u.foe!.revealedUntil = this.fightTime + 2.5;
   }
 
-  /**
-   * Fish's crew, waiting on the autumn island: the open tile with the most bush around it (Cassi hides in it) and
-   * room to fight, clear of the camps.
-   */
+  /** Fish's crew, waiting where the world puts them: the clearing in the cove isle's thicket, where Cassi hides. */
   private fishLair(): { home: Point } | null {
-    const w = this.outdoor.world, island = w.islands[3];
-    if (!island) return null;
-    const camps = w.entities.filter(e => CAMPS.has(e.sprite) || e.label);
-    let best: Point | null = null, score = -Infinity;
-    for (let y = island.area.y0 + 4; y < island.area.y0 + island.area.height - 4; y++)
-      for (let x = island.area.x0 + 4; x < island.area.x0 + island.area.width - 4; x++) {
-        if (!w.walkable(x, y) || w.isBush(x, y) || camps.some(e => Math.max(Math.abs(e.x - x), Math.abs(e.y - y)) < 9)) continue;
-        let bush = 0, open = 0;
-        for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) {
-          if (w.isBush(x + i, y + j)) bush++;
-          if (Math.abs(i) <= 3 && Math.abs(j) <= 3 && w.walkable(x + i, y + j) && !w.isBush(x + i, y + j)) open++;
-        }
-        if (open < 26 || bush < 8) continue;
-        const s = Math.min(bush, 30) + open * 0.5 - Math.hypot(x - (island.area.x0 + island.area.width / 2), y - (island.area.y0 + island.area.height / 2)) * 0.2;
-        if (s > score) { score = s; best = { x, y }; }
-      }
-    return best && { home: best };
+    const home = this.outdoor.world.landmarks.fish;
+    return home ? { home } : null;
   }
 
   /** What the player's ability deals to a boss, in the game's units. */

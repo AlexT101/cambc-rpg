@@ -24,14 +24,14 @@ export const ROOM: Geometry = {
 };
 const ROOM_STYLE: Style = { mini: false, storeys: [30, 28, 28], bay: 1.3, galleryBay: 1.25, aisles: 30 };
 
-/** The building outside: the same plan at 40 art pixels a tile (the characters' scale) on a 2 by 2 footprint. */
+/** The building outside: the same plan at 40 art pixels a tile (the characters' scale) on a 3 by 3 footprint. */
 const BUILDING: Geometry = {
-  P: 40, width: 5.4, height: 4, cx: 1.7, cy: 2.75, k: 0.68,
-  floor: 0.55, podium: 0.05, tiers: 4, tier: 0.17, gallery: 0.17, plaza: 2.6,
-  podiumH: 0.15, tierH: 0.2, galleryH: 0.3,
+  P: 40, width: 8.1, height: 6, cx: 2.55, cy: 4.1, k: 0.68,
+  floor: 0.82, podium: 0.08, tiers: 5, tier: 0.2, gallery: 0.26, plaza: 3.9,
+  podiumH: 0.22, tierH: 0.24, galleryH: 0.45,
   cliff: 0, seed: 12,
 };
-const BUILDING_STYLE: Style = { mini: true, storeys: [14, 13, 11], bay: 0.32, galleryBay: 0.26, aisles: 0, mainGate: true };
+const BUILDING_STYLE: Style = { mini: true, storeys: [21, 20, 16], bay: 0.48, galleryBay: 0.39, aisles: 0, mainGate: true };
 
 /** Champions in the stands: the roster's people, not its beasts or Tavi's cart, which would crowd out the rows. */
 const FANS = ['cassi', 'issac', 'ryth', 'xayah', 'prism', 'stella', 'vendetta', 'marcella', 'willow', 'ren'];
@@ -433,7 +433,7 @@ export function coliseumBuilding(e: Entity): { body: Container; shadow: Containe
     const art = paintAmphitheatre(g, BUILDING_STYLE);
     buildingArt = {
       body: canvasTexture(art.base), shadow: canvasTexture(art.shadow),
-      flags: [pennantFrames(10, BLUE), pennantFrames(10, TERRA)], glow: glowTexture(26, 12, 3, 1.4),
+      flags: [pennantFrames(10, BLUE), pennantFrames(10, TERRA)], glow: glowTexture(39, 18, 3, 1.4),
     };
   }
   const art = buildingArt;
@@ -456,7 +456,7 @@ export function coliseumBuilding(e: Entity): { body: Container; shadow: Containe
   shadow.addChild(glow);
   // Pennants round the top of the wall, on the far half where they stand clear of it.
   const flags: { s: Sprite; frames: Texture[]; phase: number }[] = [];
-  [-160, -125, -90, -55, -20].forEach((deg, i) => {
+  [-165, -140, -115, -90, -65, -40, -15].forEach((deg, i) => {
     const th = (deg * Math.PI) / 180, top = r.wallTop(th);
     const x = g.cx + r.R3 * 0.97 * Math.cos(th), y = g.cy + r.R3 * 0.97 * Math.sin(th) * g.k - top / g.P;
     const frames = art.flags[i % 2], s = artSprite(frames[0], 0, 11, g.P);

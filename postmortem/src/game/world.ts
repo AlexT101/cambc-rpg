@@ -1,5 +1,5 @@
 import { fbm, hash, rng } from './noise';
-import { AUTUMN, BARREN, MEADOW, SNOW, type Theme } from './themes';
+import { AUTUMN, BARREN, MEADOW, SLATE, SNOW, type Theme } from './themes';
 
 export const Tile = { Void: 0, Ground: 1, Wall: 2, Bush: 3 } as const;
 export type Tile = (typeof Tile)[keyof typeof Tile];
@@ -29,11 +29,15 @@ export interface Exit extends Rect { to?: Portal }
 
 export interface Rect { x0: number; y0: number; width: number; height: number }
 
+export interface Point { x: number; y: number }
+
 /**
  * A rectangle of the world holding one island, painted in its own theme. Neighbours' rectangles overlap across the
  * land bridges between them, where `World.islandAt` decides which one owns each point.
  */
 export interface Island extends Rect {
+  /** Its part in the world: `heartland`, `east`, `north`, `west` or `shoals`. */
+  name: string;
   theme: Theme;
   /** The rectangle its land was shaped in; the island's own rectangle grows from it over its bridges' seams. */
   area: Rect;
@@ -53,9 +57,13 @@ export class World {
   readonly exits: Exit[] = [];
   readonly occupied: Int32Array;
   start = { x: 0, y: 0 };
+  /** The spawn's tiles, round the start: drawn as the game's spawn decals. */
+  spawn: Rect = { x0: 0, y0: 0, width: 0, height: 0 };
+  /** Where things wait, by name: `fish`, the tile Fish's crew holds. */
+  readonly landmarks: Record<string, Point> = {};
 
   /**
-   * @param origin The starting island's corner. Noise is sampled relative to it, so land added north or west of it
+   * @param origin The heartland's corner. Noise is sampled relative to it, so land added north or west of it
    * doesn't reshape or repaint anything that was already there.
    */
   constructor(readonly width: number, readonly height: number, readonly origin = { x: 0, y: 0 }) {
@@ -128,42 +136,61 @@ export class World {
   }
 }
 
-/** Gap between the first two islands' rectangles, in tiles. */
-const GAP = 5;
 /** A seam starts this far into a bridge from each end, and reaches this far past its sides. */
 const SEAM_INSET = 6;
 /** Bridges start and end this far inland of each coast, so their flared ends merge into the shore. */
 const INLAND = 8;
 
 /**
- * The world: the first island (ruined walls, bush patches, camps, an altar and Tavi's cart); east of it, a smaller
- * one in the finals' barren theme; north, a glacier in snow; west, a crescent in autumn. Each joins the first by a
- * neck of land.
+ * A neck's shape, in tiles: its half-width at the pinch, the extra half-width it flares to at each end, how far each
+ * shore wanders, and how far its line sways.
  */
-export function generateWorld(seed = 7, themes: Theme[] = [MEADOW, BARREN, SNOW, AUTUMN]): World {
-  // Laid out from the first island's corner, then shifted so every tile is in the world.
-  const first = island(0, 0, 72, 58, themes[0]);
-  const second = island(first.width + GAP, 9, 46, 40, themes[1] ?? BARREN);
-  const north = island(0, -32, 70, 32, themes[2] ?? SNOW);
-  const west = island(-46, -8, 38, 70, themes[3] ?? AUTUMN);
-  const all = [first, second, north, west];
+interface Neck { half: number; flare: number; wander: number; sway: number }
+const BROAD: Neck = { half: 2.1, flare: 2.6, wander: 2.6, sway: 1.1 };
+/** A spit between islets: walkable all the way, two tiles at its narrowest. */
+const THIN: Neck = { half: 1.4, flare: 1.8, wander: 1.2, sway: 0.7 };
+
+/**
+ * The world, round the heartland: a meadow with the altar's broken ring to the west and, to the east, a chasm
+ * ringing an inner isle where the coliseum stands. The start is an islet off its south coast. North is a glacier in
+ * snow, west a crescent in autumn curled round a cove and the isle in it, east a mesa in the finals' barren theme,
+ * and south-east a chain of slate islets that joins the mesa back to the heartland. Each joins its neighbours by
+ * necks of land.
+ */
+export function generateWorld(seed = 7, themes: Theme[] = [MEADOW, BARREN, SNOW, AUTUMN, SLATE]): World {
+  // Laid out from the heartland's corner, then shifted so every tile is in the world.
+  const heart = island('heartland', 0, 0, 90, 84, themes[0]);
+  const east = island('east', 96, 2, 50, 46, themes[1] ?? BARREN);
+  const north = island('north', 2, -38, 92, 32, themes[2] ?? SNOW);
+  const west = island('west', -54, -10, 48, 78, themes[3] ?? AUTUMN);
+  const shoals = island('shoals', 96, 54, 60, 30, themes[4] ?? SLATE);
+  const all = [heart, east, north, west, shoals];
   const left = Math.min(...all.map(i => i.x0)), top = Math.min(...all.map(i => i.y0));
   const right = Math.max(...all.map(i => i.x0 + i.width)), bottom = Math.max(...all.map(i => i.y0 + i.height));
   for (const i of all) { i.x0 -= left; i.y0 -= top; i.area = { x0: i.x0, y0: i.y0, width: i.width, height: i.height }; }
   const w = new World(right - left, bottom - top, { x: -left, y: -top });
   w.islands.push(...all);
-  firstIsland(w, first, seed);
-  secondIsland(w, second, seed + 1);
-  snowIsland(w, north, seed + 3);
-  autumnIsland(w, west, seed + 4);
+  heartland(w, heart, seed);
+  mesa(w, east, seed + 1);
+  glacier(w, north, seed + 3);
+  crescent(w, west, seed + 4);
+  const { A, B } = chain(w, shoals, seed + 7);
+
   const O = w.origin;
-  const east = landBridge(w, { x: O.x + 56, y: O.y + 32.5 }, { x: O.x + 85, y: O.y + 29.5 }, seed + 2);
-  // The north and west necks run between the facing coasts, a little askew.
-  const nx = O.x + 30, south = shore(w, nx, first.y0, 0, 1), up = shore(w, nx, north.y0 + north.height - 1, 0, -1);
+  // Rows and columns (from the heartland's corner) where the necks between the islands cross.
+  const ey = O.y + 25, ec = shore(w, heart.x0 + heart.width - 1, ey, -1, 0), ew = shore(w, east.x0, ey + 1, 1, 0);
+  // Shallow on the heartland's side, which the chasm comes close to.
+  const eastBridge = landBridge(w, { x: ec - 4, y: ey - 0.5 }, { x: ew + INLAND, y: ey + 1.5 }, seed + 2);
+  const nx = O.x + 30, south = shore(w, nx + 1, heart.y0, 0, 1), up = shore(w, nx, north.y0 + north.height - 1, 0, -1);
   const northBridge = landBridge(w, { x: nx - 0.5, y: up - INLAND }, { x: nx + 1.5, y: south + INLAND }, seed + 5, 'y');
-  const wy = O.y + 29, coast = shore(w, first.x0, wy, 1, 0), far = shore(w, west.x0 + west.width - 1, wy, -1, 0);
+  const wy = O.y + 31, coast = shore(w, heart.x0, wy, 1, 0), far = shore(w, west.x0 + west.width - 1, wy - 1, -1, 0);
   const westBridge = landBridge(w, { x: far - INLAND, y: wy - 1.5 }, { x: coast + INLAND, y: wy + 0.5 }, seed + 6);
-  for (const [a, b, bridge] of [[first, second, east], [north, first, northBridge], [west, first, westBridge]] as const) {
+  // Off the heartland's south-east point to the first islet, and down from the mesa to the second.
+  const sy = O.y + 53, point = shore(w, heart.x0 + heart.width - 1, sy, -1, 0);
+  const spit = landBridge(w, { x: point - 4, y: sy }, A, seed + 8, 'x', THIN);
+  const mx = B.x - 1, mesaFoot = shore(w, mx, east.y0 + east.height - 1, 0, -1);
+  const ramp = landBridge(w, { x: mx, y: mesaFoot - 4 }, B, seed + 9, 'y', THIN);
+  for (const [a, b, bridge] of [[heart, east, eastBridge], [north, heart, northBridge], [west, heart, westBridge], [heart, shoals, spit], [east, shoals, ramp]] as const) {
     const seam: Seam = {
       a: all.indexOf(a), b: all.indexOf(b), axis: bridge.axis, from: bridge.from + SEAM_INSET, to: bridge.to - SEAM_INSET,
       lo: bridge.lo - SEAM_INSET, hi: bridge.hi + SEAM_INSET,
@@ -175,8 +202,8 @@ export function generateWorld(seed = 7, themes: Theme[] = [MEADOW, BARREN, SNOW,
   return w;
 }
 
-function island(x0: number, y0: number, width: number, height: number, theme: Theme): Island {
-  return { x0, y0, width, height, theme, area: { x0, y0, width, height } };
+function island(name: string, x0: number, y0: number, width: number, height: number, theme: Theme): Island {
+  return { name, x0, y0, width, height, theme, area: { x0, y0, width, height } };
 }
 
 /** Grows an island's rectangle over a seam, a tile past each end. */
@@ -197,22 +224,26 @@ function shore(w: World, x: number, y: number, dx: number, dy: number): number {
 }
 
 /**
- * A neck of land from `a` to `b` along `axis`, drawn after both coasts: wide where it leaves each shore, pinched in
- * the middle, wandering a little, with scrub where it meets the land. Returns its span along and across it.
+ * A neck of land from `a` to `b` along `axis` (`a` on the low side), drawn after both coasts: wide where it leaves
+ * each shore, pinched in the middle, wandering a little, with scrub where it meets the land. It fills only void.
+ * Returns its span along and across it.
  */
-function landBridge(w: World, a: { x: number; y: number }, b: { x: number; y: number }, seed: number, axis: 'x' | 'y' = 'x') {
+function landBridge(w: World, a: Point, b: Point, seed: number, axis: 'x' | 'y' = 'x', neck: Neck = BROAD) {
   const [along, across] = axis === 'x' ? ['x', 'y'] as const : ['y', 'x'] as const;
   const s0 = Math.floor(a[along]), s1 = Math.ceil(b[along]), o = w.origin[along];
+  const at = (s: number, c: number) => (axis === 'x' ? [s, c] : [c, s]) as [number, number];
   let lo = Infinity, hi = -Infinity, first = Infinity, last = -Infinity;
+  const line: number[] = [];
   for (let s = s0; s <= s1; s++) {
     const u = (s - a[along]) / (b[along] - a[along]);
-    const mid = a[across] + (b[across] - a[across]) * (u * u * (3 - 2 * u)) + Math.sin(u * Math.PI * 2) * 1.1;
-    const half = 2.1 + 2.6 * Math.pow(Math.abs(2 * u - 1), 2.5);
+    const mid = a[across] + (b[across] - a[across]) * (u * u * (3 - 2 * u)) + Math.sin(u * Math.PI * 2) * neck.sway;
+    line.push(mid);
+    const half = neck.half + neck.flare * Math.pow(Math.abs(2 * u - 1), 2.5);
     // Each shore wanders on its own, so the neck isn't a ribbon.
-    const near = mid - half - (fbm((s - o) * 0.22, 3.1, seed, 3) - 0.5) * 2.6, far = mid + half + (fbm((s - o) * 0.22, 7.7, seed, 3) - 0.5) * 2.6;
+    const near = mid - half - (fbm((s - o) * 0.22, 3.1, seed, 3) - 0.5) * neck.wander, far = mid + half + (fbm((s - o) * 0.22, 7.7, seed, 3) - 0.5) * neck.wander;
     lo = Math.min(lo, Math.floor(near)); hi = Math.max(hi, Math.ceil(far));
     for (let c = Math.floor(near); c <= Math.ceil(far); c++) {
-      const [x, y] = axis === 'x' ? [s, c] : [c, s];
+      const [x, y] = at(s, c);
       if (c + 0.5 < near || c + 0.5 > far || w.isLand(x, y)) continue;
       const scrub = fbm((x - w.origin.x) * 0.25, (y - w.origin.y) * 0.25, seed + 99, 3) > 0.62 && Math.abs(2 * u - 1) > 0.5;
       w.set(x, y, scrub ? Tile.Bush : Tile.Ground);
@@ -222,6 +253,13 @@ function landBridge(w: World, a: { x: number; y: number }, b: { x: number; y: nu
   // Rounds the corners where the neck meets each shore, leaving the land it runs over alone.
   const box = { x0: first - 2, y0: lo - 2, width: last - first + 5, height: hi - lo + 5 };
   smoothLand(w, axis === 'x' ? box : { x0: box.y0, y0: box.x0, width: box.height, height: box.width }, 2);
+  // Smoothing can thin a narrow neck: its two middle tiles stay land, so it never breaks.
+  line.forEach((mid, k) => {
+    for (const c of [Math.floor(mid), Math.floor(mid + 0.5) === Math.floor(mid) ? Math.floor(mid) - 1 : Math.floor(mid) + 1]) {
+      const [x, y] = at(s0 + k, c);
+      if (!w.isLand(x, y)) w.set(x, y, Tile.Ground);
+    }
+  });
   return { axis, from: s0, to: s1, lo, hi };
 }
 
@@ -229,10 +267,10 @@ function landBridge(w: World, a: { x: number; y: number }, b: { x: number; y: nu
 interface Lobe { x: number; y: number; rx: number; ry: number }
 
 /**
- * A coastline in the island's rectangle: its lobes (by default one ellipse filling it) pushed around by noise of
- * `rough` amplitude at `scale`, with bays bitten out.
+ * A coastline in a rectangle: its lobes (by default one ellipse filling it) pushed around by noise of `rough`
+ * amplitude at `scale`, with bays bitten out. It keeps only its largest piece of land within the rectangle.
  */
-function shapeCoast(w: World, r: Island, seed: number, bays: { x: number; y: number; r: number }[], shape: { lobes?: Lobe[]; rough?: number; scale?: number } = {}) {
+function shapeCoast(w: World, r: Rect, seed: number, bays: { x: number; y: number; r: number }[], shape: { lobes?: Lobe[]; rough?: number; scale?: number } = {}) {
   const { rough = 0.7, scale = 0.07 } = shape;
   const lobes = shape.lobes ?? [{ x: r.x0 + r.width / 2, y: r.y0 + r.height / 2, rx: r.width * 0.45, ry: r.height * 0.45 }];
   for (let y = r.y0; y < r.y0 + r.height; y++) for (let x = r.x0; x < r.x0 + r.width; x++) {
@@ -246,10 +284,22 @@ function shapeCoast(w: World, r: Island, seed: number, bays: { x: number; y: num
   keepLargestIsland(w, r);
 }
 
+/** An islet: one ragged ellipse of new land, kept in one piece, leaving any land already near it alone. */
+function islet(w: World, l: Lobe, seed: number, rough = 0.5, scale = 0.12) {
+  const box = { x0: Math.floor(l.x - l.rx) - 1, y0: Math.floor(l.y - l.ry) - 1, width: Math.ceil(2 * l.rx) + 3, height: Math.ceil(2 * l.ry) + 3 };
+  const before = w.tiles.slice();
+  for (let y = box.y0; y < box.y0 + box.height; y++) for (let x = box.x0; x < box.x0 + box.width; x++) {
+    const dx = (x + 0.5 - l.x) / l.rx, dy = (y + 0.5 - l.y) / l.ry;
+    if (Math.hypot(dx, dy) + (fbm((x - w.origin.x) * scale, (y - w.origin.y) * scale, seed, 3) - 0.5) * rough < 0.86 && !w.isLand(x, y)) w.set(x, y, Tile.Ground);
+  }
+  smoothLand(w, box, 2);
+  keepLargestIsland(w, box, i => before[i] === Tile.Void);
+}
+
 /** Helpers for laying out an island's walls and camps. */
 function builder(w: World) {
   const ground = (x: number, y: number) => w.at(x, y) === Tile.Ground;
-  const wall = (x: number, y: number) => { if (ground(x, y)) w.set(x, y, Tile.Wall); };
+  const wall = (x: number, y: number) => { if (ground(x, y) && w.entityAt(x, y) < 0) w.set(x, y, Tile.Wall); };
   const line = (x0: number, y0: number, x1: number, y1: number, gaps: number[] = []) => {
     const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
     for (let i = 0; i <= n; i++) if (!gaps.includes(i)) wall(Math.round(x0 + ((x1 - x0) * i) / n), Math.round(y0 + ((y1 - y0) * i) / n));
@@ -267,63 +317,147 @@ function builder(w: World) {
     if (!at) throw new Error(`no room for ${sprite}`);
     return w.add({ sprite, x: at[0], y: at[1], ...extra });
   };
-  /** A camp group: one sprite on each offset from (x, y), facing alternately. */
-  const camp = (sprite: string, x: number, y: number, offsets: number[][]) =>
-    offsets.forEach(([dx, dy], i) => place(sprite, x + dx, y + dy, { flip: i % 2 === 1 }));
+  /**
+   * A camp group: one sprite on each offset from the free spot nearest (x, y) that has room for all of them, so
+   * they stay one group, facing alternately.
+   */
+  const camp = (sprite: string, x: number, y: number, offsets: number[][]) => {
+    const cx = Math.round(x), cy = Math.round(y);
+    for (let r = 0; r < 20; r++)
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !offsets.every(([ox, oy]) => free(cx + dx + ox, cy + dy + oy))) continue;
+        offsets.forEach(([ox, oy], i) => w.add({ sprite, x: cx + dx + ox, y: cy + dy + oy, flip: i % 2 === 1 }));
+        return;
+      }
+    throw new Error(`no room for ${sprite}s`);
+  };
   /** Bush patches: noise at `scale` above `threshold` on open ground, except where `clear` says. */
   const scrub = (r: Rect, seed: number, scale: number, threshold: number, clear: (x: number, y: number) => boolean) => {
     for (let y = r.y0; y < r.y0 + r.height; y++) for (let x = r.x0; x < r.x0 + r.width; x++) {
-      if (!ground(x, y) || clear(x, y)) continue;
+      if (!ground(x, y) || clear(x, y) || w.entityAt(x, y) >= 0) continue;
       if (fbm((x - w.origin.x) * scale, (y - w.origin.y) * scale, seed + 99, 3) > threshold) w.set(x, y, Tile.Bush);
     }
   };
-  return { ground, wall, line, near, place, camp, scrub };
+  /** A ring of wall round (cx, cy), radius `r` (tiles, Euclidean), open where `gap` says. */
+  const ring = (cx: number, cy: number, r: number, gap: (dx: number, dy: number) => boolean) => {
+    const n = Math.ceil(r) + 1;
+    for (let dy = -n; dy <= n; dy++) for (let dx = -n; dx <= n; dx++)
+      if (Math.round(Math.hypot(dx, dy)) === r && !gap(dx, dy)) wall(cx + dx, cy + dy);
+  };
+  return { ground, wall, line, near, place, camp, scrub, ring };
 }
 
-function firstIsland(w: World, r: Island, seed: number) {
-  const W = r.width, H = r.height;
+/**
+ * The heartland: the altar inside its broken ring, ruins and bush patches to the west; a grove in the north-west
+ * hiding a clearing; and in the east a chasm round an inner isle, the coliseum at its middle in a colonnade,
+ * crossed by one causeway from the north (a golem keeps its head) and the stumps of a fallen bridge on the south.
+ * The start is an islet off the south coast, on a short neck: a spawn's three by three tiles, and Tavi.
+ */
+function heartland(w: World, r: Island, seed: number) {
   const rand = rng(seed);
-  const cx = r.x0 + W / 2, cy = r.y0 + H / 2;
-  shapeCoast(w, r, seed, [[0.92, 0.35], [0.1, 0.62], [0.55, 0.06]].map(([bx, by]) => ({ x: r.x0 + bx * W, y: r.y0 + by * H, r: 5 + rand() * 4 })));
-  const { wall, line, near, place, scrub } = builder(w);
+  const at = (x: number, y: number) => ({ x: r.x0 + x, y: r.y0 + y });
+  const main: Rect = { x0: r.x0, y0: r.y0, width: 90, height: 64 };
+  shapeCoast(w, main, seed, [{ ...at(41, 0), r: 7 }, { ...at(0, 52), r: 7 }, { ...at(56, 63), r: 9 }, { ...at(4, 3), r: 7 }], {
+    lobes: [
+      { ...at(40, 34), rx: 33, ry: 25 },
+      // Round the chasm.
+      { ...at(64, 27), rx: 28, ry: 26 },
+      // The grove's.
+      { ...at(18, 18), rx: 16, ry: 13 },
+      // Where the start's neck lands, and the point the shoals' spit leaves from.
+      { ...at(34, 52), rx: 15, ry: 10 },
+      { ...at(73, 47), rx: 15, ry: 10 },
+    ],
+  });
+  const { ground, wall, line, place, camp, scrub } = builder(w);
+  const noise = (x: number, y: number, s: number) => fbm((x - w.origin.x) * 0.16, (y - w.origin.y) * 0.16, seed + s, 3) - 0.5;
+
+  // The chasm: a ring of void, thinner to the south, round the inner isle; the causeway crosses from the north.
+  const C = at(64, 28), cx = C.x + 0.5, cy = C.y + 0.5;
+  const rim = { rx: 14.5, ry: 11, dy: -1 }, isle = { rx: 8, ry: 6.2 };
+  const inChasm = (x: number, y: number, grow = 0) => Math.hypot((x + 0.5 - cx) / (rim.rx + grow), (y + 0.5 - cy - rim.dy) / (rim.ry + grow)) < 1;
+  for (let y = C.y - 16; y <= C.y + 16; y++) for (let x = C.x - 20; x <= C.x + 20; x++) {
+    const px = x + 0.5 - cx, py = y + 0.5 - cy;
+    const outer = Math.hypot(px / rim.rx, (py - rim.dy) / rim.ry) + noise(x, y, 11) * 0.36;
+    const inner = Math.hypot(px / isle.rx, py / isle.ry) + noise(x, y, 12) * 0.25;
+    const causeway = py < 0 && Math.abs(px - Math.sin(py * 0.45) * 0.8) < 1.5;
+    if (outer < 1 && inner > 1 && !causeway) w.set(x, y, Tile.Void);
+  }
+  smoothLand(w, { x0: C.x - 21, y0: C.y - 17, width: 43, height: 35 }, 1);
+  // The fallen bridge: its abutments on the isle's south edge and on the rim facing it, each on the last row
+  // with ground under both.
+  const both = (y: number) => ground(C.x - 1, y) && ground(C.x + 1, y);
+  let edge = C.y + 2;
+  while (w.isLand(C.x, edge + 1)) edge++;
+  let facing = edge + 1;
+  while (!w.isLand(C.x, facing) && facing < C.y + 16) facing++;
+  while (!both(edge) && edge > C.y + 2) edge--;
+  while (!both(facing) && facing < C.y + 16) facing++;
+  for (const y of [edge, facing]) { wall(C.x - 1, y); wall(C.x + 1, y); }
+
+  building(w, 'coliseum', C.x - 1, C.y - 1, 3, 3, { label: 'Coliseum', door: 'coliseum' });
+  // A colonnade round it, open to the causeway and to the door.
+  for (let k = 0; k < 14; k++) {
+    const a = ((2 * k + 1) / 14) * Math.PI;
+    if (Math.abs(Math.sin(a)) < 0.9) wall(Math.floor(cx + Math.cos(a) * 5.4), Math.floor(cy + Math.sin(a) * 4.3));
+  }
 
   // A broken ring of walls around the altar.
-  const ax = Math.round(cx), ay = Math.round(cy) - 2;
+  const A = at(25, 31), ax = A.x, ay = A.y;
   for (let i = 0; i < 40; i++) {
     const a = (i / 40) * Math.PI * 2;
     const gap = Math.abs(Math.sin(a * 2 + 0.4)) > 0.82 || (a > 1.2 && a < 1.9);
     if (!gap) wall(Math.round(ax + Math.cos(a) * 6.5), Math.round(ay + Math.sin(a) * 5.5));
   }
-  // Ruins scattered around.
-  line(ax - 20, ay - 12, ax - 11, ay - 12, [4]); line(ax - 20, ay - 12, ax - 20, ay - 5);
-  line(ax + 12, ay - 14, ax + 21, ay - 14); line(ax + 21, ay - 14, ax + 21, ay - 7, [3]);
-  line(ax - 16, ay + 10, ax - 9, ay + 10); line(ax - 9, ay + 10, ax - 9, ay + 15);
-  line(ax + 10, ay + 9, ax + 17, ay + 9, [2, 3]); line(ax + 17, ay + 9, ax + 17, ay + 4);
-  line(ax + 3, ay - 18, ax + 8, ay - 18);
-  for (let i = 0; i < 9; i++) {
-    const x = Math.round(cx + (rand() - 0.5) * W * 0.75), y = Math.round(cy + (rand() - 0.5) * H * 0.7);
-    if (Math.hypot(x - ax, y - ay) > 9) { wall(x, y); if (rand() < 0.6) wall(x + 1, y); }
+  // Ruins scattered around it.
+  line(ax - 19, ay - 4, ax - 12, ay - 4, [3]); line(ax - 19, ay - 4, ax - 19, ay + 3);
+  line(ax + 9, ay - 15, ax + 17, ay - 15); line(ax + 17, ay - 15, ax + 17, ay - 9, [3]);
+  line(ax - 14, ay + 11, ax - 7, ay + 11); line(ax - 7, ay + 11, ax - 7, ay + 16);
+  line(ax + 9, ay + 10, ax + 16, ay + 10, [2, 3]); line(ax + 16, ay + 10, ax + 16, ay + 5);
+  line(ax + 1, ay - 19, ax + 6, ay - 19);
+  for (let i = 0; i < 14; i++) {
+    const x = Math.round(r.x0 + 6 + rand() * 80), y = Math.round(r.y0 + 6 + rand() * 52);
+    if (Math.hypot(x - ax, y - ay) > 9 && !inChasm(x, y, 3)) { wall(x, y); if (rand() < 0.6) wall(x + 1, y); }
   }
-  // Bush patches, away from the altar.
-  scrub(r.area, seed, 0.16, 0.63, (x, y) => Math.hypot(x - ax, y - ay) < 8);
+
+  // The grove: dense bush thinning outward, round a clearing.
+  const G = at(16, 15);
+  for (let y = G.y - 11; y <= G.y + 11; y++) for (let x = G.x - 13; x <= G.x + 13; x++) {
+    const d = Math.hypot((x - G.x) / 12, (y - G.y) / 10);
+    if (ground(x, y) && d > 0.26 && d < 1 && noise(x, y, 21) + 0.5 > 0.28 + d * 0.32) w.set(x, y, Tile.Bush);
+  }
+  scrub(main, seed, 0.16, 0.63, (x, y) => Math.hypot(x - ax, y - ay) < 8 || inChasm(x, y, 1.5) || Math.hypot(x - G.x, y - G.y) < 4);
 
   place('altar', ax, ay, {
     label: 'Altar',
     lines: ['Gems only count once you tribute them here.', 'Carry them a little longer and Prism grows stronger. Get caught carrying them, and they are gone.'],
   });
-  for (const [dx, dy] of [[0, 0], [1, 0], [0, 1]]) place('gem-cluster', ax + 14 + dx, ay - 4 + dy);
-  for (const [dx, dy] of [[0, 0], [1, 0]]) place('gold-cluster', ax - 15 + dx, ay + 5 + dy);
-  for (const [dx, dy] of [[0, 0], [1, 0], [0, 1]]) place('wolf', ax + 9 + dx, ay + 14 + dy, { flip: dx > 0 });
-  place('elk', ax - 17, ay - 8);
-  place('golem-sprite', ax + 16, ay - 11);
-  const start = near(ax - 2, Math.round(cy + H * 0.3))!;
-  place('tavi', start[0] + 3, start[1] - 1, {
-    label: 'Tavi',
-    lines: ['Welcome to the first island, champion.', 'Walk with WASD or the arrow keys. The fog lifts wherever you can see.'],
+  camp('gem-cluster', G.x, G.y, [[0, 0], [1, 0]]);
+  camp('gold-cluster', ax - 13, ay + 6, [[0, 0], [1, 0]]);
+  camp('wolf', r.x0 + 47, r.y0 + 49, [[0, 0], [1, 0], [0, 1]]);
+  place('elk', ax - 16, ay - 9);
+  // The causeway's keeper.
+  place('golem-sprite', C.x - 4, C.y - 16);
+  camp('gem-cluster', r.x0 + 79, r.y0 + 51, [[0, 0], [1, 0], [0, 1]]);
+  camp('gold-cluster', r.x0 + 84, r.y0 + 14, [[0, 0], [0, 1]]);
+
+  // The start: an islet on a short neck below the south coast.
+  const S = at(36, 75);
+  islet(w, { x: S.x, y: S.y - 0.5, rx: 12.5, ry: 7 }, seed + 20);
+  const isletTop = shore(w, S.x, main.y0 + main.height, 0, 1), coast = shore(w, S.x, isletTop - 1, 0, -1);
+  landBridge(w, { x: S.x - 0.5, y: coast - 4 }, { x: S.x + 0.5, y: isletTop + 3 }, seed + 22, 'y');
+  // The spawn sits low on the islet, so the first view takes in its south coast and leads the eye north.
+  const P = { x: S.x, y: S.y + 2 };
+  w.spawn = { x0: P.x - 1, y0: P.y - 1, width: 3, height: 3 };
+  for (let y = P.y - 1; y <= P.y + 1; y++) for (let x = P.x - 1; x <= P.x + 1; x++) w.set(x, y, Tile.Ground);
+  w.start = { ...P };
+  // Two standing stones where the path leaves for the heartland.
+  wall(S.x - 2, isletTop + 1); wall(S.x + 2, isletTop + 1);
+  scrub({ x0: S.x - 14, y0: isletTop, width: 29, height: 16 }, seed + 23, 0.2, 0.6, (x, y) => Math.max(Math.abs(x - P.x), Math.abs(y - P.y)) < 4 || Math.abs(x - S.x) < 2);
+  place('tavi', P.x + 3, P.y - 1, {
+    flip: true, label: 'Tavi',
+    lines: ['Welcome to the islands, champion.', "Walk with WASD or the arrow keys. Up ahead you'll find plenty of gold and gems, but be wary of monsters and bosses as well."],
   });
-  w.start = { x: start[0], y: start[1] };
-  // West of the start, in the lee of the ruin's corner.
-  building(w, 'coliseum', start[0] - 11, start[1] - 2, 2, 2, { label: 'Coliseum', door: 'coliseum' });
 }
 
 /** A building on clear, open ground: the free footprint nearest (x, y) with a tile of open ground all round. */
@@ -339,28 +473,57 @@ function building(w: World, sprite: string, x: number, y: number, bw: number, bh
   throw new Error(`no room for ${sprite}`);
 }
 
-/** A dry, flatter island: a ruined gatehouse, scrub and a few camps. */
-function secondIsland(w: World, r: Island, seed: number) {
-  const W = r.width, H = r.height;
+/**
+ * A dry mesa: the monolith in a square walled court with a gate in each side, a ruined hall of pillars to the
+ * north-west, scrub and a few camps.
+ */
+function mesa(w: World, r: Island, seed: number) {
+  const at = (x: number, y: number) => ({ x: r.x0 + x, y: r.y0 + y });
+  shapeCoast(w, r.area, seed, [{ ...at(47, 5), r: 7 }, { ...at(6, 44), r: 6 }, { ...at(36, 46), r: 5 }, { ...at(0, 30), r: 5 }], {
+    lobes: [{ ...at(24, 21), rx: 24, ry: 20 }, { ...at(36, 33), rx: 13, ry: 12 }],
+    rough: 0.6,
+  });
+  const { wall, line, place, camp, scrub } = builder(w);
+  // The court: a square of wall, a three-tile gate in the middle of each side, a corner fallen here and there.
+  const K = at(28, 22), half = 6;
+  for (let dy = -half; dy <= half; dy++) for (let dx = -half; dx <= half; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== half || Math.min(Math.abs(dx), Math.abs(dy)) <= 1) continue;
+    if (hash(dx, dy, seed) < 0.12) continue;
+    wall(K.x + dx, K.y + dy);
+  }
+  // The hall: pillars on a three-tile grid, some fallen, under a broken north wall.
+  const H = at(7, 8);
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 5; i++) if (hash(i, j, seed + 1) > 0.22) wall(H.x + 3 * i, H.y + 3 * j);
+  line(H.x - 1, H.y - 2, H.x + 13, H.y - 2, [3, 4, 9, 13]);
+  // Sinkholes pocking the south: the ground fallen through, a tile or two across.
   const rand = rng(seed);
-  shapeCoast(w, r, seed, [[0.85, 0.2], [0.2, 0.9]].map(([bx, by]) => ({ x: r.x0 + bx * W, y: r.y0 + by * H, r: 4 + rand() * 3 })));
-  const cx = Math.round(r.x0 + W / 2), cy = Math.round(r.y0 + H / 2);
-  const { wall, place, scrub } = builder(w);
-  // A gatehouse: two short walls with a gap, and some broken pillars.
-  for (let i = -5; i <= 5; i++) if (Math.abs(i) > 1) wall(cx + i, cy - 4);
-  for (const [dx, dy] of [[-5, -3], [-5, -2], [5, -3], [5, -2], [-9, 5], [-9, 6], [-8, 6], [8, 4], [10, -7], [11, -7]]) wall(cx + dx, cy + dy);
-  scrub(r.area, seed, 0.2, 0.66, (x, y) => Math.hypot(x - cx, y - cy) < 6);
-  for (const [dx, dy] of [[0, 0], [1, 0], [0, 1]]) place('gold-cluster', cx + 9 + dx, cy + 7 + dy);
-  place('monolith', cx, cy - 1);
-  place('elk', cx - 12, cy - 3);
-  for (const [dx, dy] of [[0, 0], [1, 1]]) place('wolf', cx + 4 + dx, cy + 9 + dy, { flip: dx > 0 });
+  for (let n = 0, tries = 0; n < 9 && tries < 200; tries++) {
+    const x = r.x0 + 6 + rand() * 38, y = r.y0 + 26 + rand() * 16, rad = 1 + rand() * 1.3;
+    if (Math.max(Math.abs(x - K.x), Math.abs(y - K.y)) < half + 4) continue;
+    let ok = true;
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (!w.isLand(Math.floor(x) + dx, Math.floor(y) + dy)) ok = false;
+    if (!ok) continue;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const tx = Math.floor(x) + dx, ty = Math.floor(y) + dy;
+      if (Math.hypot(tx + 0.5 - x, (ty + 0.5 - y) * 1.2) < rad) w.set(tx, ty, Tile.Void);
+    }
+    n++;
+  }
+  scrub(r.area, seed, 0.2, 0.66, (x, y) => Math.max(Math.abs(x - K.x), Math.abs(y - K.y)) <= half + 2 || (x >= H.x - 1 && x <= H.x + 13 && y >= H.y - 2 && y <= H.y + 10));
+  place('monolith', K.x, K.y);
+  camp('gold-cluster', K.x + 3, K.y + 3, [[0, 0], [1, 0]]);
+  place('elk', K.x + 14, K.y - 5);
+  camp('wolf', r.x0 + 12, r.y0 + 34, [[0, 0], [1, 0]]);
+  camp('gold-cluster', r.x0 + 38, r.y0 + 38, [[0, 0], [1, 0], [0, 1]]);
 }
 
 /**
  * A glacier in two lobes, wide and low, split from the north by a crevasse: the stumps of a bridge that once
- * crossed it, a watchtower on the east lobe, sparse scrub, and a golem at the crack's foot.
+ * crossed it, a watchtower on the east lobe, sparse scrub, and a golem at the crack's foot. Off the east lobe, on a
+ * spit, an ice floe holds a cache of gems behind ridges of ice.
  */
-function snowIsland(w: World, r: Island, seed: number) {
+function glacier(w: World, isl: Island, seed: number) {
+  const r: Rect = { x0: isl.x0, y0: isl.y0, width: 72, height: isl.height };
   const W = r.width, H = r.height;
   const rand = rng(seed);
   const at = (fx: number, fy: number) => ({ x: r.x0 + fx * W, y: r.y0 + fy * H });
@@ -368,7 +531,7 @@ function snowIsland(w: World, r: Island, seed: number) {
     { ...at(0.53, 0.0), r: 6 }, { ...at(0.16, 0.97), r: 5 + rand() * 2 }, { ...at(0.99, 0.42), r: 4 + rand() * 2 },
   ], {
     lobes: [{ ...at(0.32, 0.5), rx: W * 0.31, ry: H * 0.44 }, { ...at(0.72, 0.58), rx: W * 0.23, ry: H * 0.36 }],
-    // Ice, smoothed by the wind: a gentler coast than the first island's.
+    // Ice, smoothed by the wind: a gentler coast than the heartland's.
     rough: 0.5, scale: 0.06,
   });
   const { ground, wall, line, place, camp, scrub } = builder(w);
@@ -398,20 +561,30 @@ function snowIsland(w: World, r: Island, seed: number) {
   line(tx + 3, ty - 2, tx + 3, ty + 3, [0]); line(tx - 3, ty + 3, tx + 3, ty + 3, [3, 4]);
   // A wall half-buried in drifts across the west lobe, showing through in stretches.
   line(r.x0 + Math.round(W * 0.08), r.y0 + Math.round(H * 0.7), r.x0 + Math.round(W * 0.42), r.y0 + Math.round(H * 0.82), [2, 3, 4, 8, 9, 12, 13, 14, 15, 19, 20, 22, 23, 24]);
+
+  // The floe, on a spit from the east lobe.
+  const F = { x: isl.x0 + 84, y: isl.y0 + 11 };
+  islet(w, { ...F, rx: 7.5, ry: 5.5 }, seed + 9, 0.45);
+  landBridge(w, { x: tx + 5, y: ty - 1 }, F, seed + 10, 'x', THIN);
+  line(F.x - 2, F.y - 2, F.x, F.y - 4); line(F.x + 2, F.y + 2, F.x + 4, F.y + 1);
+
   // Thin, low scrub: snow lies over most of it.
-  scrub(r.area, seed, 0.24, 0.69, (x, y) => Math.abs(x - tx) <= 4 && Math.abs(y - ty) <= 4);
+  scrub(isl.area, seed, 0.24, 0.69, (x, y) => (Math.abs(x - tx) <= 4 && Math.abs(y - ty) <= 4) || Math.hypot(x - F.x, y - F.y) < 4);
 
   place('golem-sprite', crack[len - 1] + 1, top + len + 1);
   camp('gem-cluster', tx - 1, ty - 1, [[0, 0], [1, 0], [0, 1], [1, 1]]);
   camp('wolf', r.x0 + W * 0.14, r.y0 + H * 0.45, [[0, 0], [1, 0], [1, 1]]);
   camp('gold-cluster', r.x0 + W * 0.55, r.y0 + H * 0.62, [[0, 0], [0, 1]]);
+  camp('gem-cluster', F.x, F.y, [[0, 0], [1, 0], [-1, 0]]);
 }
 
 /**
  * A long crescent, tall and narrow, curled round a deep cove on its west side and thick with scrub: a broken
- * rampart along its spine, an elk penned in the south, and gold strewn on the cove's shore.
+ * rampart along its spine, an elk penned in the south, and gold strewn on the cove's shore. In the cove's mouth,
+ * on a spit, an isle of dense thicket round a clearing, where Fish's crew waits.
  */
-function autumnIsland(w: World, r: Island, seed: number) {
+function crescent(w: World, isl: Island, seed: number) {
+  const r: Rect = { x0: isl.x0 + 10, y0: isl.y0, width: 38, height: isl.height };
   const W = r.width, H = r.height;
   const rand = rng(seed);
   const at = (fx: number, fy: number) => ({ x: r.x0 + fx * W, y: r.y0 + fy * H });
@@ -422,7 +595,7 @@ function autumnIsland(w: World, r: Island, seed: number) {
     // Crumbling earth: a more ragged coast than the others'.
     rough: 0.85, scale: 0.1,
   });
-  const { wall, line, place, camp, scrub } = builder(w);
+  const { ground, wall, line, place, camp, scrub } = builder(w);
 
   // The rampart: wall along the crescent's spine, broken every few tiles.
   const spine = [at(0.52, 0.12), at(0.74, 0.36), at(0.76, 0.62), at(0.56, 0.86)];
@@ -437,13 +610,52 @@ function autumnIsland(w: World, r: Island, seed: number) {
     const x = Math.round(r.x0 + W * (0.3 + rand() * 0.4)), y = Math.round(r.y0 + H * (0.1 + rand() * 0.8));
     wall(x, y);
   }
+
+  // The cove's isle: thicket round a clearing, on a spit to the crescent.
+  const L = { x: isl.x0 + 11, y: isl.y0 + 39 };
+  islet(w, { ...L, rx: 9.5, ry: 9 }, seed + 9, 0.6, 0.1);
+  landBridge(w, L, { x: L.x + 18, y: L.y - 2 }, seed + 10, 'x', THIN);
+  for (let y = L.y - 10; y <= L.y + 10; y++) for (let x = L.x - 10; x <= L.x + 10; x++) {
+    const d = Math.hypot(x - L.x, y - L.y);
+    if (ground(x, y) && d > 3.8 && fbm((x - w.origin.x) * 0.3, (y - w.origin.y) * 0.3, seed + 31, 3) > 0.36 - (d - 3.8) * 0.02) w.set(x, y, Tile.Bush);
+  }
+  w.landmarks.fish = L;
+
   // Dense scrub, kept off the pen.
-  scrub(r.area, seed, 0.15, 0.57, (x, y) => Math.abs(x - px) <= 4 && Math.abs(y - py) <= 3);
+  scrub(r, seed, 0.15, 0.57, (x, y) => Math.abs(x - px) <= 4 && Math.abs(y - py) <= 3);
 
   place('elk', px - 1, py);
   camp('gold-cluster', r.x0 + W * 0.46, r.y0 + H * 0.46, [[0, 0], [0, 1], [0, 2]]);
-  camp('wolf', r.x0 + W * 0.4, r.y0 + H * 0.2, [[0, 0], [1, 1]]);
+  camp('wolf', r.x0 + W * 0.4, r.y0 + H * 0.2, [[0, 0], [1, 0]]);
   camp('gem-cluster', r.x0 + W * 0.62, r.y0 + H * 0.06, [[0, 0], [1, 0]]);
+}
+
+/**
+ * The shoals: five slate islets strung on thin spits, from the one the heartland's spit reaches to the lighthouse
+ * at the far end, a ring of wall round a cache of gems with its door to the west. Wolves on the islet under the
+ * mesa, an elk in the middle, gold on the smallest, off on its own. Returns the islets the other islands reach.
+ */
+function chain(w: World, r: Island, seed: number): { A: Point; B: Point } {
+  const at = (x: number, y: number) => ({ x: r.x0 + x, y: r.y0 + y });
+  const A = at(8, 10), B = at(24, 5), C = at(34, 21), D = at(51, 20), E = at(45, 5);
+  islet(w, { ...A, rx: 7, ry: 5.5 }, seed);
+  islet(w, { ...B, rx: 6.5, ry: 4.5 }, seed + 1);
+  islet(w, { ...C, rx: 7.5, ry: 6 }, seed + 2);
+  islet(w, { ...D, rx: 9, ry: 7.5 }, seed + 3);
+  islet(w, { ...E, rx: 4.2, ry: 3.4 }, seed + 4);
+  landBridge(w, A, B, seed + 5, 'x', THIN);
+  landBridge(w, B, C, seed + 6, 'y', THIN);
+  landBridge(w, C, D, seed + 7, 'x', THIN);
+  landBridge(w, E, D, seed + 8, 'y', THIN);
+  const { ring, place, camp, scrub } = builder(w);
+  ring(D.x, D.y, 3, (dx, dy) => dx < 0 && Math.abs(dy) <= 1);
+  scrub(r.area, seed, 0.22, 0.6, (x, y) => Math.hypot(x - D.x, y - D.y) < 5);
+  camp('gem-cluster', D.x, D.y, [[0, 0], [1, 0], [0, 1]]);
+  place('golem-sprite', D.x - 6, D.y + 2);
+  place('elk', C.x + 1, C.y);
+  camp('wolf', B.x, B.y, [[0, 0], [1, 0]]);
+  camp('gold-cluster', E.x, E.y, [[0, 0], [1, 0], [0, 1], [1, 1]]);
+  return { A, B };
 }
 
 function smoothLand(w: World, r: Rect, passes: number) {
@@ -461,9 +673,10 @@ function smoothLand(w: World, r: Rect, passes: number) {
   }
 }
 
-function keepLargestIsland(w: World, r: Rect) {
+/** Keeps the largest piece of land in a rectangle, among the tiles `only` (an index into the world) allows. */
+function keepLargestIsland(w: World, r: Rect, only: (i: number) => boolean = () => true) {
   const label = new Int32Array(w.width * w.height).fill(-1);
-  const inside = (x: number, y: number) => x >= r.x0 && y >= r.y0 && x < r.x0 + r.width && y < r.y0 + r.height;
+  const inside = (x: number, y: number) => x >= r.x0 && y >= r.y0 && x < r.x0 + r.width && y < r.y0 + r.height && only(y * w.width + x);
   let best = -1, bestSize = 0;
   for (let i = 0; i < label.length; i++) {
     if (label[i] >= 0 || w.tiles[i] === Tile.Void || !inside(i % w.width, (i / w.width) | 0)) continue;
