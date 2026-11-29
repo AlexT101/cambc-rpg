@@ -7,7 +7,7 @@ import { parseFx } from './game/fx';
 import { TELEPORTS } from './game/teleport';
 import type { Entity } from './game/world';
 import type { BossBar, Reveal } from './game/combat/boss';
-import { ICON_SIZE, UI_SCALE } from './ui';
+import { ICON_SIZE, TOUCH_ONLY, UI_SCALE } from './ui';
 
 /** Splash art per speaker: where the face sits in the 1920x1080 image (fractions) and how far to zoom. */
 const PORTRAITS: Record<string, { src: string; x: number; y: number; zoom: number }> = {
@@ -397,6 +397,28 @@ function DeathScreen({ death, onRetry }: { death: Death; onRetry: () => void }) 
   );
 }
 
+/** On a touch-only device, over the panning backdrop: the game is for a computer. */
+function AwayScreen() {
+  const [copied, setCopied] = useState(false);
+  const share = async () => {
+    const url = location.origin + location.pathname;
+    try {
+      if (navigator.share) await navigator.share({ title: document.title, url });
+      else { await navigator.clipboard.writeText(url); setCopied(true); }
+    } catch { /* dismissed */ }
+  };
+  return (
+    <div className="away">
+      <div className="away-panel">
+        <div className="tp-head">Pantheon</div>
+        <h1 className="away-title">Play on a computer</h1>
+        <p className="away-text">Our postmortem is an RPG built for keyboard and mouse. Visit on a computer to play our game.</p>
+        <button className="tp-item away-share" onClick={share}>{copied ? 'Link copied' : 'Share link'}</button>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const host = useRef<HTMLDivElement>(null);
   const game = useRef<Game | null>(null);
@@ -421,7 +443,7 @@ export default function App() {
   }, [banner]);
   const fx = useMemo(() => parseFx(), []);
   /** The `?fx=title` card, up until its iris has opened. */
-  const [title, setTitle] = useState(() => fx.has('title'));
+  const [title, setTitle] = useState(() => fx.has('title') && !TOUCH_ONLY);
 
   useEffect(() => {
     if (fx.has('frames')) document.body.classList.add('fx-frames');
@@ -443,14 +465,14 @@ export default function App() {
       onEngaged: setEngaged,
       onHint: setHint,
       onBanner: (title, subtitle, victory) => setBanner(b => ({ title, subtitle, victory, n: (b?.n ?? 0) + 1 })),
-    });
+    }, { showcase: TOUCH_ONLY });
     game.current = g;
     return () => g.destroy();
   }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (TOUCH_ONLY || e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey) return;
       // Kept from the game's own key handler even when it can't open the menu.
       e.stopPropagation();
       if (e.repeat || talking || choosing || placing || reveal || status || title || death || game.current?.teleporting) return;
@@ -464,7 +486,7 @@ export default function App() {
   // T opens the teleport menu, wherever the player is, unless something else holds the screen or it is mid-change.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== 't' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (TOUCH_ONLY || e.key.toLowerCase() !== 't' || e.ctrlKey || e.metaKey || e.altKey) return;
       e.stopPropagation();
       const g = game.current;
       if (e.repeat || !g || talking || choosing || placing || reveal || status || title || death || !g.canTeleport) return;
@@ -483,13 +505,14 @@ export default function App() {
   const place = useCallback((id: string) => { closePlaces(); game.current?.teleport(id); }, [closePlaces]);
   const retry = useCallback(() => { setDeath(null); game.current?.respawn(); }, []);
   const revealed = useCallback(() => { setReveal(null); game.current?.endReveal(); }, []);
-  const hud = !status && !talking && !choosing && !placing && !title && !death && !reveal;
+  const hud = !TOUCH_ONLY && !status && !talking && !choosing && !placing && !title && !death && !reveal;
 
   return (
     <>
       <div ref={host} className="stage" />
       <div className="vignette" />
-      {status && !title && <div className="loading"><span>{status}</span></div>}
+      {TOUCH_ONLY && <AwayScreen />}
+      {status && !title && !TOUCH_ONLY && <div className="loading"><span>{status}</span></div>}
       {prompt && hud && !engaged && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
       {hint && hud && engaged && <div className="prompt low">{hint}</div>}
       {hud && !engaged && <Abilities abilities={abilities} gems={gems} gold={gold} />}

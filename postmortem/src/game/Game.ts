@@ -32,10 +32,13 @@ import { Mite } from './combat/mite';
 import { DANGER, lineTiles, onTiles, Telegraphs } from './combat/telegraph';
 import { channelRing } from './combat/visuals';
 import { Beam, BEAM_IN, BEAM_OUT, type BeamPose } from './teleport';
+import { Tour } from './tour';
 
 const VOID_COLOR = 0x0d0e12;
 /** Tiles visible top to bottom at zoom 1: well inside the 17-tile sight square. */
 const VIEW_TILES = 11;
+/** The showcase's view: tiles across the screen's shorter side, and its pan in tiles a second. */
+const SHOWCASE_TILES = 13, SHOWCASE_SPEED = 0.33;
 /** Sight is a circle, closer than the game's 17-tile square, so the fog shows on screen. */
 const SIGHT_RADIUS = 7.5;
 const STEP_MS = 200;
@@ -281,7 +284,11 @@ export class Game {
   private gold = 0;
   private gemFlights: { g: Graphics; from: Point; t: number; lift: number; to?: () => Point }[] = [];
 
-  constructor(private host: HTMLElement, private callbacks: GameCallbacks) {
+  /** The showcase's loop over the heartland, which the camera follows in place of the player. */
+  private tour: Tour | null = null;
+
+  /** `showcase`: no input or fog, the world paused, and the camera panning a loop for a backdrop. */
+  constructor(private host: HTMLElement, private callbacks: GameCallbacks, private options: { showcase?: boolean } = {}) {
     this.start().catch(e => {
       console.error(e);
       this.callbacks.onStatus(`Something went wrong: ${e instanceof Error ? e.message : String(e)}`);
@@ -290,7 +297,7 @@ export class Game {
 
   private async start() {
     const params = new URLSearchParams(location.search);
-    this.fogEnabled = params.get('fog') !== '0';
+    this.fogEnabled = !this.options.showcase && params.get('fog') !== '0';
     const resolution = Number(params.get('res') ?? 100);
     // ?theme=autumn,snow repaints the islands, in order, in other maps' themes (see themes.ts).
     const themes = params.get('theme')?.split(',').map(n => THEMES[n.toLowerCase()]).filter(t => t);
@@ -398,22 +405,42 @@ export class Game {
       this.app.renderer.on('resize', () => { for (const m of this.fx) m.resize?.(); });
     }
 
-    window.addEventListener('keydown', this.onKeyDown);
-    window.addEventListener('keyup', this.onKeyUp);
-    window.addEventListener('blur', this.onBlur);
-    this.app.canvas.addEventListener('pointerdown', this.onPointerDown);
-    this.app.canvas.addEventListener('pointermove', this.onPointerMove);
-    this.app.canvas.addEventListener('contextmenu', this.onContextMenu);
-    window.addEventListener('pointerup', this.onPointerUp);
+    if (this.options.showcase) this.startShowcase();
+    else {
+      window.addEventListener('keydown', this.onKeyDown);
+      window.addEventListener('keyup', this.onKeyUp);
+      window.addEventListener('blur', this.onBlur);
+      this.app.canvas.addEventListener('pointerdown', this.onPointerDown);
+      this.app.canvas.addEventListener('pointermove', this.onPointerMove);
+      this.app.canvas.addEventListener('contextmenu', this.onContextMenu);
+      window.addEventListener('pointerup', this.onPointerUp);
+    }
     stage.addChild(this.iris.view);
     this.app.ticker.add(t => this.update(t.deltaMS / 1000));
     this.updateFov(true);
     this.updatePrompt();
     // ?room=coliseum starts in a room, at its door.
     const room = params.get('room');
-    if (room && ROOMS[room]) this.switchLevel(this.roomEntry(room)());
+    if (room && ROOMS[room] && !this.tour) this.switchLevel(this.roomEntry(room)());
     this.callbacks.onStatus(null);
     (window as unknown as { game: Game }).game = this;
+  }
+
+  /**
+   * A loop through the heartland's landmarks (the altar and the buildings' middles, in order round their centre so
+   * it never crosses itself), the camera starting on it.
+   */
+  private startShowcase() {
+    const r = this.world.islands.find(i => i.name === 'heartland')!.area;
+    const marks = this.world.entities
+      .filter(e => (e.door || e.sprite === 'altar') && e.x >= r.x0 && e.x < r.x0 + r.width && e.y >= r.y0 && e.y < r.y0 + r.height)
+      .map(e => ({ x: (e.x + (e.w ?? 1) / 2) * B, y: (e.y + (e.h ?? 1) / 2) * B }));
+    const cx = marks.reduce((t, p) => t + p.x, 0) / marks.length, cy = marks.reduce((t, p) => t + p.y, 0) / marks.length;
+    marks.sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+    this.tour = new Tour(marks);
+    this.cam = this.tour.at(0);
+    this.host.style.willChange = 'transform';
+    this.setPaused(true, 'showcase');
   }
 
   destroy() {
@@ -1132,6 +1159,7 @@ export class Game {
 
   /** Where the camera heads: above the player's feet, and in a room held over its middle and kept inside it. */
   private cameraTarget(): Point {
+    if (this.tour) return this.tour.at(this.time * SHOWCASE_SPEED * B);
     let px = this.player.x, py = this.player.y - B * 0.4;
     const c = this.level.room?.camera, foe = this.focus();
     // In a fight the view holds the boss too, over the middle of the two.
@@ -1170,7 +1198,11 @@ export class Game {
     return best;
   }
 
-  private viewScale() { return (this.app.screen.height / (VIEW_TILES * B)) * this.zoom * this.fightZoom; }
+  private viewScale() {
+    const { width, height } = this.app.screen;
+    if (this.tour) return Math.min(width, height) / (SHOWCASE_TILES * B);
+    return (height / (VIEW_TILES * B)) * this.zoom * this.fightZoom;
+  }
 
   private updateCamera(dt: number) {
     // A fight eases the view out until both the player and the boss fit, with room round them.
@@ -1210,7 +1242,14 @@ export class Game {
     this.camera.scale.set(scale);
     this.kick *= Math.exp(-dt * 12);
     const kx = this.kick > 0.004 ? (Math.random() * 2 - 1) * this.kick * B : 0, ky = this.kick > 0.004 ? (Math.random() * 2 - 1) * this.kick * B : 0;
-    this.camera.position.set(Math.round(width / 2 - (cx + this.fxShake.x + kx) * scale), Math.round(height / 2 - (cy + this.fxShake.y + ky) * scale));
+    const x = width / 2 - (cx + this.fxShake.x + kx) * scale, y = height / 2 - (cy + this.fxShake.y + ky) * scale;
+    this.camera.position.set(Math.round(x), Math.round(y));
+    // The showcase's pan is too slow for whole pixels, which step visibly: the world renders on whole pixels as ever,
+    // and the compositor carries the canvas the remaining fraction, scaled a pixel past each edge so none shows.
+    if (this.tour) {
+      const k = 1 + 2 / Math.min(width, height);
+      this.host.style.transform = `translate(${x - Math.round(x)}px, ${y - Math.round(y)}px) scale(${k})`;
+    }
   }
 
   private viewRect() {

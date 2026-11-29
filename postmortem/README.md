@@ -61,7 +61,7 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 
 **Bakes.** Rerun `npm run bake` after terrain changes. Bake keys include the island seams and `BAKE_VERSION` in `ground.ts`: bump it when the cut changes, rebake, and delete the stale images by hand. Bakes are lossless WebP; lossy compression smears the flat palette.
 
-**Screenshots.** `node scripts/shot.mjs "?at=82,78" PREFIX STEPS...` drives installed Chrome headlessly (`PORT=N` for another dev port, here and in `bake.mjs`).
+**Screenshots.** `node scripts/shot.mjs "?at=82,78" PREFIX STEPS...` drives installed Chrome headlessly (`PORT=N` for another dev port, here and in `bake.mjs`; `MOBILE=390x844` emulates a touch-only phone of that viewport).
 
 | Step | Does |
 | --- | --- |
@@ -250,6 +250,12 @@ A boss is a rival team's champions, scripted: its bodies (`Foe`s) are drawn and 
 - Heart of Ruin keeps by Prism and slams (warned 3×3, stunning) whoever comes near her; each slam brings down 3–5 warned rocks round its landing, after the stun has worn off, and hurt, one where its target stood. Rock hits anyone below, their own side too: a rock on Prism stuns her, and stops a bank. It shields once hurt and hits harder as its health falls; when it falls the roof comes down round it.
 - Marcella waits on dark tiles (light under `DARK`), unseen but for her eyes, unless a body of the player's is next to her. About three rounds after the player starts hitting a cluster or Prism, she dashes in along a warned line and slashes, then her reset blow stuns (warned on the tile), and she slips back into the dark; alone, she comes every 5 s. She is immune to stuns.
 - All three must fall, each once; the bar shows their health together and a diamond for each standing. The win calls the room's trophy.
+
+## Touch devices
+
+Code: `ui.ts` (`TOUCH_ONLY`), `App.tsx` (`AwayScreen`), `Game.ts` (`startShowcase`), `tour.ts`.
+
+No touch or mobile support: the game needs a keyboard and mouse. A device with only a touch screen (`(hover: none) and (pointer: coarse)`; a tablet with a trackpad plays) gets a backdrop instead: the islands without fog, paused, no input, the camera panning at 0.33 tiles a second round a loop through the heartland's landmarks (the altar and the buildings, in order round their centre), 13 tiles across the screen's shorter side. The world renders on whole pixels as everywhere; the canvas is carried the remaining fraction by a CSS transform, so the slow pan glides rather than stepping. Over it, dimmed, one panel in the teleport menu's boxes asks the player to visit on a computer, with a button that shares the link (the share sheet, or the clipboard where there is none). No HUD, menus or title card.
 
 ## HUD
 

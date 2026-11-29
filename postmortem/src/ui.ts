@@ -10,3 +10,6 @@ export const ICON_SIZE = ABILITY_ATLAS.cell * Math.max(1, Math.round((32 * UI_SC
 const root = document.documentElement.style;
 root.setProperty('--ui', String(UI_SCALE));
 root.setProperty('--icon', `${ICON_SIZE}px`);
+
+/** A device with only a touch screen (no mouse or trackpad): the game needs a keyboard and mouse, so it shows a backdrop. */
+export const TOUCH_ONLY = matchMedia('(hover: none) and (pointer: coarse)').matches;
