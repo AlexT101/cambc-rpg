@@ -37,6 +37,8 @@ const POOL = { rx: 3, ry: 2.3, alpha: 0.42 };
 const CLUSTER = { gem: { rx: 1.7, ry: 1.15, alpha: 0.5, color: 0xff6fdc }, gold: { rx: 1.4, ry: 0.95, alpha: 0.4, color: 0xffb24a } };
 /** The shaft: how bright its pool, its radius in tiles, and the beam's own strength over the dark. */
 const SHAFT_POWER = 0.95, SHAFT_R = 3.4, BEAM_ALPHA = 0.11;
+/** The floor's foreshortening under the shaft: its pool's and the beam's footprint's height over width. */
+const SHAFT_FLAT = 0.8;
 /** Light on a tile under which a body standing there can't be made out. */
 export const DARK = 0.3;
 /** Seconds rubble lies before it crumbles; a rock's fall at the end of its warning. */
@@ -124,15 +126,24 @@ function rippleFrames(): Texture[] {
   });
 }
 
-/** A beam of daylight `w` art pixels across and `len` rows long, straight down, a core and a dithered edge, fading in from the top. */
+/**
+ * A beam of daylight `w` art pixels across, falling straight down `len` rows to the middle of where it lands: a core
+ * and a dithered edge, fading in from the top. Its foot is the near half of its footprint on the floor, an ellipse
+ * squashed by `SHAFT_FLAT`, so it ends on the floor rather than in a flat cut.
+ */
 function shaftTexture(w: number, len: number): Texture {
-  return pixelTexture(w, len, img => {
-    for (let y = 0; y < len; y++) for (let x = 0; x < w; x++) {
+  const ry = (w / 2) * SHAFT_FLAT, fade = ry * 0.7;
+  return pixelTexture(w, len + Math.ceil(ry), img => {
+    for (let y = 0; y < len + ry; y++) for (let x = 0; x < w; x++) {
       // Three flat bands across it, dithered only for a pixel at each seam; down its length, flat steps fading in.
-      const across = Math.abs(x + 0.5 - w / 2) / (w / 2) + (bayer(x, y) - 0.5) * 0.12;
+      const dx = (x + 0.5 - w / 2) / (w / 2);
+      const across = Math.abs(dx) + (bayer(x, y) - 0.5) * 0.12;
       const level = across < 0.42 ? 3 : across < 0.72 ? 2 : across < 0.95 ? 1 : 0;
       const along = Math.min(1, Math.ceil(Math.min(1, (y / len) * 1.8) * 6) / 6);
-      if (level > 0) setPixel(img, x, y, 0xffffff, Math.round(along * [0, 70, 150, 255][level]));
+      // Rows left above the foot's edge in this column, dithered a pixel as the seams are; flat steps fading out.
+      const above = len + ry * Math.sqrt(Math.max(0, 1 - dx * dx)) - (y + 0.5) + (bayer(x, y) - 0.5) * 2;
+      const foot = Math.ceil(Math.max(0, Math.min(1, above / fade)) * 4) / 4;
+      if (level > 0 && foot > 0) setPixel(img, x, y, 0xffffff, Math.round(along * foot * [0, 70, 150, 255][level]));
     }
   });
 }
@@ -288,11 +299,11 @@ export function buildCave(ctx: RoomContext): CaveScene {
   const effects = new Container();
   over.addChild(night.overlay, night.effects, effects);
   // The shaft itself, over the dark, from the roof's break down onto its pool; dust turning in it.
-  const beamLen = 190, beam = new Sprite(shaftTexture(36, beamLen));
+  const beamLen = 182, beam = new Sprite(shaftTexture(36, beamLen));
   beam.scale.set(PX);
   beam.tint = 0xfff2d2;
   beam.blendMode = 'add';
-  beam.position.set(Math.round(sx - 18) * PX, Math.round(sy - beamLen + 8) * PX);
+  beam.position.set(Math.round(sx - 18) * PX, Math.round(sy - beamLen) * PX);
   effects.addChild(beam);
   const motes = Array.from({ length: 16 }, () => {
     const s = new Sprite(Texture.WHITE);
@@ -461,7 +472,7 @@ export function buildCave(ctx: RoomContext): CaveScene {
       }
       // After the win, the day through the roof swells and holds a little brighter.
       const won = wonAt < 0 ? 0 : smooth((time - wonAt - 1) / 4);
-      if (lit) night.update(dt, bodies, sources, 1 + 0.25 * won, (x, y) => 2.2 * Math.max(0, 1 - Math.hypot(x / PX - sx, (y / PX - sy) / 0.8) / (SHAFT_R * P)));
+      if (lit) night.update(dt, bodies, sources, 1 + 0.25 * won, (x, y) => 2.2 * Math.max(0, 1 - Math.hypot(x / PX - sx, (y / PX - sy) / SHAFT_FLAT) / (SHAFT_R * P)));
       for (const f of fires) {
         f.flame.texture = f.frames[Math.floor(time * 9 + f.seed * 3) % f.frames.length];
         if (!f.lamp) continue;
@@ -491,7 +502,7 @@ export function buildCave(ctx: RoomContext): CaveScene {
       for (const m of motes) {
         m.v = (m.v + dt * m.speed) % 1;
         const across = ((m.u + Math.sin(time * 0.6 + m.phase) * 0.1 + 1) % 1) * 30 + 3;
-        m.s.position.set(Math.round(sx - 18 + across) * PX, Math.round(sy - beamLen + 8 + m.v * beamLen) * PX);
+        m.s.position.set(Math.round(sx - 18 + across) * PX, Math.round(sy - beamLen + m.v * beamLen) * PX);
         m.s.alpha = 0.3 * Math.sin(Math.PI * m.v) * (0.6 + 0.4 * Math.sin(time * 2.1 + m.phase * 3)) * k;
       }
 
@@ -650,7 +661,7 @@ export function buildCave(ctx: RoomContext): CaveScene {
           s.zIndex = catFoot + B;
           sorted.addChild(s);
           const x = sx + (Math.random() - 0.5) * 22;
-          grit.push({ s, x, y: sy - beamLen + 8 + Math.random() * 40, vy: B * (2.6 + Math.random() * 1.2), floor: sy + (Math.random() - 0.3) * 10 });
+          grit.push({ s, x, y: sy - beamLen + Math.random() * 40, vy: B * (2.6 + Math.random() * 1.2), floor: sy + (Math.random() - 0.3) * 10 });
         }
         // Gathering from a blur to a firm patch as the cat nears the floor.
         const near = smooth(t / (PRIZE_LEAD + PRIZE_FALL));

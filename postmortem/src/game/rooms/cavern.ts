@@ -28,7 +28,8 @@ export const SHALE = [0x2b2421, 0x362c28, 0x463a33, 0x56483e, 0x69594b];
 export const PEBBLE = [0x26211f, 0x352e2a, 0x453c36, 0x564c44, 0x695e53, 0x7e7164];
 export const WATER = [0x0e141b, 0x141d26, 0x1c2a35, 0x2a3c49, 0x435a69, 0x7393a2];
 export const ROOT = [0x1f1510, 0x2e2018, 0x412d21, 0x553b2a];
-export const LICHEN = [0x353b2b, 0x454e34, 0x58633f];
+/** Moss, a step darker than the rock it covers and a deep green, leaning cool so warm torchlight doesn't yellow it. */
+export const LICHEN = [0x212a20, 0x2b3827, 0x37482e];
 /** The visualiser's gem and gold clusters' own colours, with a deeper step for crystals sunk in rock. */
 export const GEM = [0x4a2152, 0x6e3373, 0x9d4b9f, 0xc063c3, 0xfc86ff, 0xffffff];
 export const GOLD = [0x4f2d0e, 0x7a4512, 0x9f5b14, 0xce7313, 0xffb700, 0xfff1c4];
