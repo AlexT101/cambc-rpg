@@ -121,6 +121,19 @@ export function scrollEnd(): Raster {
   return r;
 }
 
+/**
+ * A rolled map's gilt rim: its end's outline grown by a pixel, paler to the west and north where the light falls,
+ * and none under it, where it rests on the shelf.
+ */
+export function scrollRim(): Raster {
+  const end = scrollEnd(), r = new Raster(end.w + 2, end.h + 1), inside = (x: number, y: number) => end.get(x - 1, y - 1) >= 0;
+  for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
+    if (inside(x, y) || !(inside(x - 1, y) || inside(x + 1, y) || inside(x, y - 1) || inside(x, y + 1))) continue;
+    r.set(x, y, x + y < r.w - 1 ? GOLD[1] : GOLD[2]);
+  }
+  return r;
+}
+
 /** A tag hung from a cubby's lip, in a map's grass: which island it belongs to. */
 export function tag(colour: number): Raster {
   const r = new Raster(3, 6);
@@ -230,6 +243,26 @@ interface Slot {
   x: number;
   target: number;
   height: number;
+  /** How far the statue has turned to face west, 0 to 1 (the dais's east half faces west). */
+  turn: number;
+}
+
+/**
+ * Pairs plinths (at `xs`, each `sunk` 0 to 1) with places on the dais (`to`), both sorted west to east, without
+ * crossing: as many pairs as there can be, then the least travel, a sunk plinth counting as a step.
+ */
+function pairUp(xs: number[], sunk: number[], to: number[]): [number, number][] {
+  const m = xs.length, r = to.length, SKIP = 1e6, cost = (i: number, j: number) => Math.abs(xs[i] - to[j]) + sunk[i] * STATUE_STEP;
+  const dp = Array.from({ length: m + 1 }, (_, i) => Array.from({ length: r + 1 }, (_, j) => (i + j) * SKIP));
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= r; j++)
+    dp[i][j] = Math.min(dp[i - 1][j] + SKIP, dp[i][j - 1] + SKIP, dp[i - 1][j - 1] + cost(i - 1, j - 1));
+  const out: [number, number][] = [];
+  for (let i = m, j = r; i > 0 && j > 0;) {
+    if (dp[i][j] === dp[i - 1][j - 1] + cost(i - 1, j - 1)) { out.push([i - 1, j - 1]); i--; j--; }
+    else if (dp[i][j] === dp[i - 1][j] + SKIP) i--;
+    else j--;
+  }
+  return out;
 }
 
 export function buildWarRoom(ctx: RoomContext): RoomScene {
@@ -347,7 +380,8 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
 
   // ------------------------------------------------ the map on the table
   const painter = new MiniPainter(atlases);
-  let presetIndex = 0;
+  /** The preset last laid out, and the one lying on the table as it was laid (-1 once edited). */
+  let presetIndex = 0, laid = 0;
   let map: TableMap = loadMap(PRESETS[0]);
   let theme = PRESETS[0].theme;
   const mini = new Sprite();
@@ -448,15 +482,27 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     const x0 = PLAN.rack.x0 + 3 + col * 24 + 1, bottom = RACK_FACE - (4 + fromBottom * 16 + 1);
     return { x0, x1: x0 + 22, y0: bottom - 13, y1: bottom };
   };
-  const scrolls = PRESETS.slice(0, 9).map((p, i) => {
-    const b = cubby(i), c = new Container();
-    place(c, scrollTex, b.x0 + 5, b.y1 - 11);
-    place(c, tag(THEMES[p.theme]?.palette.grass ?? 0x5e6f25), b.x0 + 9, b.y1 + 1);
-    rackLayer.addChild(c);
-    return c;
+  // The scroll whose map lies on the table as it was laid: a warm glow in its cubby, its end rimmed in gilt.
+  const rimGlow = new Sprite(glowTexture(14, 9, 3, 1));
+  rimGlow.anchor.set(0.5);
+  rimGlow.scale.set(PX);
+  rimGlow.tint = 0xffb45e;
+  rimGlow.blendMode = 'add';
+  rackLayer.addChild(rimGlow);
+  PRESETS.slice(0, 9).forEach((p, i) => {
+    const b = cubby(i);
+    place(rackLayer, scrollTex, b.x0 + 5, b.y1 - 11);
+    place(rackLayer, tag(THEMES[p.theme]?.palette.grass ?? 0x5e6f25), b.x0 + 9, b.y1 + 1);
   });
-  const showScrolls = () => scrolls.forEach((s, i) => { s.visible = i !== presetIndex; });
-  showScrolls();
+  const rim = place(rackLayer, scrollRim().texture(), 0, 0);
+  const showLaid = () => {
+    rim.visible = rimGlow.visible = laid >= 0;
+    if (laid < 0) return;
+    const b = cubby(laid);
+    rim.position.set((b.x0 + 4) * PX, (b.y1 - 12) * PX);
+    rimGlow.position.set((b.x0 + 10.5) * PX, (b.y1 - 5.5) * PX);
+  };
+  showLaid();
   const rackAt = (ax: number, ay: number) => {
     const cell = rackCell(Math.floor(ax) - PLAN.rack.x0, RACK_FACE - Math.floor(ay));
     return cell && cell.row * 3 + cell.col < PRESETS.length ? cell.row * 3 + cell.col : -1;
@@ -549,17 +595,17 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     sh.tint = shadowTint;
     sh.alpha = 0;
     shadows.addChild(sh);
-    return { box: b, plinth: p, shadow: sh, plinthMask: pm, statue: null, statueMask: sm, glow: null, glowMask: gm, champ: -1, next: -1, wait: 0, cast: 0, rise: 0, leaving: false, x, target: x, height: 0 };
+    return { box: b, plinth: p, shadow: sh, plinthMask: pm, statue: null, statueMask: sm, glow: null, glowMask: gm, champ: -1, next: -1, wait: 0, cast: 0, rise: 0, leaving: false, x, target: x, height: 0, turn: 0 };
   };
-  /** A champion's statue: Cassi with Issac at her side, a step behind. */
-  const statueOf = (champ: number, flip: boolean, tint?: number) => {
+  /** A champion's statue facing east: Cassi with Issac at her side, a step behind. */
+  const statueOf = (champ: number, tint?: number) => {
     const c = new Container(), name = CHAMPIONS[champ], parts = name === 'cassi_and_issac' ? [{ s: 'issac', dx: 7, k: 0.85 }, { s: 'cassi', dx: -3, k: 1 }] : [{ s: SPRITES[name], dx: 0, k: 1 }];
     let h = 0;
     for (const p of parts) {
       const a = cast(p.s, p.k), s = new Sprite(a.tex);
       s.anchor.set(a.ax / a.tex.width, a.ay / a.tex.height);
-      s.scale.set(flip ? -CPX : CPX, CPX);
-      s.position.x = Math.round((flip ? -p.dx : p.dx) * PX / CPX) * CPX;
+      s.scale.set(CPX);
+      s.position.x = Math.round(p.dx * PX / CPX) * CPX;
       if (tint !== undefined) { s.tint = tint; s.blendMode = 'add'; }
       c.addChild(s);
       h = Math.max(h, a.ay * CPX);
@@ -582,17 +628,44 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
 
   let draft: DraftResult | null = null, why: Reason[] = [];
   const dais = ctx.world.entities.find(e => e.sprite === 'dais')!;
+  /**
+   * A new team on the dais, in pick order. A champion in it keeps its statue, sliding with its plinth to its new
+   * place; a statue leaving crumbles on its plinth, which then takes a newcomer between the same neighbours or sinks
+   * into the dais; newcomers without one get a plinth risen for them.
+   */
   const setTeam = (team: number[]) => {
-    const n = team.length;
-    while (slots.filter(s => !s.leaving).length < n) slots.push(makeSlot(slotX(slots.length, n)));
-    let k = 0;
-    for (const s of slots) {
-      if (s.leaving) continue;
-      if (k < n) {
-        s.target = slotX(k, n);
-        if (s.next !== team[k]) { s.next = team[k]; s.wait = 0.25 + 0.22 * k; }
-      } else { s.leaving = true; s.next = -1; s.wait = 0; }
-      k++;
+    const n = team.length, at = new Map<Slot, number>(), placed = new Set<number>();
+    // Kept: a statue standing (or crumbling) first, then a plinth already waiting to cast that champion.
+    for (const pass of [0, 1]) team.forEach((c, k) => {
+      if (placed.has(k)) return;
+      let best: Slot | null = null;
+      for (const s of slots) if (!at.has(s) && (pass ? s.next === c : s.champ === c) && (!best || s.cast > best.cast)) best = s;
+      if (best) { at.set(best, k); placed.add(k); }
+    });
+    // The rest pair up between the same kept neighbours, so no plinth slides through another.
+    const kept = [...at.values()].sort((a, b) => a - b), keptX = [...at.keys()].map(s => s.x).sort((a, b) => a - b);
+    const gapOf = (sorted: number[], v: number) => sorted.filter(u => u < v).length;
+    const free = slots.filter(s => !at.has(s)).sort((a, b) => a.x - b.x), arrivals = team.map((_, k) => k).filter(k => !placed.has(k));
+    for (let g = 0; g <= kept.length; g++) {
+      const ds = free.filter(s => gapOf(keptX, s.x) === g), as = arrivals.filter(k => gapOf(kept, k) === g);
+      for (const [i, j] of pairUp(ds.map(s => s.x), ds.map(s => 1 - s.rise), as.map(k => slotX(k, n)))) at.set(ds[i], as[j]);
+    }
+    const taken = new Set(at.values());
+    for (const k of arrivals) if (!taken.has(k)) { const s = makeSlot(slotX(k, n)); slots.push(s); at.set(s, k); }
+    for (const [s, k] of at) {
+      s.leaving = false;
+      s.target = slotX(k, n);
+      if (s.next !== team[k]) { s.next = team[k]; s.wait = 0.25 + 0.22 * k; }
+    }
+    // The rest leave one after another, west to east, pushed aside where a plinth staying would come too close.
+    let j = 0;
+    for (const s of free) {
+      if (at.has(s)) continue;
+      if (!s.leaving) { s.leaving = true; s.next = -1; s.wait = 0.22 * j++; }
+      let lo = -Infinity, hi = Infinity;
+      for (const [o] of at) if (o.x < s.x) lo = Math.max(lo, o.target); else hi = Math.min(hi, o.target);
+      const half = STATUE_STEP / 2;
+      s.target = lo + half > hi - half ? (lo + hi) / 2 : clamp(s.x, lo + half, hi - half);
     }
   };
   const runDraft = () => {
@@ -634,7 +707,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     if (tx < 0 || row < 0 || tx >= map.width || row >= map.height) return null;
     return [tx, map.height - 1 - row];
   };
-  const changed = () => { dirty = true; draftAt = ctx.time() + 0.12; };
+  const changed = () => { dirty = true; draftAt = ctx.time() + 0.12; if (laid >= 0) { laid = -1; showLaid(); } };
   const paintLine = (piece: Piece, from: [number, number] | null, to: [number, number]) => {
     let any = false;
     if (piece === 'spawn' || !from) any = paint(map, to[0], to[1], piece);
@@ -645,24 +718,17 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     if (any) changed();
   };
   const load = (i: number) => {
-    presetIndex = i;
+    presetIndex = laid = i;
     map = loadMap(PRESETS[i]);
     theme = PRESETS[i].theme;
-    showScrolls();
+    showLaid();
     paintPlates();
     repaint();
     startUnroll();
     draftAt = ctx.time() + 0.3;
   };
-  const statueAt = (ax: number, ay: number) => {
-    let k = 0;
-    for (const s of slots) {
-      if (s.leaving) continue;
-      if (Math.abs(ax - s.x) <= 11 && ay >= PLINTH_FOOT - PLINTH_H - s.height / PX && ay <= PLINTH_FOOT) return k;
-      k++;
-    }
-    return -1;
-  };
+  const statueAt = (ax: number, ay: number) =>
+    slots.find(s => !s.leaving && Math.abs(ax - s.x) <= 11 && ay >= PLINTH_FOOT - PLINTH_H - s.height / PX && ay <= PLINTH_FOOT) ?? null;
   const hover = (ax: number, ay: number) => {
     const t = tileAt(ax, ay);
     cursor.g.visible = echo.g.visible = false;
@@ -684,9 +750,10 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       const [ri, i] = plateAt(ax, ay)!;
       text = ri === 0 ? `${SYMMETRIES[i][0].toUpperCase()}${SYMMETRIES[i].slice(1)} symmetry` : ri === 1 ? `A ${SIZES[i][0]} by ${SIZES[i][1]} map` : `${3 + i} picks a team`;
     } else {
-      const k = statueAt(ax, ay);
-      if (k >= 0 && why[k]) text = `${k + 1}. ${why[k].line}`;
-      else if (k >= 0 && draft?.fallback) text = 'The spawns are not joined: the draft falls back on a fixed team.';
+      // Why the statue standing there was picked, or, while it is recast, the one to come.
+      const s = statueAt(ax, ay), r = s && (why.find(r => r.champion === s.champ) ?? why.find(r => r.champion === s.next));
+      if (r) text = `${r.pick + 1}. ${r.line}`;
+      else if (s && draft?.fallback) text = 'The spawns are not joined: the draft falls back on a fixed team.';
     }
     if (next !== hoverToken) { hoverToken = next; placeTokens(); }
     ctx.hint(text);
@@ -710,8 +777,8 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       if (PIECES[hoverToken] === 'clear') {
         map = blankMap(map.width, map.height, map.symmetry, map.picks);
         theme = 'meadow';
-        presetIndex = -1;
-        showScrolls();
+        presetIndex = laid = -1;
+        showLaid();
         repaint();
         startUnroll();
         draftAt = ctx.time() + 0.3;
@@ -724,9 +791,11 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     const p = plateAt(ax, ay);
     if (p) {
       const [ri, i] = p;
+      // A plate already lit changes nothing.
       if (ri === 0 && map.symmetry !== SYMMETRIES[i]) map = resized(map, map.width, map.height, SYMMETRIES[i]);
       else if (ri === 1 && (map.width !== SIZES[i][0] || map.height !== SIZES[i][1])) { map = resized(map, SIZES[i][0], SIZES[i][1], map.symmetry); theme = 'meadow'; startUnroll(); }
-      else if (ri === 2) map.picks = 3 + i;
+      else if (ri === 2 && map.picks !== 3 + i) map.picks = 3 + i;
+      else return;
       paintPlates();
       changed();
     }
@@ -736,12 +805,16 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
   repaint();
 
   // ------------------------------------------------ the update
+  /** Statues face the dais's middle: 1 where one on the east half turns to face west. */
+  const facing = (s: Slot) => (s.target > W * P / 2 ? 1 : 0);
   const animateSlot = (s: Slot, dt: number) => {
     s.x += (s.target - s.x) * (1 - Math.exp(-dt * 5));
     if (Math.abs(s.target - s.x) < 0.05) s.x = s.target;
     const riseTo = s.leaving && s.cast <= 0 ? 0 : 1;
-    const wasRising = s.rise < 1 && riseTo === 1;
-    s.rise = clamp(s.rise + (riseTo ? dt : -dt) / 0.55, 0, 1);
+    // A plinth rises only once the others sliding past have cleared its place.
+    const clear = riseTo === 0 || s.rise >= 1 || !slots.some(o => o !== s && o.rise > 0 && Math.abs(o.x - s.x) < 22);
+    const wasRising = s.rise < 1 && riseTo === 1 && clear;
+    if (clear) s.rise = clamp(s.rise + (riseTo ? dt : -dt) / 0.55, 0, 1);
     s.wait -= dt;
     if (s.wait <= 0 && s.next !== s.champ) {
       // The old statue crumbles into the dais, then the new one is cast up from its feet.
@@ -756,8 +829,8 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       } else if (s.rise >= 1) {
         s.champ = s.next;
         if (s.champ >= 0) {
-          const flip = s.target > W * P / 2;
-          const st = statueOf(s.champ, flip), gl = statueOf(s.champ, flip, 0xffb054);
+          const st = statueOf(s.champ), gl = statueOf(s.champ, 0xffb054);
+          s.turn = facing(s);
           s.statue = st.c; s.glow = gl.c; s.height = st.h;
           s.box.addChild(st.c, gl.c);
           st.c.mask = s.statueMask;
@@ -779,6 +852,11 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     const feet = PLINTH_FOOT - PLINTH_H + 1 + pl.stand + sink;
     const fx = Math.round(((x + 0.5) * PX) / CPX) * CPX, fy = Math.round((feet * PX) / CPX) * CPX;
     if (s.statue && s.glow) {
+      // A statue sliding across the dais's middle turns on its plinth to face it again.
+      const to = facing(s);
+      s.turn = to > s.turn ? Math.min(to, s.turn + dt / 0.6) : Math.max(to, s.turn - dt / 0.6);
+      const e = s.turn * s.turn * (3 - 2 * s.turn), sx = Math.cos(Math.PI * e);
+      s.statue.scale.x = s.glow.scale.x = sx;
       s.statue.position.set(fx, fy);
       s.glow.position.set(fx, fy);
       const top = fy - s.height - CPX, reveal = fy - Math.round((s.cast * (fy - top)) / PX) * PX;
@@ -805,7 +883,8 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     pointer(kind, x, y, button, buttons) {
       if (!engaged) return;
       const ax = x / PX, ay = y / PX;
-      if (kind === 'down') { hover(ax, ay); press(ax, ay, button); return; }
+      // Hovered again after the press, so the hint names what is there now (a scroll just laid out, say).
+      if (kind === 'down') { hover(ax, ay); press(ax, ay, button); hover(ax, ay); return; }
       if (kind === 'up') { if (stroke) draftAt = Math.min(draftAt < 0 ? Infinity : draftAt, ctx.time()); stroke = null; return; }
       hover(ax, ay);
       if (stroke && buttons) {
@@ -852,6 +931,9 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       for (const f of flames) f.s.texture = f.frames[Math.floor(time * 9 + f.phase) % f.frames.length];
       // Firelight breathing: a slow swell with a quicker waver over it, both eased.
       for (const g of glows) g.s.alpha = g.base * (0.8 + 0.13 * valueNoise(time * 1.1, g.phase, 7) + 0.07 * valueNoise(time * 4.3, g.phase, 8));
+      const swell = 0.5 + 0.5 * Math.sin(time * 2.2);
+      rim.alpha = 0.7 + 0.3 * swell;
+      rimGlow.alpha = 0.35 + 0.15 * swell;
       // The window's light dims over the map while it is being worked on, and drifts with the clouds.
       shafts.forEach(({ s, p }, i) => {
         const k = (0.8 + 0.3 * valueNoise(time * 0.12, i, 91)) * (engaged ? 0.55 : 1);
