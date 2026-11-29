@@ -86,7 +86,7 @@ export function warRoomWorld(): World {
 }
 
 const STELLAR_LINES = [
-  'Build a map on the table and our bot will draft for it. The statues by the wall are its picks, in order.',
+  'Build a map on the table and our bot will draft for it. The statues by the wall are its picks.',
   "This is the same draft code our bot ran in its matches. Its model was trained on about a million self-play games with random drafts.",
   'It looks at 92 features of the map, like how far apart the spawns are, where the gems and gold are, and how open the ground is.',
   'It ignores the other team\'s picks, so on a symmetric map both sides draft the same team.',
@@ -629,7 +629,22 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
   let draft: DraftResult | null = null, why: Reason[] = [];
   const dais = ctx.world.entities.find(e => e.sprite === 'dais')!;
   /**
-   * A new team on the dais, in pick order. A champion in it keeps its statue, sliding with its plinth to its new
+   * The new team in the dais's order, not pick order (the bot's picks don't depend on their order): each place keeps
+   * its champion if it stays (the one it's waiting to cast, else the statue still standing), a newcomer takes the place
+   * of one leaving, so its plinth is recast where it stands, and newcomers left over join at the east end.
+   */
+  const lineup = (team: number[]) => {
+    const want = new Set(team), order: number[] = [];
+    for (const s of [...slots].sort((a, b) => a.target - b.target)) {
+      const c = [s.leaving ? -1 : s.next, s.champ].find(c => want.has(c) && !order.includes(c));
+      if (c !== undefined) order.push(c);
+      else if (!s.leaving) order.push(-1);
+    }
+    const fresh = team.filter(c => !order.includes(c));
+    return [...order.map(c => (c >= 0 ? c : (fresh.shift() ?? -1))).filter(c => c >= 0), ...fresh];
+  };
+  /**
+   * A new team on the dais, west to east. A champion in it keeps its statue, sliding with its plinth to its new
    * place; a statue leaving crumbles on its plinth, which then takes a newcomer between the same neighbours or sinks
    * into the dais; newcomers without one get a plinth risen for them.
    */
@@ -673,7 +688,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     draft = drafter.run(map);
     if (!draft) return;
     why = reasons(draft);
-    setTeam(draft.team);
+    setTeam(lineup(draft.team));
     const lines = why.map(r => `${r.pick + 1}. ${r.line}`), no = withoutPrism(draft);
     dais.lines = [...lines, ...(no ? [no] : [])];
     ctx.refresh();
