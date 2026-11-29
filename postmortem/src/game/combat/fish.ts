@@ -275,6 +275,7 @@ export class Fish implements Boss {
       this.defeated = true;
       arena.banner('Victory', 'Intercontinental Fish defeated', true);
       arena.shake(0.12);
+      arena.trophy();
       return;
     }
     arena.banner(foe === this.ruin ? 'Heart of Ruin down' : 'Cassi & Issac down', this.pairDown ? 'Heart of Ruin fights on' : 'Cassi & Issac fight on');

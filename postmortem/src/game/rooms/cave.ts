@@ -8,6 +8,7 @@ import { Tile, World, type Entity } from '../world';
 import { AH, AW, cavePlan, H, MOUTH, P, paintCave, paintMouth, rubble, stalagmite, W, type CaveArt, type Plan, type Pt } from './cavern';
 import type { RoomContext, RoomScene } from './index';
 import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type LitBody } from './night';
+import { CAT_PLAQUE, catStatue } from './mementos';
 import { flameFrames, middle, placeX, torch } from './props';
 
 /**
@@ -40,8 +41,13 @@ const SHAFT_POWER = 0.95, SHAFT_R = 3.4, BEAM_ALPHA = 0.11;
 export const DARK = 0.3;
 /** Seconds rubble lies before it crumbles; a rock's fall at the end of its warning. */
 const RUBBLE_LIFE = 12, FALL = 0.22;
-/** The tile left clear under the shaft, where a memento of the fight can stand. */
+/** The tile left clear under the shaft, where the memento of the fight stands. */
 export const MEMENTO: Pt = { x: 20, y: 14 };
+/**
+ * Seconds from the win to the memento's fall (once the victory banner has cleared), the grit's lead before it, the
+ * fall, and how far above the floor it starts, tiles: from the break in the roof.
+ */
+const PRIZE_AFTER = 6.2, PRIZE_LEAD = 1, PRIZE_FALL = 0.55, PRIZE_HEIGHT = 8;
 
 export interface CaveScene extends RoomScene {
   readonly plan: Plan;
@@ -339,6 +345,48 @@ export function buildCave(ctx: RoomContext): CaveScene {
   effects.addChild(eyeGlow, eyeSprite);
   let eyesAt: { x: number; y: number } | null = null, eyePos = { x: 0, y: 0 }, eyesShown = 0, blinkAt = 0;
 
+  // ------------------------------------------------ the memento
+  // A cat in black stone falls down the shaft onto the floor under it once BattleCats are beaten: grit trickles down
+  // the beam and its shadow gathers, then it drops, lands with a quake, and its gem eyes light themselves.
+  const cat = catStatue(), cw = cat.carving.w, ch = cat.carving.h;
+  const catFrames = cat.carving.shineFrames().map(r => r.texture());
+  const catSprite = new Sprite(catFrames[0]);
+  catSprite.anchor.set(cat.ax / cw, cat.ay / ch);
+  catSprite.scale.set(PX);
+  const catX = placeX((MEMENTO.x + 0.5) * P, cw) * PX, catFoot = ((MEMENTO.y + 1) * P - 3) * PX;
+  catSprite.position.set(catX, catFoot);
+  catSprite.zIndex = catFoot;
+  catSprite.visible = false;
+  sorted.addChild(catSprite);
+  // Its shadow: the plinth's footprint, a firm core with a dithered edge.
+  const catShade = new Sprite(glowTexture(Math.round(cw * 0.55), 8, 4, 0.55));
+  catShade.anchor.set(0.5);
+  catShade.scale.set(PX);
+  catShade.tint = 0x000000;
+  catShade.alpha = 0;
+  catShade.position.set(catX + PX, catFoot - 3 * PX);
+  shadows.addChild(catShade);
+  // Its eyes and throat light themselves over the dark, with a faint pink pool at the face.
+  const gems = pixelTexture(cw, ch, img => { for (const [x, y] of [...cat.eyes, cat.gem]) setPixel(img, x, y, cat.carving.ramps[4][cat.carving.step[y * cw + x]]); });
+  const catLamp = night.lamp(glowTexture(14, 8, 4, 1.5), gems);
+  catLamp.pool.tint = 0xff6fdc;
+  catLamp.pool.alpha = 0;
+  catLamp.core!.anchor.copyFrom(catSprite.anchor);
+  catLamp.core!.visible = false;
+  // For the torches' shadows: the light map casts characters' frames, at 40 pixels a tile, so its silhouette scaled up to that.
+  const catFrame = (() => {
+    const k = 40 / P, c = document.createElement('canvas'), src = cat.carving.raster().canvas();
+    c.width = Math.round(cw * k); c.height = Math.round(ch * k);
+    const g = c.getContext('2d')!;
+    g.imageSmoothingEnabled = false;
+    g.drawImage(src, 0, 0, c.width, c.height);
+    return { texture: canvasTexture(c), width: c.width, height: c.height, anchorX: cat.ax * k, anchorY: cat.ay * k };
+  })();
+  const grit: { s: Sprite; x: number; y: number; vy: number; floor: number }[] = [];
+  const smokeFrames = [0, 1, 2, 3].map(r => atlases.sprite('effects', 'smoke', r));
+  const landDust: { s: Sprite; x: number; y: number; vx: number; vy: number; age: number; life: number; base: number }[] = [];
+  let prizeAt = -1, fellAt = -1, catLanded = -1, catShine = Infinity, catGlint = Infinity, onCatLanded: (() => void) | null = null;
+
   let quakeUntil = 0, quakePower = 0, wonAt = -1, lit = true;
   const reset = () => {
     for (const [, h] of heaps) { h.s.destroy(); h.shadow.destroy(); if (world.isWall(h.tile.x, h.tile.y)) world.set(h.tile.x, h.tile.y, Tile.Ground); }
@@ -393,10 +441,19 @@ export function buildCave(ctx: RoomContext): CaveScene {
     quake(strength) { quakeUntil = ctx.time() + 1.2; quakePower = strength; ctx.shake(0.06 + strength * 0.1); },
     lights(on) { lit = on; night.set(on, true); night.overlay.visible = on; effects.visible = on; },
     reset,
-    trophy() { if (wonAt < 0) wonAt = ctx.time(); },
+    trophy() { if (wonAt < 0) { wonAt = ctx.time(); prizeAt = wonAt + PRIZE_AFTER; } },
+    focus() {
+      // Eased onto the cat's middle as the grit starts to fall, held while it lands and settles, then eased back.
+      const t = ctx.time(), since = catLanded < 0 ? -1 : t - catLanded;
+      if (fellAt < 0 || since > 3.4) return null;
+      const weight = since < 1.8 ? smooth((t - fellAt) / 0.9) : 1 - smooth((since - 1.8) / 1.6);
+      // The camera aims 0.4 tiles above a focus, as above the player's feet.
+      return { x: catX, y: catFoot - ch * PX * 0.5 + B * 0.4, weight };
+    },
     update({ dt, time, view }) {
       // The fighters' shadows run from the torches and gather under them in the shaft.
       const bodies: LitBody[] = ctx.bodies().filter(b => b.fighter);
+      if (catLanded >= 0) bodies.push({ frame: catFrame, x: catX, y: catFoot, alpha: 1, flip: 1, fighter: true });
       const sources: FireLight[] = [];
       for (const f of fires) {
         f.flick = flicker(time, f.seed);
@@ -428,7 +485,9 @@ export function buildCave(ctx: RoomContext): CaveScene {
 
       // The shaft breathes as clouds pass far overhead; dust turns slowly in it.
       const k = 0.8 + 0.3 * valueNoise(time * 0.13, 5, 91) + 0.5 * won;
-      beam.alpha = BEAM_ALPHA * k;
+      // The falling cat blocks the shaft: its beam dims until the cat stands, so the shadow it throws reads.
+      const blocked = fellAt < 0 ? 0 : catLanded < 0 ? smooth((time - fellAt) / PRIZE_LEAD) : Math.max(0, 1 - (time - catLanded) / 0.8);
+      beam.alpha = BEAM_ALPHA * k * (1 - 0.55 * blocked);
       for (const m of motes) {
         m.v = (m.v + dt * m.speed) % 1;
         const across = ((m.u + Math.sin(time * 0.6 + m.phase) * 0.1 + 1) % 1) * 30 + 3;
@@ -571,6 +630,93 @@ export function buildCave(ctx: RoomContext): CaveScene {
         if (d.vy < B * 3) d.vy += B * 1.5 * dt;
         d.s.position.set(Math.round(d.x / PX) * PX, Math.round(d.y / PX) * PX);
         d.s.alpha = 0.55 * (1 - d.age / d.life);
+      }
+
+      // The memento: once its tile is clear, grit down the beam, its shadow gathering, the fall, the landing.
+      if (prizeAt >= 0 && time >= prizeAt && world.walkable(MEMENTO.x, MEMENTO.y) && !ctx.blocked(MEMENTO.x, MEMENTO.y)) {
+        prizeAt = -1;
+        fellAt = time;
+        // Its tile is taken from the start, so no one walks under it.
+        const e = world.add({ sprite: 'memento', x: MEMENTO.x, y: MEMENTO.y });
+        onCatLanded = () => { e.label = CAT_PLAQUE.label; e.lines = CAT_PLAQUE.lines; ctx.refresh(); };
+      }
+      if (fellAt >= 0) {
+        const t = time - fellAt, f = Math.min(1, Math.max(0, (t - PRIZE_LEAD) / PRIZE_FALL));
+        // Grit trickles down the beam, thickening until it falls; lit by the shaft, as everything under the light map is.
+        if (catLanded < 0 && Math.random() < dt * (10 + 40 * smooth(t / PRIZE_LEAD))) {
+          const s = new Sprite(Texture.WHITE);
+          s.setSize(PX, PX * (1 + (Math.random() < 0.5 ? 1 : 0)));
+          s.tint = Math.random() < 0.5 ? 0xb9a78f : 0x8a7b6c;
+          s.zIndex = catFoot + B;
+          sorted.addChild(s);
+          const x = sx + (Math.random() - 0.5) * 22;
+          grit.push({ s, x, y: sy - beamLen + 8 + Math.random() * 40, vy: B * (2.6 + Math.random() * 1.2), floor: sy + (Math.random() - 0.3) * 10 });
+        }
+        // Gathering from a blur to a firm patch as the cat nears the floor.
+        const near = smooth(t / (PRIZE_LEAD + PRIZE_FALL));
+        catShade.alpha = 0.85 * Math.sqrt(near);
+        catShade.scale.set(PX * (0.55 + 0.45 * near), PX * (0.7 + 0.3 * near));
+        if (t >= PRIZE_LEAD) {
+          catSprite.visible = catLamp.core!.visible = true;
+          catSprite.position.y = catFoot - PRIZE_HEIGHT * B * (1 - f * f);
+        }
+        if (f >= 1 && catLanded < 0) {
+          catLanded = time;
+          catSprite.position.y = catFoot;
+          catShade.alpha = 0;
+          ctx.shake(0.18);
+          scene.quake(0.5);
+          for (let i = 0; i < 16; i++) {
+            const a = (i / 16) * Math.PI * 2 + Math.random() * 0.3, sm = new Sprite(smokeFrames[Math.floor(Math.random() * 4)].texture);
+            sm.anchor.set(0.5, 0.8);
+            sm.tint = 0xb4a690;
+            effects.addChild(sm);
+            const base = CPX * (0.6 + Math.random() * 0.35);
+            sm.scale.set(base);
+            landDust.push({ s: sm, x: catX + Math.cos(a) * cw * PX * 0.5, y: catFoot - B * 0.15 + Math.sin(a) * B * 0.3, vx: Math.cos(a) * B * 1.5, vy: Math.sin(a) * B * 0.55 - B * 0.12, age: 0, life: 0.55 + Math.random() * 0.25, base });
+          }
+          catShine = time + 1.4;
+          catGlint = time + 0.8;
+          onCatLanded?.();
+        }
+        catLamp.core!.position.set(Math.round(catSprite.position.x / PX), Math.round(catSprite.position.y / PX));
+        catLamp.pool.position.set(Math.round(catX / PX), Math.round(catSprite.position.y / PX) - Math.round(ch * 0.72));
+        catLamp.pool.alpha = 0.2 * smooth((t - PRIZE_LEAD) / 0.5) * (0.9 + 0.1 * Math.sin(time * 1.7));
+      }
+      for (let i = grit.length - 1; i >= 0; i--) {
+        const g = grit[i];
+        g.y += g.vy * dt;
+        g.s.position.set(Math.round(g.x / PX) * PX, Math.round(g.y / PX) * PX);
+        if (g.y >= g.floor) { g.s.destroy(); grit.splice(i, 1); }
+      }
+      for (let i = landDust.length - 1; i >= 0; i--) {
+        const p = landDust[i];
+        p.age += dt;
+        const n = p.age / p.life;
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        p.vx *= Math.exp(-dt * 5); p.vy *= Math.exp(-dt * 5);
+        p.s.position.set(Math.round(p.x / PX) * PX, Math.round(p.y / PX) * PX);
+        p.s.scale.set(p.base * (1 + 0.7 * n));
+        p.s.alpha = 0.75 * Math.ceil(Math.max(0, 1 - n) * 3) / 3;
+        if (n >= 1) { p.s.destroy(); landDust.splice(i, 1); }
+      }
+      if (catLanded >= 0) {
+        // A sheen runs over the polished stone now and then; the gems catch the light.
+        if (time >= catShine) {
+          const p = (time - catShine) / 1.3;
+          if (p >= 1) { catSprite.texture = catFrames[0]; catShine = time + 6 * (0.8 + Math.random() * 0.4); }
+          else catSprite.texture = catFrames[1 + Math.min(catFrames.length - 2, Math.floor(smooth(p) * (catFrames.length - 1)))];
+        }
+        if (time >= catGlint) {
+          catGlint = time + 2.2 + Math.random() * 3;
+          const [gx, gy] = [...cat.eyes, cat.gem][Math.floor(Math.random() * (cat.eyes.length + 1))], s = new Sprite(glint.gem[0]);
+          s.anchor.set(0.5);
+          s.scale.set(PX * 0.62);
+          s.blendMode = 'add';
+          s.position.set(catX + (gx - cat.ax + 0.5) * PX, catFoot + (gy - cat.ay + 0.5) * PX);
+          effects.addChild(s);
+          live.push({ s, frames: glint.gem, age: 0 });
+        }
       }
 
       // Eyes: they ease after the body, and blink now and then.

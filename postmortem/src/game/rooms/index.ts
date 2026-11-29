@@ -57,8 +57,11 @@ export interface RoomScene {
   night?(on: boolean, instant?: boolean): void;
   /** The fight is won: the room's prize arrives. */
   trophy?(): void;
-  /** A moment the camera frames along with the player, as it does a boss (world pixels), or null. */
-  focus?(): { x: number; y: number } | null;
+  /**
+   * A moment the camera frames along with the player, as it does a boss (world pixels), or null. `weight` is how far
+   * the view goes from the player toward it: half by default, 1 centres it.
+   */
+  focus?(): { x: number; y: number; weight?: number } | null;
   /** Walls block sight here, as outdoors: the player can only target what it can see. */
   sight?: boolean;
   /** A fight here is over and a fresh one waits: whatever it left in the room goes. */

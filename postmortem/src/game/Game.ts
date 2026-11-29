@@ -23,6 +23,7 @@ import { generateWorld, type Entity, type Portal, type World } from './world';
 import { Iris } from './iris';
 import { BUILDINGS, ROOMS, type RoomScene } from './rooms';
 import type { CaveScene } from './rooms/cave';
+import { FISH_PLAQUE, fishMemento, type Memento } from './rooms/mementos';
 import { BattleCats } from './combat/battlecats';
 import { Foe, type Arena, type Boss, type BossBar, type Reveal, type Target } from './combat/boss';
 import { abilityDamage } from './combat/damage';
@@ -157,6 +158,8 @@ interface Level {
   boss?: Boss;
 }
 
+/** Seconds from a win outdoors to its memento's arrival: once the victory banner has cleared. */
+const PRIZE_AFTER = 6.2;
 /** Seconds the iris takes to close, stays shut, and takes to open when changing levels. */
 const IRIS_CLOSE = 0.5, IRIS_HOLD = 0.12, IRIS_OPEN = 0.6;
 
@@ -228,6 +231,8 @@ export class Game {
   /** Game seconds of play: stops while paused, dead or changing level, so a boss's windups wait too. */
   private fightTime = 0;
   private lair?: { home: Point } | null;
+  /** Fish's memento once they're beaten, and when it arrives (-1 once under way). */
+  private prize: { memento: Memento; at: number } | null = null;
   /** The fight camera's zoom, over the player's own. */
   private fightZoom = 1;
   private arenas = new Map<Level, Arena>();
@@ -722,6 +727,7 @@ export class Game {
       this.clouds.tilePosition.set(Math.round((this.time * 9) / px) * px, Math.round((this.time * 4) / px) * px);
       this.fog.update(dt, this.time, view);
       for (const b of this.buildings) b(this.time);
+      this.updatePrize(dt);
     } else {
       this.level.room!.update({ dt, time: this.time, view, player: { x: this.player.x, y: this.player.y } });
       // Rubble comes and goes in a room with sight, so what the player sees is cast again each frame.
@@ -915,7 +921,7 @@ export class Game {
     let px = this.player.x, py = this.player.y - B * 0.4;
     const c = this.level.room?.camera, foe = this.focus();
     // In a fight the view holds the boss too, over the middle of the two.
-    if (foe) { px = (px + foe.x) / 2; py = (py + foe.y - B * 0.4) / 2; }
+    if (foe) { const w = foe.weight ?? 0.5; px += (foe.x - px) * w; py += (foe.y - B * 0.4 - py) * w; }
     if (!c) return { x: px, y: py };
     const { width, height } = this.app.screen, scale = this.viewScale();
     const hw = width / 2 / scale, hh = height / 2 / scale, b = c.bounds, h = c.hold;
@@ -928,7 +934,9 @@ export class Game {
   }
 
   /** What the camera keeps in view with the player: a fight's boss, or a room's moment. */
-  private focus(): Point | null { return this.fightFocus() ?? this.level.room?.focus?.() ?? null; }
+  private focus(): (Point & { weight?: number }) | null {
+    return this.fightFocus() ?? this.level.room?.focus?.() ?? (this.level === this.outdoor ? this.prize?.memento.framing(this.time) : null) ?? null;
+  }
 
   /** The boss body a fight's camera keeps in view, in world pixels: the nearest seen one. */
   private fightFocus(): Point | null {
@@ -951,7 +959,9 @@ export class Game {
     let want = 1;
     if (foe) {
       const base = (height / (VIEW_TILES * B)) * this.zoom;
-      const dx = Math.abs(foe.x - this.player.x) + 6 * B, dy = Math.abs(foe.y - this.player.y) + 6 * B;
+      // Eased out only as far as the view reaches toward it.
+      const reach = Math.min(1, 2 * (foe.weight ?? 0.5));
+      const dx = reach * Math.abs(foe.x - this.player.x) + 6 * B, dy = reach * Math.abs(foe.y - this.player.y) + 6 * B;
       want = clamp(Math.min(width / (dx * base), height / (dy * base)), FIGHT_ZOOM, 1);
     }
     this.fightZoom += (want - this.fightZoom) * (1 - Math.exp(-dt * 2.5));
@@ -1692,7 +1702,7 @@ export class Game {
       heal: amount => { for (const u of game.champions()) { const h = game.health(u); h.hp = Math.min(1, h.hp + amount); } },
       shake: amount => { game.kick = Math.max(game.kick, amount); },
       night: on => level.room?.night?.(on),
-      trophy: () => level.room?.trophy?.(),
+      trophy: () => (level.room ? level.room.trophy?.() : game.fishMemento()),
       loot: (from, gems, gold, to) => {
         if (game.level !== level) return;
         const at = (p: Point) => ({ x: (p.x + 0.5) * B, y: (p.y + 0.72) * B });
@@ -1827,6 +1837,37 @@ export class Game {
   private bump(x: number, y: number) {
     const u = this.units.find(u => u.foe && !u.foe.dead && u.foe.hidden && u.entity!.x === x && u.entity!.y === y);
     if (u) u.foe!.revealedUntil = this.fightTime + 2.5;
+  }
+
+  /** Fish beaten: their memento rises in their clearing once the victory banner has cleared. */
+  private fishMemento() {
+    const lair = this.lair ?? this.fishLair();
+    if (this.prize || !lair) return;
+    const w = this.outdoor.world, home = lair.home;
+    this.prize = {
+      at: this.time + PRIZE_AFTER,
+      memento: fishMemento({
+        atlases: this.atlases, sorted: this.outdoor.sorted, shadows: this.outdoor.shadows, tile: home, theme: w.islandAt(home.x + 0.5, home.y + 0.5).theme,
+        blades: this.foliage.blades, shake: a => { if (this.level === this.outdoor) this.kick = Math.max(this.kick, a); },
+      }),
+    };
+  }
+
+  private updatePrize(dt: number) {
+    const p = this.prize, w = this.outdoor.world;
+    if (!p) return;
+    const t = p.memento.tile;
+    if (p.at >= 0 && this.time >= p.at && w.walkable(t.x, t.y) && !this.targets().some(b => b.tile.x === t.x && b.tile.y === t.y)) {
+      p.at = -1;
+      // Its tile is taken from the start, so no one walks into it.
+      const e = w.add({ sprite: 'memento', x: t.x, y: t.y });
+      p.memento.arrive(this.time, () => {
+        e.label = FISH_PLAQUE.label;
+        e.lines = FISH_PLAQUE.lines;
+        if (this.level === this.outdoor) this.updatePrompt();
+      });
+    }
+    p.memento.update(this.time, dt);
   }
 
   /** Fish's crew, waiting where the world puts them: the clearing in the cove isle's thicket, where Cassi hides. */

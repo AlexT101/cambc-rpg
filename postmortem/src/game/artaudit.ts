@@ -8,6 +8,7 @@ import {
   stanchion, W as GALLERY_W,
 } from './rooms/gallery';
 import { cavePlan, paintCave, paintMouth, rubble, stalagmite } from './rooms/cavern';
+import { catStatue, fishStatue } from './rooms/mementos';
 import { banner, brazier, canopy, flameFrames, pennantFrames, statue, tablet, torch } from './rooms/props';
 
 /**
@@ -91,6 +92,12 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('small stalagmite', stalagmite(13, 18, 300), false);
   prop('rubble', rubble(90), false);
   prop('cave mouth', paintMouth().body, false);
+
+  // The mementos.
+  prop('fish statue', fishStatue().carving.raster());
+  // The cat's form is symmetric; its tail, curled round one side, is not.
+  prop('cat statue', catStatue(false).carving.raster());
+  prop('cat statue tail', catStatue().carving.raster(), false);
 
   const ring = channelPixels(0.4), img = new ImageData(ring.w, ring.h);
   for (const [px, c] of [...ring.dim.map(p => [p, 0x555555] as const), ...ring.lit.map(p => [p, 0xffffff] as const)]) {
