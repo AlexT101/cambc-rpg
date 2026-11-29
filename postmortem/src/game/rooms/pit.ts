@@ -33,6 +33,12 @@ const TIER_COUNT = 5;
 const BACK = 115, CUT = 480, NEAR = 650, NEAR_DEPTH = 12;
 /** The room's outer walls, west and east, and the near wall's gap for the stair down to the door (screen columns). */
 const SIDE = { x0: 25, x1: 775 }, GAP = { x0: 75, x1: 150 };
+/**
+ * Arrows cut into the near walk, art pixels: each one's tail and the row its shaft runs along, from the stair's head
+ * east to the bookie, down the middle of a course of slabs, one to a slab, clear of its joints and the lamps' poles.
+ * `ARROW_HEAD` is the rows each arm of its head spans.
+ */
+const ETCHED: [number, number][] = [128, 228, 328, 428, 528, 628].map((x, n) => [x, 612 + [0, -1, 0, 1, 0, -1][n]]), ARROW_HEAD = 5;
 /** The column the rim's fence posts are counted from, every two tiles. */
 const POST0 = 179;
 /** Screen rows: the north rim's edge over the pit (the fence's foot), and the near rim's (the rail's); the near wall's top. */
@@ -253,7 +259,7 @@ export function paintPit(): PitArt {
       set(x, y, far ? WATER[5] : near ? WATER[1] : (x + y * 3) % 17 === 0 ? WATER[4] : WATER[2 + (hash(x >> 2, y, seed) < 0.3 ? 1 : 0)]);
     }
   };
-  puddle(60, 520, 14, 5, 3); puddle(720, 590, 11, 4, 5); puddle(250, 590, 16, 5, 7); puddle(560, 605, 10, 4, 9);
+  puddle(60, 520, 14, 5, 3); puddle(720, 590, 11, 4, 5); puddle(250, 590, 16, 5, 7); puddle(568, 591, 10, 4, 9);
   puddle(194, 536, 7, 3, 11); puddle(606, 240, 6, 2, 13); puddle(440, 168, 9, 3, 15);
 
   // ------------------------------------------------ stains, grime and marks
@@ -284,6 +290,36 @@ export function paintPit(): PitArt {
   line(120, 50, 120, 44, BRICK[6]); line(120, 44, 124, 48, BRICK[6]); line(124, 48, 128, 43, BRICK[6]); line(128, 43, 132, 48, BRICK[6]);
   line(132, 48, 136, 44, BRICK[6]); line(136, 44, 136, 50, BRICK[6]); line(120, 50, 136, 50, BRICK[6]);
   line(652, 300, 664, 300, CHALK[0]); line(652, 300, 656, 296, CHALK[0]); line(652, 300, 656, 304, CHALK[0]);
+
+  // Arrows cut into the near walk's paving, from the stair's head east toward the bookie: grooves two pixels wide, two
+  // steps under the stone, their north edge (the side wall facing the lamps and the eye) a lit lip. Worn: the lip and
+  // the groove's depth rubbed away in patches, a tail scuffed short, an arm a pixel short, a shaft that jogs a row
+  // where it was cut unevenly.
+  {
+    const at = (x: number, y: number) => CONCRETE.indexOf(get(x, y));
+    ETCHED.forEach(([x0, y0], n) => {
+      const h = (k: number) => hash(n, k, 221);
+      const len = 18 + Math.floor(h(1) * 3), jog = h(2) < 0.5 ? (h(3) < 0.5 ? -1 : 1) : 0;
+      const cut = arrowGroove(len, ARROW_HEAD, ARROW_HEAD - (h(4) < 0.4 ? 1 : 0), jog, 5 + Math.floor(h(5) * 4))
+        .filter(([x]) => x >= Math.floor(h(6) * 2.6))
+        .map(([x, y]) => [x0 + x, y0 + y]);
+      if (!cut.every(([x, y]) => flatAt(x, y, Band.Walk) && flatAt(x, y - 1, Band.Walk))) return;
+      // Its tones from the paving it is cut in, so it keeps one depth all along rather than dithering with the stone:
+      // the groove two steps under the stone's darker tone (one where worn), the lip two over its paler one, catching the light.
+      let sum = 0, count = 0;
+      for (let y = y0 - ARROW_HEAD - 3; y <= y0 + ARROW_HEAD + 2; y++) for (let x = x0 - 2; x <= x0 + len + 2; x++) {
+        const k = at(x, y);
+        if (k >= 2) { sum += k; count++; }
+      }
+      const mean = sum / Math.max(1, count), groove = new Set(cut.map(([x, y]) => y * AW + x));
+      const deep = Math.max(0, Math.floor(mean + 0.2) - 2), lip = Math.min(CONCRETE.length - 1, Math.ceil(mean) + 2);
+      for (const [x, y] of cut) set(x, y, CONCRETE[deep + (valueNoise(x / 3, y / 2, 227 + n) > 0.74 ? 1 : 0)]);
+      for (const [x, y] of cut) {
+        if (groove.has((y - 1) * AW + x) || valueNoise(x / 3, n * 5.3, 223) > 0.7) continue;
+        set(x, y - 1, CONCRETE[lip]);
+      }
+    });
+  }
 
   // ------------------------------------------------ the pipe along the back wall
   // A run of iron pipe on brackets, rusting, with a drop pipe at its east end that has wept down the wall.
@@ -455,6 +491,30 @@ export function paintPit(): PitArt {
     v -= 0.12 * smooth(valueNoise(x / 20, y / 20, 121));
     return pick(CONCRETE, v, x, y, 0.6);
   }
+}
+
+/**
+ * An arrow pointing east as a groove two pixels wide, symmetric about the edge between rows -1 and 0, its tail at x 0:
+ * a shaft on those two rows (its first `jogAt` pixels a row off by `jog`, where the cut wandered) running to the tip at
+ * `len`, and a head whose arms run back `up` and `down` rows at 45 degrees, two pixels to a row.
+ */
+export function arrowGroove(len: number, up: number, down: number, jog = 0, jogAt = 0): [number, number][] {
+  const out: [number, number][] = [];
+  for (let x = 0; x <= len; x++) for (const y of [-1, 0]) out.push([x, x < jogAt ? y + jog : y]);
+  for (let a = 1; a <= up; a++) out.push([len - a - 1, -1 - a], [len - a, -1 - a]);
+  for (let a = 1; a <= down; a++) out.push([len - a - 1, a], [len - a, a]);
+  return out;
+}
+
+/** A clean arrow as `paintPit` cuts it before wear, for the art audit: its groove `CONCRETE[1]`, its lit lip `CONCRETE[5]`. */
+export function etchedArrow(len = 19): Raster {
+  const r = new Raster(len + 1, 2 * ARROW_HEAD + 4), cut = arrowGroove(len, ARROW_HEAD, ARROW_HEAD), dy = ARROW_HEAD + 2;
+  const inCut = new Set(cut.map(([x, y]) => `${x},${y}`));
+  for (const [x, y] of cut) {
+    r.set(x, y + dy, CONCRETE[1]);
+    if (!inCut.has(`${x},${y - 1}`)) r.set(x, y - 1 + dy, CONCRETE[5]);
+  }
+  return r;
 }
 
 /** A colour a step darker: two thirds of each channel. */

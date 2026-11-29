@@ -14,7 +14,7 @@ import { Tile, World, type Entity } from '../world';
 import type { MinigameFrame, RoomContext, RoomScene } from './index';
 import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type LitBody } from './night';
 import {
-  AH, AW, barrel, chalkTally, crate, H, HATCH, hatchArt, lantern, lanternFlames, P, paintPit, seats, slateBoard, spotHousing, W, walkway,
+  AH, AW, barrel, chalkTally, crate, H, HATCH, hatchArt, lantern, lanternFlames, NEAR_TOP, P, paintPit, seats, slateBoard, spotHousing, W, walkway,
 } from './pit';
 import { middle, placeX } from './props';
 
@@ -30,10 +30,13 @@ import { middle, placeX } from './props';
 const PX = B / P, CPX = B / 40;
 /** The pit's ambient at full share: a dim, cool slate, so the lanterns and spots read warm and white over it. */
 const AMBIENT = [0.25, 0.26, 0.33];
-/** The spots' light: their colour, and their pools on the set (art pixels), squarish, overlapping in its middle. */
+/**
+ * The spots' light: their colour, and their pools on the set (art pixels), squarish, a little taller than wide, overlapping
+ * in its middle; how far each beam runs on past its pool's middle, as a share of the pool's height.
+ */
 const SPOT = [1, 0.97, 0.9];
 const POOLS = [{ x: 318, y: 392, toward: 1, hang: 205 }, { x: 400, y: 382, toward: 0, hang: 400 }, { x: 482, y: 392, toward: -1, hang: 595 }];
-const POOL = { rx: 178, ry: 152, power: 0.49 };
+const POOL = { rx: 160, ry: 166, power: 0.49, past: 0.24 };
 /** A lantern's light: its pool's radii in art pixels, strength, and its light on the floor and walls. */
 const LANTERN = { rx: 52, ry: 38, alpha: 0.34, power: 0.75, half: 30, reach: 120 };
 /** Seconds the spots take to go down or come up between fights; the beams' strength over the dark. */
@@ -42,8 +45,9 @@ const SPOT_FADE = 0.45, BEAM_ALPHA = 0.13;
 const RESULT_AFTER = 1.1;
 /** Champions in the crowd: the roster's people, as in the coliseum's stands. */
 const FANS = ['cassi', 'issac', 'ryth', 'xayah', 'prism', 'stella', 'vendetta', 'marcella', 'willow', 'ren', 'tavi', 'varg'];
-/** The bookie, behind the crate counter by the east rail; the counter's tiles. */
+/** The bookie, behind the crate counter by the east rail; the counter's tiles; what she says the first time. */
 const BOOKIE = { sprite: 'vendetta', label: 'Vendetta' }, COUNTER = { x: 27, y: 21, w: 2 };
+const GREETING = 'So you found the fight arena, huh? Place your bets and enjoy the show.';
 /** Where the crowd stands on the walkway, tiles: below the cut-off stands either side, and along the near rail with gaps. */
 const STANDING: [number, number][] = [
   [1, 20], [3, 19], [2, 22], [4, 21], [1, 24],
@@ -53,8 +57,14 @@ const STANDING: [number, number][] = [
 /** Crates and barrels, tiles. */
 const CRATES: [number, number, number][] = [[1, 19, 2], [29, 19, 2], [4, 23, 1]];
 const BARRELS: [number, number][] = [[4, 19], [1, 23], [30, 23]];
-/** Lanterns on poles, art pixels on screen: the pole's foot (the first two on the side stands' top tier). */
-const POSTS: [number, number][] = [[33, 280], [765, 280], [62, 600], [738, 470], [164, 620]];
+/**
+ * Lanterns on poles, art pixels on screen: the pole's foot (the first two on the side stands' top tier, the last six in
+ * a row on the near wall's coping, either side of the stair and on to the bookie, lighting the walk without standing on it).
+ */
+const POSTS: [number, number][] = [
+  [33, 280], [765, 280], [738, 470],
+  ...[62, 164, 290, 410, 550, 680].map(x => [x, NEAR_TOP + 3] as [number, number]),
+];
 /** Lanterns hung on the back wall, art pixels: the hook. */
 const HOOKS: [number, number][] = [[130, 34], [305, 30], [495, 30], [670, 34]];
 
@@ -79,7 +89,7 @@ export function arenaWorld(): World {
   for (const [x, y] of POSTS) w.set(Math.floor(x / P), Math.floor((y - 1) / P), Tile.Wall);
   // The bookie's corner: the counter (the entity), the bookie behind it, the slate beside.
   for (const [x, y] of [[27, 20], [28, 20], [29, 20], [30, 20], [29, 21], [30, 21]]) w.set(x, y, Tile.Wall);
-  w.add({ sprite: 'book', x: COUNTER.x, y: COUNTER.y, w: COUNTER.w, h: 1, label: BOOKIE.label });
+  w.add({ sprite: 'book', x: COUNTER.x, y: COUNTER.y, w: COUNTER.w, h: 1, label: BOOKIE.label, lines: [GREETING] });
   w.exits.push({ x0: 3, y0: 27, width: 3, height: 1 });
   return w;
 }
@@ -139,16 +149,16 @@ function poolTexture(): { texture: Texture; x0: number; y0: number } {
  */
 function beamTexture(from: { x: number; y: number }, to: { x: number; y: number }): { texture: Texture; x: number; y: number } {
   const spread = POOL.rx * 0.78;
-  const x0 = Math.floor(Math.min(from.x, to.x) - spread - 4), x1 = Math.ceil(Math.max(from.x, to.x) + spread + 4), y0 = Math.floor(from.y), y1 = Math.ceil(to.y + 20);
-  const ax = to.x - from.x, ay = to.y - from.y, len = Math.hypot(ax, ay), ux = ax / len, uy = ay / len;
+  const ax = to.x - from.x, ay = to.y - from.y, len = Math.hypot(ax, ay), ux = ax / len, uy = ay / len, end = 1 + (POOL.past * POOL.ry) / len;
+  const x0 = Math.floor(Math.min(from.x, to.x) - spread - 4), x1 = Math.ceil(Math.max(from.x, to.x) + spread + 4), y0 = Math.floor(from.y), y1 = Math.ceil(to.y + (end - 1) * len + 4);
   const texture = pixelTexture(x1 - x0, y1 - y0, img => {
     for (let y = 0; y < y1 - y0; y++) for (let x = 0; x < x1 - x0; x++) {
       const dx = x + x0 + 0.5 - from.x, dy = y + y0 + 0.5 - from.y, along = (dx * ux + dy * uy) / len;
-      if (along <= 0 || along > 1.08) continue;
+      if (along <= 0 || along > end) continue;
       const across = Math.abs(dx * uy - dy * ux) / (3 + spread * along) + (bayer(x, y) - 0.5) * 0.1;
       const level = across < 0.4 ? 3 : across < 0.72 ? 2 : across < 0.96 ? 1 : 0;
       if (!level) continue;
-      const fade = Math.ceil(Math.min(1, along * 3.2) * 5) / 5 * Math.ceil(Math.min(1, (1.08 - along) * 4) * 4) / 4;
+      const fade = Math.ceil(Math.min(1, along * 3.2) * 5) / 5 * Math.ceil(Math.min(1, ((end - along) / (end - 1)) * 0.32) * 4) / 4;
       if (fade > 0) setPixel(img, x, y, 0xffffff, Math.round(fade * [0, 70, 150, 255][level]));
     }
   });
@@ -244,7 +254,9 @@ export function buildArena(ctx: RoomContext): RoomScene {
   HOOKS.forEach(([x, y], n) => addLantern(x, y, y + 41, (y + 1) * PX, 50 + n));
 
   // ------------------------------------------------ the bookie's corner
-  let bookieBody: Body;
+  let bookieBody: Body, bookieArrow: { dismiss(): void } | null = null;
+  /** Whether she has greeted the player: once a session, as the room is built once. */
+  let greeted = false;
   {
     const foot = (COUNTER.y + 1) * P - 3, cx = (COUNTER.x + COUNTER.w / 2) * P;
     const frame = atlases.sprite('characters', BOOKIE.sprite, 0), bookie = new Body(BOOKIE.sprite, frame);
@@ -253,6 +265,9 @@ export function buildArena(ctx: RoomContext): RoomScene {
     bookie.zIndex = bookie.position.y;
     sorted.addChild(bookie);
     bookieBody = bookie;
+    // An arrow over her head until the book is first opened, as over Tavi outdoors.
+    const c = contentBounds(frame);
+    bookieArrow = ctx.marker({ x: bookie.x - (c.left + c.width / 2 - frame.anchorX) * CPX, y: bookie.y - (frame.anchorY - c.top) * CPX }, 'down');
     // The counter: two crates end to end, the book open on it.
     stand(crate(COUNTER.w * P - 2, 10, 13, 77), cx, foot);
     footShadow(cx + 3, foot - 2, 26, 4, 0.55);
@@ -441,12 +456,17 @@ export function buildArena(ctx: RoomContext): RoomScene {
     darkness: () => night.level,
     use(e: Entity) {
       if (e.sprite !== 'book') return false;
+      bookieArrow?.dismiss();
+      bookieArrow = null;
+      // The first time, she greets the player (the game shows her `lines`), and the book opens once that is closed.
+      if (!greeted) { greeted = true; return false; }
       engaged = true;
       ctx.engage(true);
       if (state === 'idle') state = 'card';
       show();
       return true;
     },
+    talked(e: Entity) { if (e.sprite === 'book') scene.use!(e); },
     act(action: string) {
       if (!engaged) return;
       if (action === 'leave') { scene.leave!(); return; }
@@ -522,7 +542,7 @@ export function buildArena(ctx: RoomContext): RoomScene {
       }
       for (const p of POOLS) sources.push({ gx: p.x * PX, gy: p.y * PX, power: 0.7 * lit, flick: 1 });
       night.update(dt, bodies, sources, 1, (x, y) => {
-        const u = (x / PX - 400) / 230, v = (y / PX - 388) / 170;
+        const u = (x / PX - 400) / (POOL.rx + 52), v = (y / PX - 388) / (POOL.ry + 18);
         return u * u + v * v < 1 ? 1.4 * lit : 0;
       });
       for (const f of fires) {
