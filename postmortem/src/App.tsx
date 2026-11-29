@@ -4,6 +4,7 @@ import { ABILITY_ATLAS, COOLDOWN_STEPS, type AbilityState } from './game/abiliti
 import { Game, type Death } from './game/Game';
 import { CHAMPIONS, type Champion } from './game/champions';
 import { parseFx } from './game/fx';
+import { TELEPORTS } from './game/teleport';
 import type { Entity } from './game/world';
 import type { BossBar, Reveal } from './game/combat/boss';
 import { ICON_SIZE, UI_SCALE } from './ui';
@@ -97,6 +98,53 @@ function ChampionMenu({ current, onPick, onClose }: { current: string; onPick: (
             <ChampionArt champ={c} />
             <div className="champ-name">{c.name}</div>
           </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The teleport menu's places in order, as the list shows them. */
+const PLACES = TELEPORTS.flatMap(s => s.places);
+
+/** A column of places to teleport to under their sections' headings, each boxed as a champion card's name. */
+function TeleportMenu({ onPick, onClose }: { onPick: (id: string) => void; onClose: () => void }) {
+  const [focus, setFocus] = useState(0);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Every key stops here, so none reaches the game while the menu is up.
+      e.stopPropagation();
+      const k = e.key.toLowerCase(), step = STEPS[k]?.[1];
+      if (step) {
+        e.preventDefault();
+        setFocus(i => (i + step + PLACES.length) % PLACES.length);
+        return;
+      }
+      if (e.repeat) return;
+      if (['e', ' ', 'enter'].includes(k)) { e.preventDefault(); onPick(PLACES[focus].id); }
+      else if (k === 't' || k === 'escape') { e.preventDefault(); onClose(); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [focus, onPick, onClose]);
+
+  return (
+    <div className="tp-menu" onClick={onClose}>
+      <div className="tp-list" onClick={e => e.stopPropagation()}>
+        {TELEPORTS.map(({ section, places }) => (
+          <div key={section} className="tp-section">
+            <div className="tp-head">{section}</div>
+            {places.map(p => {
+              const i = PLACES.indexOf(p);
+              return (
+                <button key={p.id} className={`tp-item${i === focus ? ' focused' : ''}`} onMouseEnter={() => setFocus(i)} onClick={() => onPick(p.id)}>
+                  {p.name}
+                </button>
+              );
+            })}
+          </div>
         ))}
       </div>
     </div>
@@ -353,6 +401,7 @@ export default function App() {
   const [prompt, setPrompt] = useState<Entity | null>(null);
   const [talking, setTalking] = useState<Entity | null>(null);
   const [choosing, setChoosing] = useState(false);
+  const [placing, setPlacing] = useState(false);
   const [abilities, setAbilities] = useState<AbilityState[]>([]);
   const [death, setDeath] = useState<Death | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
@@ -401,20 +450,37 @@ export default function App() {
       if (e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey) return;
       // Kept from the game's own key handler even when it can't open the menu.
       e.stopPropagation();
-      if (e.repeat || talking || choosing || status || title || death) return;
+      if (e.repeat || talking || choosing || placing || status || title || death || game.current?.teleporting) return;
       game.current?.setPaused(true);
       setChoosing(true);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [talking, choosing, status, title, death]);
+  }, [talking, choosing, placing, status, title, death]);
+
+  // T opens the teleport menu, wherever the player is, unless something else holds the screen or it is mid-change.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 't' || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.stopPropagation();
+      const g = game.current;
+      if (e.repeat || !g || talking || choosing || placing || reveal || status || title || death || !g.canTeleport) return;
+      g.setPaused(true);
+      setPlacing(true);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [talking, choosing, placing, reveal, status, title, death]);
 
   const close = () => { setTalking(null); game.current?.setPaused(false); };
   const closeMenu = () => { setChoosing(false); game.current?.setPaused(false); };
   const pick = (name: string) => { game.current?.setCharacter(name); closeMenu(); };
+  const closePlaces = useCallback(() => { setPlacing(false); game.current?.setPaused(false); }, []);
+  // The menu goes at once and the beam starts that frame.
+  const place = useCallback((id: string) => { closePlaces(); game.current?.teleport(id); }, [closePlaces]);
   const retry = useCallback(() => { setDeath(null); game.current?.respawn(); }, []);
   const revealed = useCallback(() => { setReveal(null); game.current?.endReveal(); }, []);
-  const hud = !status && !talking && !choosing && !title && !death && !reveal;
+  const hud = !status && !talking && !choosing && !placing && !title && !death && !reveal;
 
   return (
     <>
@@ -429,6 +495,7 @@ export default function App() {
       {reveal && <RevealCard reveal={reveal} onDone={revealed} />}
       {talking && <Dialogue entity={talking} onClose={close} />}
       {choosing && <ChampionMenu current={game.current?.character ?? 'Prism'} onPick={pick} onClose={closeMenu} />}
+      {placing && <TeleportMenu onPick={place} onClose={closePlaces} />}
       {death && <DeathScreen death={death} onRetry={retry} />}
       {title && <TitleCard status={status} onOpen={() => game.current?.setPaused(false)} onDone={() => setTitle(false)} />}
     </>

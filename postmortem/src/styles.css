@@ -141,6 +141,47 @@ kbd {
   background: var(--gold); box-shadow: 0 0 0 calc(2 * var(--px)) #1a1710;
 }
 
+/* The teleport menu: one column of places, boxed as the champion cards' names, under unboxed section headings. */
+.tp-menu {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(5, 6, 9, 0.66); animation: fade 0.2s ease-out;
+  /* The UI's scale, but only as far up as the column still fits (about 470 px tall at scale 1). */
+  --px: min(calc(1px * var(--ui)), max(1px, calc(88vh / 470)));
+}
+.tp-list {
+  display: flex; flex-direction: column; gap: calc(30 * var(--px)); width: calc(330 * var(--px));
+  animation: pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.tp-section { display: flex; flex-direction: column; gap: calc(16 * var(--px)); }
+/* A heading between two rules, as the title card's. */
+.tp-head {
+  display: flex; align-items: center; gap: calc(12 * var(--px));
+  font-family: var(--pixel); font-size: calc(13 * var(--px)); letter-spacing: 0.16em; color: var(--gold); text-transform: uppercase;
+  text-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 #0d0e12;
+}
+.tp-head::before, .tp-head::after {
+  content: ''; flex: 1; height: calc(2 * var(--px)); background: var(--gold-dim); box-shadow: 0 calc(2 * var(--px)) 0 #0b0c10;
+}
+.tp-item {
+  position: relative; display: block; width: 100%; margin: 0; cursor: pointer;
+  padding: calc(11 * var(--px)) calc(16 * var(--px)) calc(10 * var(--px)); text-align: center; background: var(--panel);
+  border: calc(2 * var(--px)) solid var(--gold-dim);
+  box-shadow: 0 0 0 calc(4 * var(--px)) rgba(0, 0, 0, 0.6), inset 0 0 0 var(--px) rgba(201, 168, 106, 0.25);
+  font-family: var(--pixel); font-size: calc(13 * var(--px)); letter-spacing: 0.08em; color: var(--gold); text-transform: uppercase; white-space: nowrap;
+  transition: transform 0.12s ease-out;
+}
+.tp-item:focus { outline: none; }
+/* Hard-edged rings, as a focused champion card's, and a cursor pulsing at its left. */
+.tp-item.focused {
+  border-color: var(--gold); color: var(--ink); transform: translateX(calc(4 * var(--px)));
+  box-shadow: 0 0 0 calc(3 * var(--px)) #1a1710, 0 0 0 calc(5 * var(--px)) var(--gold), 0 0 0 calc(7 * var(--px)) #1a1710,
+    0 0 0 calc(9 * var(--px)) rgba(201, 168, 106, 0.35);
+}
+.tp-item.focused::before {
+  content: '▶'; position: absolute; right: calc(100% + 20 * var(--px)); top: 50%; transform: translateY(-50%);
+  color: var(--gold); font-size: calc(12 * var(--px)); animation: pulse 0.9s infinite;
+}
+
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: translateY(calc(10 * var(--px))); } }
 

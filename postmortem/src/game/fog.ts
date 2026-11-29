@@ -139,6 +139,20 @@ export class FogOfWar {
     if (snap) { this.cover.set(t); this.dirty = true; }
   }
 
+  /**
+   * Opens the fog round a tile at once, fully at it and less with distance out to `r` tiles, so what lies round it
+   * then eases open outward from it.
+   */
+  open(x: number, y: number, r: number) {
+    for (let dy = -Math.ceil(r); dy <= r; dy++) for (let dx = -Math.ceil(r); dx <= r; dx++) {
+      const gx = x + dx + MARGIN, gy = y + dy + MARGIN, d = Math.hypot(dx, dy) / r;
+      if (gx < 0 || gy < 0 || gx >= this.gw || gy >= this.gh || d >= 1) continue;
+      const i = gy * this.gw + gx, k = d * d * (3 - 2 * d);
+      this.cover[i] = this.target[i] + (this.cover[i] - this.target[i]) * k;
+    }
+    this.dirty = true;
+  }
+
   /** Eases each cell's cover toward its target; redraws the mask when it moves. */
   update(dt: number, time: number, view: { x0: number; y0: number; x1: number; y1: number }) {
     const x0 = Math.max(view.x0, -MARGIN * B), y0 = Math.max(view.y0, -MARGIN * B);

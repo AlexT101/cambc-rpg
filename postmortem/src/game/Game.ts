@@ -19,18 +19,19 @@ import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
 import { FOOT_OFFSET, footSize, footTexture } from './fx/pixel';
 import { THEMES } from './themes';
 import { createFx, parseFx, type FxLayers, type FxModule, type FxUnit, type MoveKind } from './fx';
-import { generateWorld, type Entity, type Portal, type World } from './world';
+import { generateWorld, Tile, type Entity, type Portal, type World } from './world';
 import { Iris } from './iris';
 import { BUILDINGS, ROOMS, type MinigameFrame, type Rect, type RoomScene } from './rooms';
 import type { CaveScene } from './rooms/cave';
 import { FISH_PLAQUE, fishMemento, type Memento } from './rooms/mementos';
 import { BattleCats } from './combat/battlecats';
-import { Foe, type Arena, type Boss, type BossBar, type Reveal, type Target } from './combat/boss';
+import { cheb, Foe, type Arena, type Boss, type BossBar, type Reveal, type Target } from './combat/boss';
 import { abilityDamage } from './combat/damage';
 import { Fish } from './combat/fish';
 import { Mite } from './combat/mite';
 import { DANGER, lineTiles, onTiles, Telegraphs } from './combat/telegraph';
 import { channelRing } from './combat/visuals';
+import { Beam, BEAM_IN, BEAM_OUT, type BeamPose } from './teleport';
 
 const VOID_COLOR = 0x0d0e12;
 /** Tiles visible top to bottom at zoom 1: well inside the 17-tile sight square. */
@@ -88,6 +89,13 @@ const CAMP_HIT = 1 / 8, RECOVER = 5, DEATH_FADE = 0.6, CAMP_RESPAWN = 10;
 const DODGE = 0.25;
 /** The other team's health bar: the visualiser's red. */
 const ENEMY_COLOR = 0xe8534f;
+/**
+ * The teleport to Fish lands this many steps short of waking the crew, on the way in, so arriving doesn't wake it and
+ * walking on does. With no crew (`?boss=0`), it wakes within FISH_WAKE of its ground: 6 of a body a tile off it.
+ */
+const FISH_MARGIN = 2, FISH_WAKE = 7;
+/** Tiles round a teleport's landing whose fog opens at once, taking in the beam's column. */
+const ARRIVAL_SIGHT = 4.5;
 
 export interface GameCallbacks {
   /** A boss's draft-style reveal: the game waits, paused, for `endReveal`. */
@@ -126,6 +134,8 @@ interface Unit {
   /** Lift off the ground (a step's hop) and a pixel offset (a melee lunge), both drawn but not where the unit stands. */
   hop?: number;
   nudge?: Point;
+  /** Raised off the ground beaming out or in, in world pixels, over its shadow. */
+  lift?: number;
   /** Set once the unit is first hurt, healed or shielded; its bar shows while it is below full health. */
   health?: Health & { hitAt: number; shieldUntil: number };
   bar?: HealthBar;
@@ -180,6 +190,10 @@ export class Game {
   private levels = new Map<string, Level>();
   /** A change of level under way: where to, and how far through the iris. */
   private travel: { to: () => Portal; t: number; switched: boolean } | null = null;
+  /** A teleport under way: where to, seconds into its phase, whether it has landed yet, and its beams (one a body). */
+  private beaming: { to: () => Portal; t: number; switched: boolean; beams: Beam[] } | null = null;
+  /** Where the teleport to Fish lands: on the walk in from the spawn, just short of waking the crew. */
+  private fishSpot: Point | null = null;
   private iris = new Iris(VOID_COLOR);
   private fxLayers?: FxLayers;
   /** Outdoor buildings' own motion. */
@@ -359,6 +373,7 @@ export class Game {
     this.spawn = { ...this.tile };
     this.player = this.addUnit('prism', this.tile.x, this.tile.y);
     if (params.get('boss') !== '0') this.makeBoss(this.outdoor);
+    this.fishSpot = this.fishApproach();
     this.cam = { x: this.player.x, y: this.player.y };
     const over = layer(view);
     this.outdoor.fog = new FogOfWar(this.world, view);
@@ -509,7 +524,7 @@ export class Game {
 
   private positionUnit(u: Unit) {
     const nx = u.nudge?.x ?? 0, ny = u.nudge?.y ?? 0;
-    u.sprite.position.set(u.x + nx, u.y - (u.hop ?? 0) + ny);
+    u.sprite.position.set(u.x + nx, u.y - (u.hop ?? 0) - (u.lift ?? 0) + ny);
     u.shadow.position.set(u.x + B * FOOT_OFFSET.x + nx, u.y + B * FOOT_OFFSET.y + ny);
   }
 
@@ -660,6 +675,8 @@ export class Game {
   private onKeyDown = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+    // Beaming, the player has no say until it lands.
+    if (this.beaming) return;
     // At a minigame, E, Enter or Escape steps back from it; a walking key steps back and walks.
     if (this.engaged) {
       if (['e', 'enter', 'escape'].includes(k)) { if (!e.repeat) this.level.room?.leave?.(); return; }
@@ -698,19 +715,21 @@ export class Game {
     this.pointer = { x: e.clientX, y: e.clientY };
     if (this.engaged) {
       e.preventDefault();
-      if (!this.paused && !this.travel) this.toRoom('down', e);
+      if (!this.paused && !this.busy) this.toRoom('down', e);
       return;
     }
     const ability = abilitiesFor(this.sprite).find(a => a.button === e.button);
-    if (!ability || this.paused || this.travel) return;
+    if (!ability || this.paused || this.busy) return;
     e.preventDefault();
     this.trigger(ability, this.tileAt(this.pointer), this.worldAt(this.pointer));
   };
   private onPointerMove = (e: PointerEvent) => {
     this.pointer = { x: e.clientX, y: e.clientY };
-    if (this.engaged && !this.paused && !this.travel) this.toRoom('move', e);
+    if (this.engaged && !this.paused && !this.busy) this.toRoom('move', e);
   };
   private onPointerUp = (e: PointerEvent) => { if (this.engaged) this.toRoom('up', e); };
+  /** Changing level, through the iris or beaming. */
+  private get busy() { return !!this.travel || !!this.beaming; }
   /** A pointer event for the room's minigame, at its world pixel. */
   private toRoom(kind: 'down' | 'move' | 'up', e: PointerEvent) {
     const w = this.worldAt({ x: e.clientX, y: e.clientY });
@@ -756,6 +775,7 @@ export class Game {
     this.stepPartner(dt);
     this.updateCamera(dt);
     this.animateUnits(dt);
+    this.updateBeaming(dt);
     this.updateCamps();
     this.updateBoss(dt);
     this.updateEffects(dt);
@@ -793,7 +813,7 @@ export class Game {
 
   /** Through the iris to a portal, resolved once the view is covered (a room is built then, out of sight). */
   private travelTo(to: () => Portal) {
-    if (this.travel || this.dead) return;
+    if (this.travel || this.beaming || this.dead) return;
     this.travel = { to, t: 0, switched: false };
     this.queued = null;
   }
@@ -816,8 +836,8 @@ export class Game {
     if (tr.switched && open >= 1) { this.travel = null; this.iris.view.visible = false; }
   }
 
-  /** Moves the player, its partner and the camera to a portal's level and tile at once. */
-  private switchLevel(p: Portal) {
+  /** Moves the player, its partner and the camera to a portal's level and tile at once; `snapFog` off eases the fog open. */
+  private switchLevel(p: Portal, snapFog = true) {
     if (this.engaged) this.level.room?.leave?.();
     this.frameT = 0;
     this.framing = null;
@@ -854,7 +874,7 @@ export class Game {
     }
     this.cam = this.cameraTarget();
     this.updateCamera(0);
-    this.updateFov(true);
+    this.updateFov(snapFog);
     this.updatePrompt();
     // The crowd greets whoever walks in.
     to.room?.cheer?.();
@@ -882,6 +902,128 @@ export class Game {
       const door = this.outdoor.world.entities.find(e => e.door === name);
       return door ? { level: 'outdoor', ...this.outdoor.world.doorstep(door) } : { level: 'outdoor', ...this.spawn };
     });
+  }
+
+  // ------------------------------------------------------------------ teleport
+
+  /** Whether the teleport menu may open: in play, and not already changing level. */
+  get canTeleport() { return !!this.player && !this.dead && !this.paused && !this.busy; }
+  /** The player is beaming out or in. */
+  get teleporting() { return !!this.beaming; }
+
+  /**
+   * Beams the player to one of the teleport menu's places (`TELEPORTS`' ids), from any level: out where it stands,
+   * then in outdoors at the place. A fight it leaves waits again, fresh, as one walked away from does.
+   */
+  teleport(id: string): boolean {
+    if (!this.player || this.dead || this.busy || !this.destination(id)) return false;
+    this.queued = null;
+    // Out of view (at the war room's table, framed on it), there is nothing to watch go: it lands at once.
+    const v = this.viewRect(), p = this.player, seen = p.x >= v.x0 + B && p.x <= v.x1 - B && p.y >= v.y0 + B && p.y <= v.y1 - 2 * B;
+    this.beaming = { to: () => this.destination(id) ?? { level: 'outdoor', ...this.outdoor.world.start }, t: seen ? 0 : BEAM_OUT, switched: false, beams: this.beams('out') };
+    return true;
+  }
+
+  /**
+   * Where a teleport lands, outdoors: the spawn; the walkable tile in front of a room's door (as walking out of it
+   * does); or on the walk into Fish's clearing, facing it.
+   */
+  private destination(id: string): Portal | null {
+    const w = this.outdoor.world, home = (this.lair ?? this.fishLair())?.home;
+    const door = w.entities.find(e => e.door === id);
+    const at = id === 'spawn' ? w.start : id === 'fish' ? this.fishSpot : door ? w.doorstep(door) : null;
+    const spot = at && this.nearestWalkable(w, at);
+    if (!spot) return null;
+    return { level: 'outdoor', ...spot, facing: id === 'fish' && home ? Math.sign(home.x - spot.x) || undefined : undefined };
+  }
+
+  /** The walkable tile nearest a point, a few tiles out at most. */
+  private nearestWalkable(w: World, p: Point): Point | null {
+    for (let r = 0; r < 4; r++)
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
+        if (Math.max(Math.abs(dx), Math.abs(dy)) === r && w.walkable(p.x + dx, p.y + dy)) return { x: p.x + dx, y: p.y + dy };
+    return null;
+  }
+
+  /**
+   * On the shortest walk from the spawn into Fish's clearing, the tile nearest the crew from which every tile within
+   * FISH_MARGIN still leaves it asleep. Measured on the fresh crew, before anything has moved.
+   */
+  private fishApproach(): Point | null {
+    const w = this.outdoor.world, home = (this.lair ?? this.fishLair())?.home, boss = this.outdoor.boss;
+    if (!home) return null;
+    const W = w.width, from = new Int32Array(W * w.height).fill(-2), start = home.y * W + home.x, goal = w.start.y * W + w.start.x;
+    // Over open ground, bodies and camps aside: they stand on the way, not across it.
+    const open = (x: number, y: number) => w.at(x, y) === Tile.Ground || w.at(x, y) === Tile.Bush;
+    from[start] = -1;
+    for (let q = [start], i = 0; i < q.length && from[goal] === -2; i++) {
+      const c = q[i], x = c % W, y = (c / W) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const n = (y + dy) * W + x + dx;
+        if ((dx || dy) && open(x + dx, y + dy) && from[n] === -2) { from[n] = c; q.push(n); }
+      }
+    }
+    if (from[goal] === -2) return null;
+    const path: Point[] = [];
+    for (let c = goal; c >= 0; c = from[c]) path.push({ x: c % W, y: (c / W) | 0 });
+    path.reverse();
+    const wakes = (p: Point) => (boss ? boss.wakes(p) : cheb(p, home) <= FISH_WAKE);
+    const near = (p: Point) => {
+      for (let dy = -FISH_MARGIN; dy <= FISH_MARGIN; dy++) for (let dx = -FISH_MARGIN; dx <= FISH_MARGIN; dx++) if (wakes({ x: p.x + dx, y: p.y + dy })) return true;
+      return false;
+    };
+    return path.find(p => w.walkable(p.x, p.y) && !near(p)) ?? null;
+  }
+
+  /** A beam on each of the player's bodies, in this level. */
+  private beams(dir: 'out' | 'in'): Beam[] {
+    const layer = this.level.room?.effectLayer?.() ?? this.sorted;
+    const tiles = this.partner ? [this.tile, this.partner.tile] : [this.tile];
+    return tiles.map(t => new Beam(this.atlases, layer, this.shadows, { x: t.x, y: t.y + 0.22 }, dir));
+  }
+
+  /**
+   * Beams out where the player stands, then, once it has gone (and any step has landed), moves it, the camera and the
+   * fight off at once, and beams it in at the far end, the fog easing open round it.
+   */
+  private updateBeaming(dt: number) {
+    const b = this.beaming;
+    if (!b) return;
+    b.t += dt;
+    for (const beam of b.beams) beam.clock += dt;
+    if (!b.switched && b.t >= BEAM_OUT && !this.move && !this.partner?.move) {
+      for (const beam of b.beams) beam.destroy();
+      const from = this.level;
+      if (from.boss?.started && !from.boss.defeated) this.resetBoss(from);
+      this.unseenFor = 0;
+      this.fightZoom = 1;
+      this.kick = 0;
+      this.switchLevel(b.to(), false);
+      // The beam's own ground shows at once; the rest of the sight eases open round it.
+      if (this.level.fog) this.fog.open(this.tile.x, this.tile.y, ARRIVAL_SIGHT);
+      b.switched = true;
+      b.t = 0;
+      b.beams = this.beams('in');
+    }
+    const t = b.switched ? Math.min(1, b.t / BEAM_IN) : Math.min(1, b.t / BEAM_OUT), bodies = this.champions();
+    b.beams.forEach((beam, i) => { const u = bodies[i]; if (u) this.pose(u, beam.update(t)); });
+    if (b.switched && t >= 1) {
+      for (const beam of b.beams) beam.destroy();
+      for (const u of bodies) this.pose(u, null);
+      this.beaming = null;
+    }
+  }
+
+  /** A body as a beam draws it, over its pose for this frame (a step's or a breath's), or back to its own. */
+  private pose(u: Unit, p: BeamPose | null) {
+    u.lift = p?.lift ?? 0;
+    u.sprite.alpha = p?.alpha ?? 1;
+    if (p) {
+      u.sprite.scale.x *= p.sx;
+      u.sprite.scale.y *= p.sy;
+      u.shadow.scale.x *= 1 - (0.5 * p.lift) / B;
+    }
+    this.positionUnit(u);
   }
 
   /** Every creature and prop, the player and its partner included, refreshed once a frame. */
@@ -925,7 +1067,7 @@ export class Game {
       }
       if (this.move) return;
     }
-    if (this.paused || this.travel || this.engaged || this.time < this.stunnedUntil) return;
+    if (this.paused || this.busy || this.engaged || this.time < this.stunnedUntil) return;
     let [dx, dy] = this.heldDirection();
     if (!dx && !dy) return;
     const { x, y } = this.tile;
@@ -982,7 +1124,12 @@ export class Game {
 
   /** What the camera keeps in view with the player: a fight's boss, or a room's moment. */
   private focus(): (Point & { weight?: number }) | null {
-    return this.fightFocus() ?? this.level.room?.focus?.() ?? (this.level === this.outdoor ? this.prize?.memento.framing(this.time) : null) ?? null;
+    return this.fightFocus() ?? this.level.room?.focus?.() ?? (this.level === this.outdoor ? this.near(this.prize?.memento.framing(this.time)) : null) ?? null;
+  }
+
+  /** A point the view could frame with the player: not one it has been beamed far from. */
+  private near(p: Point | null | undefined): Point | null {
+    return p && Math.hypot(p.x - this.player.x, p.y - this.player.y) < VIEW_TILES * B ? p : null;
   }
 
   /** The boss body a fight's camera keeps in view, in world pixels: the nearest seen one. */
@@ -1361,7 +1508,9 @@ export class Game {
         this.bars.addChild(u.bar.view);
       }
       u.bar.view.visible = true;
-      u.bar.place(u.x + (u.nudge?.x ?? 0), u.y - (u.hop ?? 0) + (u.nudge?.y ?? 0), u.frame.anchorY);
+      // The player's bodies' bars fade with them as they beam.
+      if (!u.entity) u.bar.view.alpha = u.sprite.alpha;
+      u.bar.place(u.x + (u.nudge?.x ?? 0), u.y - (u.hop ?? 0) - (u.lift ?? 0) + (u.nudge?.y ?? 0), u.frame.anchorY);
       u.bar.draw(h);
     }
   }
@@ -1400,7 +1549,7 @@ export class Game {
     const round = Math.floor(this.time / ROUND);
     if (round === this.campRound) return;
     this.campRound = round;
-    if (this.paused) return;
+    if (this.paused || this.beaming) return;
     const bodies = this.champions(), tiles = this.partner ? [this.tile, this.partner.tile] : [this.tile];
     for (const u of this.units) {
       const a = u.awake, e = u.entity!;
@@ -1427,7 +1576,7 @@ export class Game {
     this.effects.push({
       effect: CAMP_ATTACKS[u.entity!.sprite](this.effectContext, this.centre(u), this.centre(target, true)), t: 0, owner: target,
       onImpact: () => {
-        if (this.dead) return;
+        if (this.dead || this.beaming) return;
         this.hits.set(target, this.time);
         this.hurt(target, damage);
         if (target.health!.hp <= 0) this.die(u.entity!.sprite, MONSTER_NAMES[u.entity!.sprite]);
@@ -1452,7 +1601,7 @@ export class Game {
     this.level.telegraphs.add({
       tiles, from: this.fightTime, at: this.fightTime + c.windup, color: DANGER, owner: u,
       onStrike: () => {
-        if (this.dead) return;
+        if (this.dead || this.beaming) return;
         for (const t of this.targets()) {
           if (t.dashing || !onTiles(tiles, t.tile)) continue;
           const body = t.partner ? this.partner!.unit : this.player, name = t.partner ? champion(this.champ)!.partner! : this.sprite;
@@ -1688,7 +1837,7 @@ export class Game {
   }
 
   private updateBoss(dt: number) {
-    const level = this.level, boss = level.boss, live = !this.paused && !this.dead && !this.travel && !this.bossFrozen;
+    const level = this.level, boss = level.boss, live = !this.paused && !this.dead && !this.busy && !this.bossFrozen;
     if (live) this.fightTime += dt;
     level.telegraphs.update(this.fightTime);
     if (boss && live) {
@@ -1794,7 +1943,7 @@ export class Game {
 
   /** A boss's blow on one of the player's bodies: `damage` of a 1000-health champion, scaled to this one's base health. */
   private hurtBody(u: Unit, damage: number, by: Foe, stun = 0) {
-    if (this.dead) return;
+    if (this.dead || this.beaming) return;
     const name = u === this.player ? this.sprite : champion(this.champ)!.partner!;
     this.hits.set(u, this.time);
     this.hurt(u, (damage * 1000) / BASE_HEALTH[name]);

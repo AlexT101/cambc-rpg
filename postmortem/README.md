@@ -71,7 +71,7 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 | `wait:MS`, `shot` | Wait; shot now. |
 | `eval:<js>` | Print the result. |
 
-`window.game` is exposed for `eval:`, private fields included: `game.level.room.night(true)` (or `night(true, true)`, at once) and `game.level.room.trophy()` in the coliseum or the cave (its memento), `game.fishMemento(); game.prize.at = game.time` outdoors (Fish's, at once), `game.level.room.lights(false)` in the cave (its art unlit, as painted), `game.revealed.add('coliseum')` to skip its reveal, `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`, `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile, walkable or not). A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`. For fights: `game.level.boss` (its `state`, `ready` cooldowns; BattleCats' `bag`, `banking`, `mining`), `game.hitFoe(u, damage, stun)` on a boss body's unit (`u.foe`), `game.hurtBody(game.player, 5, u.foe)` (kills), `game.wake(u)` for a camp.
+`window.game` is exposed for `eval:`, private fields included: `game.level.room.night(true)` (or `night(true, true)`, at once) and `game.level.room.trophy()` in the coliseum or the cave (its memento), `game.fishMemento(); game.prize.at = game.time` outdoors (Fish's, at once), `game.level.room.lights(false)` in the cave (its art unlit, as painted), `game.revealed.add('coliseum')` to skip its reveal, `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`, `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile, walkable or not), `game.teleport('fish')` (a teleport without the menu; ids in `TELEPORTS`, `teleport.ts`). A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`. For fights: `game.level.boss` (its `state`, `ready` cooldowns; BattleCats' `bag`, `banking`, `mining`), `game.hitFoe(u, damage, stun)` on a boss body's unit (`u.foe`), `game.hurtBody(game.player, 5, u.foe)` (kills), `game.wake(u)` for a camp.
 
 ## The world
 
@@ -165,6 +165,7 @@ The islands and each room are separate levels, each with its own `World`, layers
 | E, Enter | Talk to an NPC or go through a door in reach; this takes E over Issac's Reset. At the war room's table, step up to it. |
 | Space, Tab, Click | Advance dialogue. |
 | C | Champion select. |
+| T | Teleport (see [Teleport](#teleport)). |
 | F | Fog. |
 | P | Testing: freezes bosses (their clock, moves, attacks and warnings); hits still land, and a knockout resolves once unfrozen. |
 | + / − | Zoom, 0.4× to 1.6×. |
@@ -178,6 +179,16 @@ At the war room's table:
 | R-Click, R-Drag | Erase. |
 | Hover | Names a piece, map, plate, or why a statue's champion was picked. |
 | E, Enter, Esc | Step back from the table; WASD steps back and walks. |
+
+## Teleport
+
+Code: `teleport.ts`, `Game.ts` (`teleport`, `destination`, `updateBeaming`), `App.tsx` (`TeleportMenu`), `styles.css`.
+
+T opens a column of places under two headings set between rules, each place boxed as a champion card's name: Explore (Spawn, Museum, War Room) and Boss Fights (Mite, Intercontinental Fish, BattleCats). W/S or the arrows move, E, Enter, Space or a click goes, and T, Escape or a click outside closes; the world waits behind it. It opens from any level, the war room's table included, but not over dialogue, a reveal or the death screen, or while changing level.
+
+- **Places,** all outdoors: Spawn on the spawn's middle tile; Museum, War Room, Mite (the coliseum) and BattleCats (the cave) on the tile in front of the door (`World.doorstep`), where walking out of it lands; Intercontinental Fish on the shortest walk in from the spawn, at the tile nearest the crew from which every tile within two still leaves it asleep (`fishApproach`; 21,64), facing the clearing, so arriving doesn't wake it and three steps on do.
+- **The beam** (`Beam`), after the visualiser's recall, which lifts a champion 0.35 tile as it fades out and drops it in from as high as it fades in, under its channel rings (its `readiness` sprite, rising off the feet). Going (0.36 s): a column of light, the team's blue round a pale core, opens on the champion, the rings run up it, and the body rises, thins and stretches upward as it fades into the light; then the column's foot lifts away. Once a step under way has landed, the view cuts to the place, where the column comes down (0.42 s), the body drops in out of it, filling out, and the column narrows away. The fog opens at once round the landing and eases open beyond it. Each of the player's bodies has its own beam. Shapes on the characters' art grid, timing eased. Out of view (framed on the war room's table) it skips the going.
+- **Fights:** while beaming, bosses and camps hold and nothing lands on the player. A fight left behind waits again, fresh, as one walked away from does, and the view drops its fight framing at the cut.
 
 ## Combat
 
