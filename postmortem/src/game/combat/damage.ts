@@ -2,13 +2,7 @@
  * What a champion's blows are worth against a boss, from the game's base stats: a basic attack deals Strength, a
  * spell its multiplier times Focus. Camps keep the README's eighth a hit; bosses take these, over their own health.
  */
-const STATS: Record<string, { strength: number; focus: number }> = {
-  ryth: { strength: 45, focus: 100 }, xayah: { strength: 35, focus: 100 }, prism: { strength: 35, focus: 90 },
-  stella: { strength: 30, focus: 85 }, vendetta: { strength: 65, focus: 100 }, marcella: { strength: 40, focus: 60 },
-  tavi: { strength: 45, focus: 110 }, willow: { strength: 55, focus: 140 }, ren: { strength: 35, focus: 100 },
-  varg: { strength: 50, focus: 100 }, 'heart-of-ruin-sprite': { strength: 30, focus: 80 }, cassi: { strength: 30, focus: 100 },
-  issac: { strength: 45, focus: 100 },
-};
+import { STATS } from '../champions';
 
 /** Spell multipliers by ability id (abilities.ts), from the game's kits. */
 const SPELLS: Record<string, number> = {

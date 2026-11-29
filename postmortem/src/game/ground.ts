@@ -26,12 +26,17 @@ export function groundKey(world: World, island: Island, resolution: number): str
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
-/** The ground pre-baked by `npm run bake` (public/baked/ground-KEY.webp), if there is one. */
+/** The ground pre-baked by `npm run bake` (public/baked/ground-KEY.webp), if there is one and it loads; else null, to bake live. */
 export async function loadBakedGround(island: Island, key: string): Promise<BakedGround | null> {
-  const response = await fetch(`/baked/ground-${key}.webp`);
-  if (!response.ok || !response.headers.get('content-type')?.includes('image')) return null;
-  const bitmap = await createImageBitmap(await response.blob());
-  return { image: bitmap, texelsPerTile: bitmap.width / island.width };
+  try {
+    const response = await fetch(`/baked/ground-${key}.webp`);
+    if (!response.ok || !response.headers.get('content-type')?.includes('image')) return null;
+    const bitmap = await createImageBitmap(await response.blob());
+    return { image: bitmap, texelsPerTile: bitmap.width / island.width };
+  } catch (e) {
+    console.warn('baked ground failed to load, baking live', e);
+    return null;
+  }
 }
 
 export function toCanvas(image: HTMLCanvasElement | ImageBitmap): HTMLCanvasElement {
@@ -66,12 +71,16 @@ export async function bakeGround(world: World, land: LandMask, island: Island, r
   const palette = island.theme.palette;
 
   const worker = new Worker('/vendor/ground.worker.js');
-  const result = await new Promise<{ pixels: { width: number; height: number; data: Uint8Array }; texelsPerTile: number }>((resolve, reject) => {
-    worker.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data));
-    worker.onerror = e => reject(new Error(e.message));
-    worker.postMessage({ id: 1, terrain, palette, resolution });
-  });
-  worker.terminate();
+  let result: { pixels: { width: number; height: number; data: Uint8Array }; texelsPerTile: number };
+  try {
+    result = await new Promise((resolve, reject) => {
+      worker.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data));
+      worker.onerror = e => reject(new Error(e.message));
+      worker.postMessage({ id: 1, terrain, palette, resolution });
+    });
+  } finally {
+    worker.terminate();
+  }
 
   const { width, height, data } = result.pixels;
   const tpt = result.texelsPerTile;

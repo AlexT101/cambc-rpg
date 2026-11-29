@@ -15,6 +15,8 @@ export class Foe {
   /** Its health as a fraction, and its shield in the same units. */
   hp = 1;
   shield = 0;
+  /** Game seconds when the shield lapses: kept apart from its boss's timers, which a stun calls off. */
+  shieldUntil = 0;
   facing = -1;
   motion: Motion | null = null;
   /** Game seconds until which it is stunned, and immune to another stun. */
@@ -126,6 +128,29 @@ export interface Boss {
 
 // ------------------------------------------------------------------ helpers for scripts
 
+/**
+ * A boss's pending moves, each its body's: a stun calls off that body's, and a body's death skips them. One that never
+ * runs is `drop`ped instead (an effect built ahead of its delay, whose sprites are already in the scene).
+ */
+export class Timers {
+  private list: { at: number; owner: Foe; fn: () => void; drop?: () => void }[] = [];
+  add(owner: Foe, at: number, fn: () => void, drop?: () => void) { this.list.push({ at, owner, fn, drop }); }
+  /** Calls off `owner`'s, or every one. */
+  cancel(owner?: Foe) {
+    this.list = this.list.filter(t => (owner && t.owner !== owner) || (t.drop?.(), false));
+  }
+  /** Runs those due; a callback may add more, or cancel some. */
+  run(time: number) {
+    for (let i = 0; i < this.list.length; i++) {
+      const t = this.list[i];
+      if (time < t.at) continue;
+      this.list.splice(i--, 1);
+      if (t.owner.dead) t.drop?.();
+      else t.fn();
+    }
+  }
+}
+
 export const cheb = (a: Point, b: Point) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -160,10 +185,26 @@ export function freeAround(arena: Arena, c: Point, r: number): Point[] {
   return out;
 }
 
+/**
+ * Whether a dash of up to 2 king steps from `from` reaches `to`, by a step between that isn't a wall: walls block a
+ * dash's path, holes and bodies don't, and a diagonal step checks only the tile stepped onto.
+ */
+export function dashable(arena: Arena, from: Point, to: Point): boolean {
+  const d = cheb(from, to), w = arena.world;
+  if (d <= 1) return true;
+  if (d > 2) return false;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const x = from.x + dx, y = from.y + dy;
+    if ((dx || dy) && cheb({ x, y }, to) === 1 && w.inBounds(x, y) && !w.isWall(x, y)) return true;
+  }
+  return false;
+}
+
 /** The free tile a dash of up to 2 king steps from `from` would reach nearest `aim`, or null. */
 export function dashTarget(arena: Arena, from: Point, aim: Point): Point | null {
   let best: Point | null = null, bestD = Infinity;
   for (const p of freeAround(arena, from, 2)) {
+    if (!dashable(arena, from, p)) continue;
     const d = Math.hypot(p.x - aim.x, p.y - aim.y);
     if (d < bestD) { bestD = d; best = p; }
   }

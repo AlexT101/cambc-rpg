@@ -4,7 +4,7 @@ import { B } from '../foliage';
 import { glintFrames } from '../fx/glints';
 import { FOOT_OFFSET, footSize, footTexture, glowTexture } from '../fx/pixel';
 import { clamp, mixColor, valueNoise } from '../noise';
-import { Mirror, Raster } from '../pixelart';
+import { canvasTexture, Mirror, Raster } from '../pixelart';
 import { THEMES } from '../themes';
 import { Tile, World, type Entity } from '../world';
 import { BLUE, BRONZE, DARK, GOLD, STONE, TERRA } from './amphitheatre';
@@ -14,7 +14,7 @@ import type { MinigameFrame, RoomContext, RoomScene } from './index';
 import { beamTexture, bronzed, castShadow } from './museum';
 import { banner, flameFrames, middle, pennantFrames, placeX, statue, torch } from './props';
 import { CHAMPIONS, Drafter, type DraftResult } from '../table/draft';
-import { blankMap, loadMap, paint, resized, SYMMETRIES, type CampType, type Piece, type StoredMap, type TableMap } from '../table/map';
+import { blankMap, loadMap, mirror, paint, resized, SYMMETRIES, type CampType, type Piece, type StoredMap, type TableMap } from '../table/map';
 import { campSprite, FLAG, MiniPainter, PIT, TEAM, WALL } from '../table/mini';
 import { cellSize, SIZES } from '../table/sizes';
 import { reasons, withoutPrism, type Reason } from '../table/why';
@@ -95,7 +95,6 @@ const STELLAR_LINES = [
 
 // ---------------------------------------------------------------- small art
 
-const canvasTexture = (c: HTMLCanvasElement) => { const t = Texture.from(c); t.source.scaleMode = 'nearest'; return t; };
 /** A sprite of art pixels, its anchor in texels, at `scale` art pixels a tile. */
 function art(t: Texture, ax: number, ay: number, scale = P): Sprite {
   const s = new Sprite(t);
@@ -416,6 +415,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
   };
   const startUnroll = () => {
     unroll = 0;
+    roller.texture.destroy(true);
     roller.texture = rollerTexture(map.width * cellSize(map.width, map.height));
     roller.visible = true;
   };
@@ -686,10 +686,18 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       s.target = lo + half > hi - half ? (lo + hi) / 2 : clamp(s.x, lo + half, hi - half);
     }
   };
+  /** No draft to show: the statues go rather than stand for another map, and the dais says why. */
+  const unavailable = (line: string) => {
+    draft = null;
+    why = [];
+    setTeam([]);
+    dais.lines = [line];
+    ctx.refresh();
+  };
   const runDraft = () => {
     if (!drafter) return;
-    draft = drafter.run(map);
-    if (!draft) return;
+    try { draft = drafter.run(map); } catch (e) { console.error('draft failed', e); draft = null; }
+    if (!draft) { unavailable("The draft couldn't run on this map."); return; }
     why = reasons(draft);
     setTeam(lineup(draft.team));
     const lines = why.map(r => `${r.pick + 1}. ${r.line}`), no = withoutPrism(draft);
@@ -697,7 +705,10 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     ctx.refresh();
   };
   let drafter: Drafter | null = null, draftAt = -1;
-  Drafter.load(fetch(draftWasm).then(r => r.arrayBuffer())).then(d => { drafter = d; runDraft(); }, e => console.error('draft failed to load', e));
+  Drafter.load(fetch(draftWasm).then(r => r.arrayBuffer())).then(d => { drafter = d; runDraft(); }, e => {
+    console.error('draft failed to load', e);
+    unavailable("The draft couldn't load.");
+  });
 
   // ------------------------------------------------ Stellar, by the stand
   const keeper = (() => {
@@ -755,7 +766,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       const { ox, oy, c } = layout, piece = PIECES[selected];
       const tint = piece === 'erase' ? 0xff9a8a : piece === 'spawn' ? TEAM[0] : 0xfff2c8;
       cursor.set(ox + t[0] * c, oy + (map.height - 1 - t[1]) * c, c, c, tint);
-      const [mx, my] = mirrorOf(t);
+      const [mx, my] = mirror(map, t[0], t[1]);
       if (mx !== t[0] || my !== t[1]) echo.set(ox + mx * c, oy + (map.height - 1 - my) * c, c, c, piece === 'spawn' ? TEAM[1] : tint);
     } else if (ay >= TRAY.y0 - 16 && ay < TRAY.y1 + 2 && ax >= TRAY.x0 && ax < TRAY.x0 + BED.size) {
       next = Math.floor((ax - tokenX(0) + PITCH / 2) / PITCH);
@@ -776,12 +787,9 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     if (next !== hoverToken) { hoverToken = next; placeTokens(); }
     ctx.hint(text);
   };
-  const mirrorOf = (t: [number, number]): [number, number] => {
-    if (map.symmetry === 'horizontal') return [map.width - 1 - t[0], t[1]];
-    if (map.symmetry === 'vertical') return [t[0], map.height - 1 - t[1]];
-    return [map.width - 1 - t[0], map.height - 1 - t[1]];
-  };
   const press = (ax: number, ay: number, button: number) => {
+    // Left lays a piece, right erases; any other button does nothing.
+    if (button !== 0 && button !== 2) return;
     const t = tileAt(ax, ay);
     if (t) {
       const piece: Piece = button === 2 ? 'erase' : (PIECES[selected] === 'clear' ? 'erase' : PIECES[selected]) as Piece;

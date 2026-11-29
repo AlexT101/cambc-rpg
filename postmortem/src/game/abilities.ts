@@ -1,3 +1,4 @@
+import { STATS } from './champions';
 import { prismBarrage, type Effect, type EffectContext, type Origin, type Point } from './effects';
 import {
   castSlash, cassiBlueBlast, cassiPurpleBlast, cassiStunWave, healMotes, prismBeam, prismBolt, resetFists, rythSkyBeams, shieldBubble,
@@ -88,7 +89,8 @@ const MELEE = attack();
  * Heals and shields as fractions of the caster's base health, from its base Focus: Willow heals 3 x 140 of 700,
  * Varg shields 2.5 x 100 of 1000, Heart of Ruin 1.5 x 80 of 1000.
  */
-const WILLOW_HEAL = (3 * 140) / 700, VARG_SHIELD = (2.5 * 100) / 1000, RUIN_SHIELD = (1.5 * 80) / 1000;
+const ofHealth = (sprite: string, k: number) => (k * STATS[sprite].focus) / STATS[sprite].health;
+const WILLOW_HEAL = ofHealth('willow', 3), VARG_SHIELD = ofHealth('varg', 2.5), RUIN_SHIELD = ofHealth('heart-of-ruin-sprite', 1.5);
 
 /**
  * Abilities by champion sprite name: the basic attack on Click, then the kit in order on R-Click, Q and E, the attacking
@@ -117,7 +119,7 @@ const ABILITIES: Record<string, Ability[]> = {
     spell('cassi', 0, RCLICK, 'Blue Blast', unit(true, false, cassiBlueBlast)),
     spell('cassi', 1, Q, 'Stun Wave', unit(false, true, cassiStunWave)),
     DASH,
-    spell('issac', 0, E, "Issac's Reset", self(resetFists, true)),
+    spell('issac', 0, E, "Issac's Reset", { ...self(resetFists, true), resets: true }),
   ],
 };
 

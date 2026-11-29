@@ -3,7 +3,7 @@ import { B } from '../foliage';
 import { facets, glintFrames } from '../fx/glints';
 import { bayer, glowTexture, pixelTexture, setPixel } from '../fx/pixel';
 import { hash, valueNoise } from '../noise';
-import { edgeOf, ellipseRows, inEllipse, type Raster } from '../pixelart';
+import { canvasTexture, edgeOf, ellipseRows, inEllipse, type Raster } from '../pixelart';
 import { Tile, World, type Entity } from '../world';
 import { AH, AW, cavePlan, H, MOUTH, P, paintCave, paintMouth, rubble, stalagmite, W, type CaveArt, type Plan, type Pt } from './cavern';
 import type { RoomContext, RoomScene } from './index';
@@ -78,7 +78,6 @@ export function caveWorld(): World {
   return w;
 }
 
-const canvasTexture = (c: HTMLCanvasElement) => { const t = Texture.from(c); t.source.scaleMode = 'nearest'; return t; };
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /**

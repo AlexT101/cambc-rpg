@@ -7,7 +7,7 @@ import { bakeGround, groundKey, loadBakedGround, toCanvas, type BakedGround } fr
 import { clamp, lerp, periodicFbm } from './noise';
 import { buildCliffs, buildWalls, buildWallShadows } from './terrain';
 import { Body } from './breath';
-import { BASE_HEALTH, champion } from './champions';
+import { BASE_HEALTH, champion, STATS } from './champions';
 import { DeathScene } from './death';
 import {
   abilitiesFor, COOLDOWN_STEPS, ROUND, type Ability, type AbilityState, type AttackAbility, type DashAbility, type GroundAbility, type SelfAbility, type UnitAbility,
@@ -56,7 +56,7 @@ const CAMP_GEMS: Record<string, number> = { wolf: 4, elk: 15, 'golem-sprite': 36
 const CAMP_GOLD: Record<string, number> = { wolf: 40, elk: 90, 'golem-sprite': 160, 'gold-cluster': 20, monolith: 300 };
 /** The pink and gold of the bits flying to the champion. */
 const GEM_COLOR = 0xff9df2, GOLD_COLOR = 0xffd56a;
-const PRISM_FOCUS = 90;
+const PRISM_FOCUS = STATS.prism.focus;
 /** Camps whose attacks are warned and dodgeable (see `slowAttack`): seconds of windup, and whether a line. */
 const SLOW_ATTACKS: Record<string, { windup: number; line: boolean }> = {
   'golem-sprite': { windup: 0.6, line: false }, monolith: { windup: 0.7, line: true },
@@ -211,7 +211,9 @@ export class Game {
   private time = 0;
   /** The player's breath, in cycles: it only advances while standing, so a step holds the breath where it is. */
   private playerBreath = 0;
-  private paused = false;
+  /** What holds play (an overlay, the death screen, a reveal), so one closing doesn't resume play under another. */
+  private pauses = new Set<string>();
+  private get paused() { return this.pauses.size > 0; }
   private prompt: Entity | null = null;
   exportGround?: () => { key: string; url: string }[];
   private fogEnabled = true;
@@ -308,11 +310,13 @@ export class Game {
     this.callbacks.onStatus('Loading sprites…');
     this.atlases = await atlases;
     const shrubImage = await shrubs;
+    if (this.destroyed) return;
 
     const land = new LandMask(this.world);
     const grounds: BakedGround[] = [];
     for (const [n, island] of islands.entries()) {
       let ground = await baked[n];
+      if (this.destroyed) return;
       if (!ground) {
         this.callbacks.onStatus(islands.length > 1 ? `Painting island ${n + 1} of ${islands.length}…` : 'Painting the island…');
         ground = await bakeGround(this.world, land, island, resolution);
@@ -389,6 +393,8 @@ export class Game {
         visible: (x, y) => !this.fogEnabled || (this.world.inBounds(x, y) && !!this.visible[y * this.world.width + x]),
         ground: (x0, y0, w, h) => this.groundColors(grounds, x0, y0, w, h),
       });
+      // Destroyed while the effects loaded: nothing is left to hook up.
+      if (this.destroyed) return;
       this.app.renderer.on('resize', () => { for (const m of this.fx) m.resize?.(); });
     }
 
@@ -432,27 +438,39 @@ export class Game {
   private get visible() { return this.level.visible; }
   private get fog() { return this.outdoor.fog!; }
 
-  setPaused(paused: boolean) { this.paused = paused; this.keys.clear(); this.queued = null; }
+  setPaused(paused: boolean, reason: string) {
+    if (paused) this.pauses.add(reason);
+    else this.pauses.delete(reason);
+    this.keys.clear();
+    this.queued = null;
+  }
 
   /** The player's champion, by its display name in `CHAMPIONS`. */
   get character() { return this.champ; }
   /** The player's sprite, which keys the ability table. */
   private get sprite() { return champion(this.champ)!.sprite; }
 
-  /** Swaps the player's body for another champion's, keeping its place, facing and breath. */
+  /** Swaps the player's body for another champion's, keeping its place, facing, breath and share of health. */
   setCharacter(name: string) {
     const c = champion(name);
     if (!c || !this.player || name === this.champ) return;
     this.champ = name;
-    const old = this.player;
+    // The lowest of its bodies' health: Cassi whole and Issac nearly down don't swap back as both whole.
+    const old = this.player, was = this.champions().flatMap(u => (u.health ? [u.health] : [])).sort((a, b) => a.hp - b.hp)[0];
     const p = this.addUnit(c.sprite, this.tile.x, this.tile.y);
     Object.assign(p, { x: old.x, y: old.y, bob: old.bob });
     this.placeUnit(p, 0);
     p.sprite.scale.set(this.facing * (B / 40), B / 40);
+    // A stun outlasts the swap (`stunnedUntil`): its stars move to the new body.
+    const stun = this.stuns.get(old);
+    if (stun) this.stuns.delete(old);
     this.dropUnit(old);
+    if (stun) this.stuns.set(p, stun);
     this.player = p;
     this.empowered = false;
     this.setPartner(c.partner);
+    // Otherwise a swap would be a free heal, mid-fight included.
+    if (was) for (const u of this.champions()) Object.assign(this.health(u), { hp: was.hp, trail: was.hp, hitAt: was.hitAt });
   }
 
   private setPartner(sprite?: string) {
@@ -474,6 +492,8 @@ export class Game {
   private dropUnit(u: Unit) {
     this.effects = this.effects.filter(e => e.owner !== u || (e.effect.dispose(), false));
     this.hits.delete(u);
+    this.stuns.get(u)?.orbit.destroy();
+    this.stuns.delete(u);
     u.bar?.destroy();
     u.sprite.destroy({ children: true });
     u.shadow.destroy();
@@ -840,20 +860,8 @@ export class Game {
     this.frameT = 0;
     this.framing = null;
     const from = this.level, to = p.level === 'outdoor' ? this.outdoor : this.room(p.level);
-    for (const e of this.effects) e.effect.dispose();
-    this.effects = [];
-    for (const s of this.stuns.values()) s.orbit.destroy();
-    this.stuns.clear();
-    for (const u of this.hits.keys()) { u.sprite.tint = 0xffffff; this.positionUnit(u); }
-    this.hits.clear();
-    // What was chasing the player loses it; a boss fight left half done waits for the next visit.
-    for (const u of from.units) { u.awake = undefined; if (u.bar) u.bar.view.visible = false; }
-    from.telegraphs.clear();
-    for (const f of this.gemFlights) f.g.destroy();
-    this.gemFlights = [];
+    this.clearCombat(from);
     if (from !== to && from.boss?.started && !from.boss.defeated) this.resetBoss(from);
-    this.stunnedUntil = 0;
-    this.move = this.queued = null;
     from.view.visible = false;
     to.view.visible = true;
     this.level = to;
@@ -876,6 +884,25 @@ export class Game {
     this.updatePrompt();
     // The crowd greets whoever walks in.
     to.room?.cheer?.();
+  }
+
+  /**
+   * Everything in flight on a level called off: spells, stars, flashes, warnings and loot. What was chasing the player
+   * loses it. Changing level and respawning both start clean.
+   */
+  private clearCombat(level: Level) {
+    for (const e of this.effects) e.effect.dispose();
+    this.effects = [];
+    for (const s of this.stuns.values()) s.orbit.destroy();
+    this.stuns.clear();
+    for (const u of this.hits.keys()) { u.sprite.tint = 0xffffff; this.positionUnit(u); }
+    this.hits.clear();
+    for (const u of level.units) { u.awake = undefined; if (u.bar) u.bar.view.visible = false; }
+    level.telegraphs.clear();
+    for (const f of this.gemFlights) f.g.destroy();
+    this.gemFlights = [];
+    this.stunnedUntil = 0;
+    this.move = this.queued = null;
   }
 
   /** Moves a unit's sprite, shadow and bar into this level's layers, standing on a tile. */
@@ -1319,9 +1346,11 @@ export class Game {
     const target = this.targetAt(ability.range, click, at);
     if (!target) return false;
     this.faceUnit(target);
+    // As cast: a champion swapped in while it flies doesn't lend it its own.
+    const damage = this.damage(ability.id), scale = this.gemScale(ability.id);
     this.effects.push({
       effect: ability.effect(this.effectContext, this.centre(this.player), this.centre(target)), t: 0,
-      onImpact: () => { if (ability.damage) this.hit(target, this.damage(ability.id), this.gemScale(ability.id)); if (ability.stun) this.stun(target); },
+      onImpact: () => { if (ability.damage) this.hit(target, damage, scale); if (ability.stun) this.stun(target); },
     });
     return true;
   }
@@ -1330,13 +1359,12 @@ export class Game {
     const target = this.targetAt(ability.range, click, at);
     if (!target) return false;
     this.faceUnit(target);
-    const stun = this.empowered, e = target.entity!;
+    const stun = this.empowered, e = target.entity!, damage = this.damage('attack');
     this.empowered = false;
     const effect = ability.effect ? ability.effect(this.effectContext, this.centre(this.player), this.centre(target)) : this.ram(e);
     this.effects.push({
       effect, t: 0,
       onImpact: () => {
-        const damage = this.damage('attack');
         this.hit(target, damage);
         if (stun) this.stun(target);
         if (ability.splash) for (const u of this.units)
@@ -1492,7 +1520,8 @@ export class Game {
       }
       const h = u.health;
       if (!h) continue;
-      if (h.shield && this.time >= h.shieldUntil) h.shield = 0;
+      // A boss body's shield is its foe's, which keeps its own time.
+      if (!f && h.shield && this.time >= h.shieldUntil) h.shield = 0;
       // No healing back mid-fight.
       if (h.hp < 1 && this.time - h.hitAt >= RECOVER && !f && !(this.fighting && !u.entity)) h.hp = 1;
       // In a fight every body wears its bar, full or not, as in the visualiser: red for the boss's, blue for ours, so a
@@ -1623,7 +1652,7 @@ export class Game {
     if (this.dead) return;
     if (this.engaged) this.level.room?.leave?.();
     this.dead = true;
-    this.setPaused(true);
+    this.setPaused(true, 'death');
     // Caught carrying them: they are gone.
     if (this.gems) { this.gems = 0; this.callbacks.onGems?.(0); }
     const c = champion(this.champ)!;
@@ -1642,10 +1671,9 @@ export class Game {
     const lvl = this.level;
     if (lvl.boss?.started) this.resetBoss(lvl);
     if (lvl !== this.outdoor) this.switchLevel({ level: 'outdoor', ...this.spawn });
-    this.move = this.queued = null;
+    else this.clearCombat(lvl);
     this.empowered = false;
     this.readyAt.clear();
-    this.stunnedUntil = 0;
     this.tile = { ...this.spawn };
     this.facing = 1;
     const old = this.player;
@@ -1656,7 +1684,7 @@ export class Game {
     this.cam = this.cameraTarget();
     this.updateFov(true);
     this.updatePrompt();
-    this.setPaused(false);
+    this.setPaused(false, 'death');
   }
 
   private get effectContext(): EffectContext {
@@ -1686,11 +1714,11 @@ export class Game {
     const origin = { x, y: y + 0.22, offsetX: ((f.width / 2 - f.anchorX) / 40) * this.facing, offsetY: (f.anchorY - f.height / 2) / 40 };
     // Area spells strike unseen bodies too, as the game's do.
     const hit = this.units.filter(u => this.targetable(u, true) && tiles.some(t => t.x === u.entity!.x && t.y === u.entity!.y));
-    const damage = this.damage(ability.id);
+    const damage = this.damage(ability.id), scale = this.gemScale(ability.id);
     this.effects.push({
       effect: ability.effect(this.effectContext, origin, tiles), t: 0,
       onImpact: () => {
-        for (const u of hit) { this.hit(u, damage, this.gemScale(ability.id)); if (ability.stun) this.stun(u); }
+        for (const u of hit) { this.hit(u, damage, scale); if (ability.stun) this.stun(u); }
         for (const m of this.fx) m.impact?.(tiles);
       },
     });
@@ -1750,9 +1778,10 @@ export class Game {
       tiles.push(t);
       targets.push(camp ? this.centre(camp) : { ...t, offsetX: 0, offsetY: 0 });
     }
+    const damage = this.damage('dash');
     this.effects.push({
       effect: ruinSlam(this.effectContext, tiles, targets), t: 0,
-      onImpact: () => { const damage = this.damage('dash'); for (const u of hit) { this.hit(u, damage); this.stun(u); } },
+      onImpact: () => { for (const u of hit) { this.hit(u, damage); this.stun(u); } },
     });
   }
 
@@ -1830,7 +1859,7 @@ export class Game {
   /** Called once the reveal has played. */
   endReveal() {
     const boss = this.level.boss;
-    this.setPaused(false);
+    this.setPaused(false, 'reveal');
     if (boss && !boss.started) boss.start(this.arenaFor(this.level));
   }
 
@@ -1844,7 +1873,7 @@ export class Game {
         if (this.revealed.has(level.name) || !this.callbacks.onReveal) boss.start(arena);
         else {
           this.revealed.add(level.name);
-          this.setPaused(true);
+          this.setPaused(true, 'reveal');
           this.callbacks.onReveal(boss.reveal);
         }
       } else boss.update(arena, dt);
@@ -1889,6 +1918,8 @@ export class Game {
         const u = game.foeUnit(level, foe);
         foe.dead = true;
         foe.channel = null;
+        // A body gone strikes no more: its warnings still pending are called off.
+        level.telegraphs.cancel(foe, game.fightTime);
         level.world.vacate(foe.entity);
         if (u) game.fading.push({ u, level, at: game.time });
       },
@@ -2004,6 +2035,7 @@ export class Game {
     for (const u of this.units) {
       const f = u.foe;
       if (!f) continue;
+      if (f.shield && this.fightTime >= f.shieldUntil) f.shield = 0;
       const m = f.motion;
       if (m) {
         const t = Math.min(1, (this.fightTime - m.t0) / m.dur);
@@ -2041,8 +2073,6 @@ export class Game {
   private dropFoe(f: { u: Unit; level: Level }) {
     const units = f.level.units, i = units.indexOf(f.u);
     if (i >= 0) units.splice(i, 1);
-    this.stuns.get(f.u)?.orbit.destroy();
-    this.stuns.delete(f.u);
     if (f.u.foe) { this.rings.get(f.u.foe)?.destroy(); this.rings.delete(f.u.foe); }
     this.dropUnit(f.u);
   }

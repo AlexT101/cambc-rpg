@@ -6,6 +6,13 @@ import { Texture } from 'pixi.js';
  * runs only lengthen or shorten, never lump; no stray single pixels; and an audit that checks all of it.
  */
 
+/** A canvas as a texture sampled nearest, so its art pixels stay crisp at any scale. */
+export function canvasTexture(c: HTMLCanvasElement): Texture {
+  const t = Texture.from(c);
+  t.source.scaleMode = 'nearest';
+  return t;
+}
+
 // ---------------------------------------------------------------- strokes
 
 /**
@@ -111,11 +118,7 @@ export class Raster {
     c.getContext('2d')!.putImageData(this.image(), 0, 0);
     return c;
   }
-  texture(): Texture {
-    const t = Texture.from(this.canvas());
-    t.source.scaleMode = 'nearest';
-    return t;
-  }
+  texture(): Texture { return canvasTexture(this.canvas()); }
 }
 
 // ---------------------------------------------------------------- cleaning

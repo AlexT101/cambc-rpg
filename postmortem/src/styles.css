@@ -90,15 +90,21 @@ kbd {
 .champ-menu {
   position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(36 * var(--px));
   background: rgba(5, 6, 9, 0.66); animation: fade 0.2s ease-out;
-  /* The UI's scale, but only as far up as the menu at full-size cards still fits (1026 x 620 px at scale 1, as
-     --card's terms below), and never under scale 1, where --card shrinks the cards alone. */
-  --px: min(calc(1px * var(--ui)), max(1px, min(calc(96vw / 1026), calc(86vh / 620))));
-  /* Six across and two rows down (each about 1.25 cards plus its name), with the title and key hint. */
-  --card: clamp(calc(80 * var(--px)), min(calc((96vw - 5 * 18 * var(--px)) / 6), calc((86vh - 230 * var(--px)) / 2.5)), calc(156 * var(--px)));
+  /* Six across and two rows down; four by three, or three by four, where six of the smallest cards don't fit. */
+  --cols: 6; --rows: 2;
+  /* The UI's scale, but only as far up as the menu at full-size cards still fits (1026 x 620 px at scale 1 for six
+     by two, as --card's terms below), and never under scale 1, where --card shrinks the cards alone. */
+  --px: min(calc(1px * var(--ui)), max(1px, min(calc(96vw / (var(--cols) * 174 - 18)), calc(86vh / (var(--rows) * 195 + 230)))));
+  /* Each row about 1.25 cards plus its name, with the title and key hint. */
+  --card: clamp(calc(80 * var(--px)),
+    min(calc((96vw - (var(--cols) - 1) * 18 * var(--px)) / var(--cols)), calc((86vh - 230 * var(--px)) / (var(--rows) * 1.25))), calc(156 * var(--px)));
 }
+/* Six of the smallest cards and their gaps take 570 px, 96vw from 594 px; four 374, from 390 px; three 276. */
+@media (max-width: 593px) { .champ-menu { --cols: 4; --rows: 3; } }
+@media (max-width: 389px) { .champ-menu { --cols: 3; --rows: 4; } }
 .champ-title { font-family: var(--pixel); font-size: calc(15 * var(--px)); letter-spacing: 0.14em; color: var(--gold); text-transform: uppercase; }
 .champ-grid {
-  display: grid; grid-template-columns: repeat(6, var(--card)); gap: calc(36 * var(--px)) calc(18 * var(--px));
+  display: grid; grid-template-columns: repeat(var(--cols), var(--card)); gap: calc(36 * var(--px)) calc(18 * var(--px));
   animation: pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 .champ {

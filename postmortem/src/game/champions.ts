@@ -26,8 +26,16 @@ export const CHAMPIONS: Champion[] = [
 
 export const champion = (name: string) => CHAMPIONS.find(c => c.name === name);
 
-/** Base health by sprite, from the game's stats: a camp's hit takes its Strength over this. */
-export const BASE_HEALTH: Record<string, number> = {
-  cassi: 600, issac: 900, ryth: 1200, xayah: 1000, prism: 700, stella: 650, vendetta: 900, marcella: 1200, tavi: 900, willow: 700,
-  ren: 900, varg: 1000, 'heart-of-ruin-sprite': 1000,
+/** The game's base stats by sprite, before shards. */
+export const STATS: Record<string, { health: number; strength: number; focus: number }> = {
+  cassi: { health: 600, strength: 30, focus: 100 }, issac: { health: 900, strength: 45, focus: 100 },
+  ryth: { health: 1200, strength: 45, focus: 100 }, xayah: { health: 1000, strength: 35, focus: 100 },
+  prism: { health: 700, strength: 35, focus: 90 }, stella: { health: 650, strength: 30, focus: 85 },
+  vendetta: { health: 900, strength: 65, focus: 100 }, marcella: { health: 1200, strength: 40, focus: 60 },
+  tavi: { health: 900, strength: 45, focus: 110 }, willow: { health: 700, strength: 55, focus: 140 },
+  ren: { health: 900, strength: 35, focus: 100 }, varg: { health: 1000, strength: 50, focus: 100 },
+  'heart-of-ruin-sprite': { health: 1000, strength: 30, focus: 80 },
 };
+
+/** Base health by sprite: a camp's hit takes its Strength over this. */
+export const BASE_HEALTH: Record<string, number> = Object.fromEntries(Object.entries(STATS).map(([sprite, s]) => [sprite, s.health]));

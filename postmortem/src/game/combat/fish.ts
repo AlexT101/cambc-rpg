@@ -1,6 +1,6 @@
 import type { Origin, Point } from '../effects';
 import { cassiBlueBlast, cassiStunWave, ruinSlam } from '../spells';
-import { cheb, freeAround, pickOne, stepToward, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
+import { cheb, dashable, freeAround, pickOne, stepToward, Timers, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
 import { DANGER, lineTiles, squareTiles } from './telegraph';
 
 /**
@@ -37,7 +37,7 @@ export class Fish implements Boss {
   private cassi: Foe;
   private issac: Foe;
   private ruin: Foe;
-  private timers: { at: number; owner: Foe; fn: () => void }[] = [];
+  private timers = new Timers();
   private busy = new Map<Foe, number>();
   private nextStep = new Map<Foe, number>();
   private ready = { blast: 0, wave: 0, charge: 0, slam: 0, shield: 0, relocate: 0 };
@@ -70,10 +70,10 @@ export class Fish implements Boss {
     return { name: this.name, hp: (pair + ruin) / 2, lives: +!this.pairDown + +!this.ruin.dead, livesMax: 2, stacks: 0, shield: 0 };
   }
 
-  private later(owner: Foe, delay: number, fn: () => void, time: number) { this.timers.push({ at: time + delay, owner, fn }); }
+  private later(owner: Foe, delay: number, fn: () => void, time: number, drop?: () => void) { this.timers.add(owner, time + delay, fn, drop); }
   /** Calls off a body's pending moves: a stun's interruption. */
   private interrupt(arena: Arena, foe: Foe) {
-    this.timers = this.timers.filter(t => t.owner !== foe);
+    this.timers.cancel(foe);
     arena.telegraphs.cancel(foe, arena.time);
     this.busy.set(foe, arena.time);
   }
@@ -87,10 +87,7 @@ export class Fish implements Boss {
 
   update(arena: Arena, _dt: number) {
     const time = arena.time;
-    for (let i = 0; i < this.timers.length; i++) {
-      const t = this.timers[i];
-      if (time >= t.at) { this.timers.splice(i--, 1); if (!t.owner.dead) t.fn(); }
-    }
+    this.timers.run(time);
     this.updateHidden(arena);
     if (!this.started || this.defeated) return;
     for (const f of this.foes) {
@@ -143,7 +140,7 @@ export class Fish implements Boss {
     this.busy.set(c, time + 1);
     arena.telegraphs.add({ tiles: [tile], from: time, at: time + windup, color: DANGER, owner: c, onStrike: () => arena.strike([tile], BLAST, c) });
     const fx = cassiBlueBlast(arena.ctx, arena.centre(c), at(tile));
-    this.later(c, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time);
+    this.later(c, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time, () => fx.dispose());
   }
 
   /** Waves weaving out along a line through the target: a stun and no damage, for the others to punish. */
@@ -158,7 +155,7 @@ export class Fish implements Boss {
       onStrike: () => { if (arena.strike(tiles, 0, c, 1.3)) this.ready.slam = Math.min(this.ready.slam, arena.time + 0.2); },
     });
     const fx = cassiStunWave(arena.ctx, arena.centre(c), at(tiles[tiles.length - 1]));
-    this.later(c, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time);
+    this.later(c, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time, () => fx.dispose());
   }
 
   // ------------------------------------------------------------------ Issac
@@ -194,7 +191,7 @@ export class Fish implements Boss {
     const tiles = lineTiles(s.tile, t.tile, cheb(s.tile, t.tile));
     arena.telegraphs.add({ tiles, from: time, at: time + windup, color: DANGER, owner: s, onStrike: () => arena.strike(tiles, CHARGE, s) });
     this.later(s, windup - 0.09, () => {
-      const land = freeAround(arena, t.tile, 1).filter(p => cheb(p, s.tile) <= 2).sort((a, b) => cheb(a, s.tile) - cheb(b, s.tile)).pop();
+      const land = freeAround(arena, t.tile, 1).filter(p => dashable(arena, s.tile, p)).sort((a, b) => cheb(a, s.tile) - cheb(b, s.tile)).pop();
       if (land) arena.move(s, land, 0.09, true);
     }, time);
   }
@@ -211,8 +208,8 @@ export class Fish implements Boss {
     if (r.hp < 0.6 && time >= this.ready.shield) {
       this.ready.shield = time + 12;
       r.shield = 0.15;
+      r.shieldUntil = time + 5 * 0.75;
       arena.bubble(r, 5 * 0.75);
-      this.later(r, 5 * 0.75, () => { r.shield = 0; }, time);
     }
     // It peels for the pair: whoever is nearest them, else nearest it.
     const t = this.pairDown ? this.nearest(arena, r) : this.nearest(arena, this.cassi.hidden ? this.issac : this.cassi);
@@ -228,7 +225,7 @@ export class Fish implements Boss {
   /** The dash slam: lands beside the target, striking and stunning the square around the landing. */
   private slam(arena: Arena, t: Target) {
     const time = arena.time, r = this.ruin, windup = 0.95;
-    const land = freeAround(arena, t.tile, 1).filter(p => cheb(p, r.tile) <= 2).sort((a, b) => cheb(b, t.tile) - cheb(a, t.tile)).pop()
+    const land = freeAround(arena, t.tile, 1).filter(p => dashable(arena, r.tile, p)).sort((a, b) => cheb(b, t.tile) - cheb(a, t.tile)).pop()
       ?? (cheb(r.tile, t.tile) === 1 ? r.tile : null);
     if (!land) return;
     this.ready.slam = time + 6.5;
@@ -283,7 +280,7 @@ export class Fish implements Boss {
   }
 
   dispose(arena: Arena) {
-    this.timers = [];
+    this.timers.cancel();
     for (const f of this.foes) if (!f.dead) arena.remove(f);
   }
 }

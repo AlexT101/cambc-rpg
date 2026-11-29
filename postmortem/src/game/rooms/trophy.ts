@@ -1,4 +1,5 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { canvasTexture } from '../pixelart';
 import type { Atlases, Frame } from '../atlas';
 import { B } from '../foliage';
 import { stepped } from '../fx/pixel';
@@ -24,8 +25,6 @@ const LEAD = 0.7, FALL = 0.55, SHINE = 1.1, SHINE_EVERY = 6;
 const HEIGHT = 9;
 
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
-
-function canvasTexture(c: HTMLCanvasElement) { const t = Texture.from(c); t.source.scaleMode = 'nearest'; return t; }
 
 /** A character's frame recast in gold, its shading kept; `shine` lifts a diagonal band, at `band` along it. */
 function castFrames(frame: Frame): Texture[] {

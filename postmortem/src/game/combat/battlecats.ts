@@ -2,7 +2,7 @@ import { prismBarrage, type Origin, type Point } from '../effects';
 import { B } from '../foliage';
 import { DARK, type CaveScene } from '../rooms/cave';
 import { castSlash, prismBeam, prismBolt, ruinSlam } from '../spells';
-import { cheb, dashTarget, freeAround, stepToward, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
+import { cheb, dashable, dashTarget, freeAround, stepToward, Timers, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
 import { DANGER, lineTiles, squareTiles } from './telegraph';
 
 /**
@@ -56,7 +56,7 @@ export class BattleCats implements Boss {
   private veins: { tile: Point; kind: 'gem' | 'gold'; foe: Foe | null; back: number }[];
   /** Falling rock's owner: a stun on Heart of Ruin doesn't hold up rock already loose. */
   private roof = {};
-  private timers: { at: number; owner: object; fn: () => void }[] = [];
+  private timers = new Timers();
   private busy = new Map<Foe, number>();
   private nextStep = new Map<Foe, number>();
   private ready = { bolt: 0, barrage: 0, beam: 0, slam: 0, shield: 0, ambush: 0, bank: 0, lurk: 0 };
@@ -111,9 +111,9 @@ export class BattleCats implements Boss {
     };
   }
 
-  private later(owner: object, delay: number, fn: () => void, time: number) { this.timers.push({ at: time + delay, owner, fn }); }
+  private later(owner: Foe, delay: number, fn: () => void, time: number, drop?: () => void) { this.timers.add(owner, time + delay, fn, drop); }
   private interrupt(arena: Arena, foe: Foe) {
-    this.timers = this.timers.filter(t => t.owner !== foe);
+    this.timers.cancel(foe);
     arena.telegraphs.cancel(foe, arena.time);
     this.busy.set(foe, arena.time);
   }
@@ -132,10 +132,7 @@ export class BattleCats implements Boss {
 
   update(arena: Arena, _dt: number) {
     const time = arena.time;
-    for (let i = 0; i < this.timers.length; i++) {
-      const t = this.timers[i];
-      if (time >= t.at) { this.timers.splice(i--, 1); if (!(t.owner as Foe).dead) t.fn(); }
-    }
+    this.timers.run(time);
     this.updateHidden(arena);
     this.updateGlow(arena);
     if (!this.started || this.over) return;
@@ -268,7 +265,7 @@ export class BattleCats implements Boss {
     const time = arena.time, p = this.prism, tile = t.tile, windup = 0.55;
     arena.telegraphs.add({ tiles: [tile], from: time, at: time + windup, color: DANGER, owner: p, onStrike: () => arena.strike([tile], BOLT, p) });
     const fx = prismBolt(arena.ctx, arena.centre(p), at(tile));
-    this.later(p, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time);
+    this.later(p, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time, () => fx.dispose());
     this.busy.set(p, time + 0.35);
   }
 
@@ -280,7 +277,7 @@ export class BattleCats implements Boss {
     const damage = BARRAGE * this.focus;
     arena.telegraphs.add({ tiles, from: time, at: time + windup, color: DANGER, owner: p, onStrike: () => arena.strike(tiles, damage, p) });
     const fx = prismBarrage(arena.ctx, arena.centre(p), tiles);
-    this.later(p, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time);
+    this.later(p, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time, () => fx.dispose());
   }
 
   /** The stun beam down a clear line: off the line or behind cover, it misses. */
@@ -328,8 +325,8 @@ export class BattleCats implements Boss {
     if (r.hp < 0.6 && time >= this.ready.shield) {
       this.ready.shield = time + 12;
       r.shield = 0.15;
+      r.shieldUntil = time + 5 * 0.75;
       arena.bubble(r, 5 * 0.75);
-      this.later(r, 5 * 0.75, () => { r.shield = 0; }, time);
     }
     const p = this.prism, ward = p.dead ? r.tile : p.tile;
     const t = this.nearest(arena, ward);
@@ -352,7 +349,7 @@ export class BattleCats implements Boss {
   /** The dash slam beside the target, stunning the square round its landing; the roof answers it. */
   private slam(arena: Arena, t: Target): boolean {
     const time = arena.time, r = this.ruin, windup = 0.95;
-    const land = freeAround(arena, t.tile, 1).filter(p => cheb(p, r.tile) <= 2).sort((a, b) => cheb(b, t.tile) - cheb(a, t.tile)).pop()
+    const land = freeAround(arena, t.tile, 1).filter(p => dashable(arena, r.tile, p)).sort((a, b) => cheb(b, t.tile) - cheb(a, t.tile)).pop()
       ?? (cheb(r.tile, t.tile) === 1 ? r.tile : null);
     if (!land) return false;
     this.ready.slam = time + (this.alone() ? 5 : 6.5);
@@ -442,7 +439,7 @@ export class BattleCats implements Boss {
   /** Out of the dark: a slash along a warned line as she dashes in, then a blow that stuns, then back into the dark. */
   private ambush(arena: Arena, t: Target): boolean {
     const time = arena.time, m = this.marcella, windup = 0.75;
-    const land = freeAround(arena, t.tile, 1).filter(p => cheb(p, m.tile) <= 2).sort((a, b) => cheb(b, m.tile) - cheb(a, m.tile)).pop()
+    const land = freeAround(arena, t.tile, 1).filter(p => dashable(arena, m.tile, p)).sort((a, b) => cheb(b, m.tile) - cheb(a, m.tile)).pop()
       ?? (cheb(m.tile, t.tile) === 1 ? m.tile : null);
     if (!land) return false;
     this.ready.ambush = time + (this.alone() ? 5 : 7);
@@ -584,7 +581,7 @@ export class BattleCats implements Boss {
   }
 
   dispose(arena: Arena) {
-    this.timers = [];
+    this.timers.cancel();
     this.over = true;
     this.cave.glow(null, 0);
     this.cave.eyes(null);

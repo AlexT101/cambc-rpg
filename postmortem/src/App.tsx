@@ -46,7 +46,6 @@ const CROPS: Record<string, { x: number; y: number; zoom: number }> = {
 };
 /** Card art width over height, as in `.champ-art`. */
 const CARD_ASPECT = 4 / 5;
-const COLS = 6, ROWS = 2;
 
 function ChampionArt({ champ }: { champ: Champion }) {
   const { x, y, zoom } = CROPS[champ.name] ?? { x: 0.5, y: 0.4, zoom: 1.5 };
@@ -68,6 +67,7 @@ const STEPS: Record<string, [number, number]> = {
 
 function ChampionMenu({ current, onPick, onClose }: { current: string; onPick: (name: string) => void; onClose: () => void }) {
   const [focus, setFocus] = useState(() => Math.max(0, CHAMPIONS.findIndex(c => c.name === current)));
+  const grid = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -77,7 +77,10 @@ function ChampionMenu({ current, onPick, onClose }: { current: string; onPick: (
       const k = e.key.toLowerCase(), step = STEPS[k];
       if (step) {
         e.preventDefault();
-        setFocus(i => ((Math.floor(i / COLS) + step[1] + ROWS) % ROWS) * COLS + ((i % COLS) + step[0] + COLS) % COLS);
+        // The grid's columns follow the window's width (styles.css), so the arrows read them off it.
+        const n = CHAMPIONS.length, cols = grid.current ? getComputedStyle(grid.current).gridTemplateColumns.split(' ').length : 6;
+        const rows = Math.ceil(n / cols);
+        setFocus(i => Math.min(n - 1, ((Math.floor(i / cols) + step[1] + rows) % rows) * cols + ((i % cols) + step[0] + cols) % cols));
         return;
       }
       if (e.repeat) return;
@@ -91,7 +94,7 @@ function ChampionMenu({ current, onPick, onClose }: { current: string; onPick: (
   return (
     <div className="champ-menu" onClick={onClose}>
       <div className="champ-title">Choose your champion</div>
-      <div className="champ-grid" onClick={e => e.stopPropagation()}>
+      <div className="champ-grid" ref={grid} onClick={e => e.stopPropagation()}>
         {CHAMPIONS.map((c, i) => (
           <button key={c.name} className={`champ${i === focus ? ' focused' : ''}${c.name === current ? ' current' : ''}`}
             onMouseEnter={() => setFocus(i)} onClick={() => onPick(c.name)}>
@@ -424,13 +427,13 @@ export default function App() {
     if (fx.has('frames')) document.body.classList.add('fx-frames');
   }, [fx]);
   // The world waits behind the card.
-  useEffect(() => { if (title && !status) game.current?.setPaused(true); }, [title, status]);
+  useEffect(() => { if (title && !status) game.current?.setPaused(true, 'title'); }, [title, status]);
 
   useEffect(() => {
     const g = new Game(host.current!, {
       onStatus: setStatus,
       onPrompt: setPrompt,
-      onInteract: e => { g.setPaused(true); setTalking(e); },
+      onInteract: e => { g.setPaused(true, 'dialogue'); setTalking(e); },
       onAbilities: setAbilities,
       onDeath: setDeath,
       onReveal: setReveal,
@@ -450,13 +453,13 @@ export default function App() {
       if (e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey) return;
       // Kept from the game's own key handler even when it can't open the menu.
       e.stopPropagation();
-      if (e.repeat || talking || choosing || placing || status || title || death || game.current?.teleporting) return;
-      game.current?.setPaused(true);
+      if (e.repeat || talking || choosing || placing || reveal || status || title || death || game.current?.teleporting) return;
+      game.current?.setPaused(true, 'champions');
       setChoosing(true);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [talking, choosing, placing, status, title, death]);
+  }, [talking, choosing, placing, reveal, status, title, death]);
 
   // T opens the teleport menu, wherever the player is, unless something else holds the screen or it is mid-change.
   useEffect(() => {
@@ -465,17 +468,17 @@ export default function App() {
       e.stopPropagation();
       const g = game.current;
       if (e.repeat || !g || talking || choosing || placing || reveal || status || title || death || !g.canTeleport) return;
-      g.setPaused(true);
+      g.setPaused(true, 'teleport');
       setPlacing(true);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [talking, choosing, placing, reveal, status, title, death]);
 
-  const close = () => { setTalking(null); game.current?.setPaused(false); };
-  const closeMenu = () => { setChoosing(false); game.current?.setPaused(false); };
+  const close = () => { setTalking(null); game.current?.setPaused(false, 'dialogue'); };
+  const closeMenu = () => { setChoosing(false); game.current?.setPaused(false, 'champions'); };
   const pick = (name: string) => { game.current?.setCharacter(name); closeMenu(); };
-  const closePlaces = useCallback(() => { setPlacing(false); game.current?.setPaused(false); }, []);
+  const closePlaces = useCallback(() => { setPlacing(false); game.current?.setPaused(false, 'teleport'); }, []);
   // The menu goes at once and the beam starts that frame.
   const place = useCallback((id: string) => { closePlaces(); game.current?.teleport(id); }, [closePlaces]);
   const retry = useCallback(() => { setDeath(null); game.current?.respawn(); }, []);
@@ -497,7 +500,7 @@ export default function App() {
       {choosing && <ChampionMenu current={game.current?.character ?? 'Prism'} onPick={pick} onClose={closeMenu} />}
       {placing && <TeleportMenu onPick={place} onClose={closePlaces} />}
       {death && <DeathScreen death={death} onRetry={retry} />}
-      {title && <TitleCard status={status} onOpen={() => game.current?.setPaused(false)} onDone={() => setTitle(false)} />}
+      {title && <TitleCard status={status} onOpen={() => game.current?.setPaused(false, 'title')} onDone={() => setTitle(false)} />}
     </>
   );
 }

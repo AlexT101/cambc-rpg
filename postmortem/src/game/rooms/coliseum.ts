@@ -4,7 +4,7 @@ import { B } from '../foliage';
 import { bayer, FOOT_OFFSET, footSize, footTexture, glowTexture } from '../fx/pixel';
 import { ART_RES } from '../landmask';
 import { hash, mixColor, rng, valueNoise } from '../noise';
-import type { Raster } from '../pixelart';
+import { canvasTexture, type Raster } from '../pixelart';
 import { Tile, World, type Entity } from '../world';
 import { BLUE, paintAmphitheatre, ringBays, rings, TERRA, type Geometry, type Style } from './amphitheatre';
 import type { RoomContext, RoomScene } from './index';
@@ -117,8 +117,6 @@ function southmost(x: number) {
 }
 
 // ---------------------------------------------------------------- small pixel art
-
-const canvasTexture = (c: HTMLCanvasElement) => { const t = Texture.from(c); t.source.scaleMode = 'nearest'; return t; };
 
 /** A sprite of art pixels at `scale` art pixels a tile, its anchor in texels. */
 function artSprite(t: Texture, ax: number, ay: number, scale = P): Sprite {

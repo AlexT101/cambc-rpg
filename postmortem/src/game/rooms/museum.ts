@@ -5,7 +5,7 @@ import { B } from '../foliage';
 import { facets, glintFrames } from '../fx/glints';
 import { bayer, FOOT_OFFSET, footSize, footTexture, glowTexture, pixelTexture, setPixel } from '../fx/pixel';
 import { valueNoise } from '../noise';
-import { Raster } from '../pixelart';
+import { canvasTexture, Raster } from '../pixelart';
 import { Tile, World, type Entity } from '../world';
 import type { RoomContext, RoomScene } from './index';
 import {
@@ -218,7 +218,6 @@ export function bronzed(r: Raster): Raster {
   return out;
 }
 
-const canvasTexture = (c: HTMLCanvasElement) => { const t = Texture.from(c); t.source.scaleMode = 'nearest'; return t; };
 /** A sprite of art pixels, its anchor in texels, at `scale` art pixels a tile. */
 function art(t: Texture, ax: number, ay: number, scale = P): Sprite {
   const s = new Sprite(t);
