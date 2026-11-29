@@ -21,6 +21,8 @@ const P = 25, CP = 40;
 const LIFE = CP / P;
 /** Seconds: the shadow's lead, the fall, the shine's pass and the gap between passes. */
 const LEAD = 0.7, FALL = 0.55, SHINE = 1.1, SHINE_EVERY = 6;
+/** Seconds the camera holds on it after it lands. */
+const SETTLE = 1.6;
 /** Tiles the drop starts above its plinth's feet. */
 const HEIGHT = 9;
 
@@ -117,6 +119,8 @@ export interface Trophy {
   update(time: number, dt: number): void;
   /** Where the camera should look while it falls and settles, or null. */
   framing(time: number): { x: number; y: number } | null;
+  /** When the camera lets it go, once it has landed and settled; -1 until then. */
+  settledAt(): number;
 }
 
 /** The trophy over a tile's middle; nothing shows until it drops. */
@@ -172,9 +176,10 @@ export function trophy(atlases: Atlases, sorted: Container, shadows: Container, 
     tile,
     framing(time) {
       // From the shadow's first sign until it has settled a moment: the cast's middle, so the fall is in view.
-      if (dropAt < 0 || (landedAt >= 0 && time > landedAt + 1.6)) return null;
+      if (dropAt < 0 || (landedAt >= 0 && time > landedAt + SETTLE)) return null;
       return { x: at.x, y: at.y - B * 1.2 };
     },
+    settledAt: () => (landedAt < 0 ? -1 : landedAt + SETTLE),
     drop(time, landed) {
       if (dropAt >= 0) return;
       dropAt = time;

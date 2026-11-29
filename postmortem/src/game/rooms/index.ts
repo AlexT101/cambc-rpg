@@ -1,9 +1,11 @@
 import type { Container, Filter, Renderer } from 'pixi.js';
 import type { Atlases, Frame } from '../atlas';
 import type { Change } from '../lab/changes';
+import type { MarkerDirection } from '../marker';
 import type { Entity, World } from '../world';
 import { buildCave, caveMouth, caveWorld } from './cave';
 import { buildColiseum, coliseumBuilding, coliseumWorld } from './coliseum';
+import { buildHall, hallWorld } from './hall';
 import { buildLab, labBuilding, labWorld } from './lab';
 import { buildMuseum, museumBuilding, museumWorld } from './museum';
 import { signpostBuilding } from './signpost';
@@ -40,6 +42,8 @@ export interface RoomContext {
   hint(text: string | null): void;
   /** Shows a tested change of our bot over the game (the lab's machine): the game waits until it is closed. */
   present(change: Change): void;
+  /** An arrow at a world point (`marker.ts`), until dismissed: pointing up from under a way through, say. */
+  marker(at: Point, dir: MarkerDirection): { dismiss(): void };
 }
 
 export interface RoomScene {
@@ -101,6 +105,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   cave: { world: caveWorld, build: buildCave },
   warroom: { world: warRoomWorld, build: buildWarRoom },
   lab: { world: labWorld, build: buildLab },
+  hall: { world: hallWorld, build: buildHall },
 };
 
 /** Buildings drawn in place of a character sprite, by `Entity.sprite`: a body sorted with the sprites and a ground shadow. */
