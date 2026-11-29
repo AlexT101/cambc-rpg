@@ -50,6 +50,13 @@ const SMOKE = [0x1e1a1c, 0x3a3b47];
  */
 const WASH = 0.4, WASH_MAX = 0.72, WASH_HALF = 3;
 const POOLS = { brazier: { rx: 3.4, ry: 2.6, alpha: 0.55 }, torch: { rx: 3.4, ry: 2.6, alpha: 0.4 } };
+/**
+ * A soft light from above on the floor's middle at night, so the fight there isn't fought in the ring's dimmest
+ * part: `SPOT` at its middle, fading to nothing `SPOT_R` tiles out, a paler, whiter light than the fires'. It holds
+ * shadows in under the feet as `SPOT_PULL` fires' worth of light would.
+ */
+const SPOT = 0.24, SPOT_R = 7.5, SPOT_COLOR = [1, 0.95, 0.84], SPOT_PULL = 2.5;
+const spotAt = (u: number, v: number) => { const r = Math.hypot(u, v) / SPOT_R; return r >= 1 ? 0 : (1 - r * r) ** 2; };
 /** A torch on the rim gives this much of a brazier's light to the floor. */
 const RIM_TORCH = 0.55;
 /** Torches on posts round the rim, between the braziers and either side of the passage, degrees. */
@@ -60,7 +67,7 @@ const CATCH_AFTER = 0.6, CATCH_SWEEP = 1.8;
 const TROPHY_AFTER = 6.2;
 /** The trophy's plaque, read on inspecting it. */
 const TROPHY_LINES = [
-  'PANTHEON. Champions of Cambridge Battlecode Autumn 2026, first of 831.',
+  'Pantheon. Champions of Cambridge Battlecode Autumn 2026.',
   'Mite beat us 11–10 in the upper bracket. We met again in the grand final and won it 12–9, then the bracket reset 14–7.',
   'Under the plaque, someone has scratched three words into the stone: prism best fih.',
 ];
@@ -288,10 +295,12 @@ function bakeWash(lit: ImageData, fires: { u: number; v: number; w: number }[]):
     d[j + 3] = 255;
     if (!m[j]) continue;
     const u = (x + 0.5) / P - ROOM.cx, v = ((y + m[j + 1] + 0.5) / P - ROOM.cy) / K;
-    const value = (Math.min(WASH_MAX, (WASH * sum(u, v)) / middle) * m[j]) / 255;
+    const fire = (Math.min(WASH_MAX, (WASH * sum(u, v)) / middle) * m[j]) / 255;
+    // The light from above falls on the ground only: the stands' walls face away from it.
+    const spot = m[j] === 255 && m[j + 1] === 0 ? SPOT * spotAt(u, v) : 0, value = fire + spot;
     const q = Math.max(0, Math.floor(value * steps + bayer(x, y) - 0.5)) / steps;
-    const hot = Math.min(1, q / WASH_MAX);
-    for (let k = 0; k < 3; k++) d[j + k] = Math.round(255 * q * (FIRE_DEEP[k] + (FIRE_HOT[k] - FIRE_DEEP[k]) * hot));
+    const hot = Math.min(1, fire / WASH_MAX), of = spot / Math.max(1e-3, value);
+    for (let k = 0; k < 3; k++) d[j + k] = Math.round(255 * q * ((1 - of) * (FIRE_DEEP[k] + (FIRE_HOT[k] - FIRE_DEEP[k]) * hot) + of * SPOT_COLOR[k]));
   }
   ctx.putImageData(img, 0, 0);
   return c;
@@ -599,7 +608,7 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
         washFull += f.floor;
       }
       washPower /= washFull;
-      night.update(dt, bodies, sources, washPower);
+      night.update(dt, bodies, sources, washPower, (x, y) => SPOT_PULL * spotAt(x / B - ROOM.cx, (y / B - ROOM.cy) / K));
       const dark = night.level;
       for (const f of fires) {
         const t = time * 9 + f.phase * 8;

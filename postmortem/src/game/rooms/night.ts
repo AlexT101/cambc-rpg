@@ -24,7 +24,7 @@ const FALL = 2.6, LIFT = 3;
 /** Spell light: how strong, at most, and how far it reaches round a sprite, in tiles. */
 const SPELL_LIGHT = 0.34, SPELL_REACH = [0.45, 1.05];
 /** The darkest a fighter's shadow from one fire gets, and how much longer than the fighter a shadow can run. */
-const SHADOW = 0.62, SHADOW_STRETCH = [0.8, 2.6];
+const SHADOW = 0.65, SHADOW_STRETCH = [0.4, 2.4];
 /** How much a fighter's own colours are lifted at full night, so it reads against the floor. */
 const LIFT_FIGHTERS = 0.4;
 
@@ -229,10 +229,10 @@ export class Night {
   }
 
   /**
-   * A fighter's shadow from one fire: its silhouette laid on the ground from its feet, pointing away from the fire,
-   * longer the farther the fire is. Multiplied into the light, so it takes the fire's share away.
+   * A fighter's shadow: its silhouette laid on the ground from its feet toward `(dx, dy)` (on screen, unit length),
+   * `stretch` times its height. Multiplied into the light, so it takes that much of the light away.
    */
-  private shadow(b: LitBody, f: FireLight, share: number, d: number) {
+  private shadow(b: LitBody, dx: number, dy: number, stretch: number, alpha: number) {
     const fr = b.frame;
     let s = this.shadowPool[this.shadowed];
     if (!s) {
@@ -246,18 +246,16 @@ export class Night {
     s.visible = true;
     if (s.texture !== fr.texture) s.texture = fr.texture;
     s.anchor.set(fr.anchorX / fr.width, fr.anchorY / fr.height);
-    // Away from the fire along the ground: the sprite's up turned to point that way.
-    const dx = b.x - f.gx, dy = b.y - f.gy, len = Math.hypot(dx, dy) || 1;
+    // The sprite's up turned to point along the shadow.
     s.rotation = Math.atan2(dy, dx) + Math.PI / 2;
-    // The floor is seen foreshortened: a shadow thrown north or south shows shorter than one thrown east or west.
-    const fore = Math.hypot(dx / len, (dy / len) * 0.8);
-    const stretch = Math.min(SHADOW_STRETCH[1], SHADOW_STRETCH[0] + d * 0.16) * (2 - f.flick) * fore, k = B / 40 / this.px;
+    const k = B / 40 / this.px;
     s.scale.set(k * b.flip, k * stretch);
     s.position.set(Math.round(b.x / this.px), Math.round(b.y / this.px));
-    s.alpha = Math.min(SHADOW, share) * b.alpha;
+    s.alpha = alpha * b.alpha;
   }
 
-  update(dt: number, bodies: LitBody[], fires: FireLight[], washPower: number) {
+  /** `overhead`: the share of light falling on a point (world pixels) from straight above, in the fires' units. */
+  update(dt: number, bodies: LitBody[], fires: FireLight[], washPower: number, overhead: (x: number, y: number) => number = () => 0) {
     if (this.delay > 0) this.delay -= dt;
     else {
       const rate = dt / (this.target > this.p ? FALL : LIFT);
@@ -270,22 +268,27 @@ export class Night {
     this.overlay.alpha = this.level;
     if (this.wash) this.wash.alpha = washPower;
 
-    // Each fighter throws a shadow from each fire that lights it well enough to see one: the stronger a fire's
-    // share of the light on it, the darker that shadow, so one near a brazier casts one dark shadow and one in the
-    // middle a faint star of them.
+    // Each fighter throws one shadow, away from where its light comes from as a whole: each fire pulls it away
+    // from itself as strongly as it lights the fighter, and the light from above (`overhead`, by the body's place)
+    // pulls it in under the feet. Beside a brazier it runs long and dark away from it; in the middle, where the ring
+    // of fires balances and the light falls from above, it gathers short and faint. It lengthens as the flames sink.
     this.shadowed = 0;
     const reach = (d: number) => 1 / (1 + (d / 4.5) ** 2);
     for (const b of bodies) {
       if (!b.fighter || b.alpha <= 0) continue;
-      const lit = fires.map(f => {
-        const d = Math.hypot(b.x - f.gx, (b.y - f.gy) / 0.8) / B;
-        return { f, d, c: f.power * reach(d) };
-      }).sort((p, q) => q.c - p.c);
-      const total = lit.reduce((t, l) => t + l.c, 0) + 0.25;
-      for (const l of lit.slice(0, 4)) {
-        const share = (1.5 * l.c) / total;
-        if (share > 0.08) this.shadow(b, l.f, share, l.d);
+      let vx = 0, vy = 0, total = 0, flick = 0;
+      for (const f of fires) {
+        // On the ground, where the floor's depth is unforeshortened.
+        const gx = (b.x - f.gx) / B, gy = (b.y - f.gy) / 0.8 / B, d = Math.hypot(gx, gy) || 1, c = f.power * reach(d);
+        vx += (c * gx) / d; vy += (c * gy) / d; total += c; flick += c * f.flick;
       }
+      // Eased up: the rim's fires either side of the nearest cancel some of its pull, and the shadow should still read.
+      const pull = Math.hypot(vx, vy), bias = (pull / Math.max(1e-3, total + overhead(b.x, b.y))) ** 0.6;
+      if (pull < 1e-3) continue;
+      // Back on screen: the floor's depth foreshortened, so a shadow thrown north or south shows shorter.
+      const sx = vx / pull, sy = (vy / pull) * 0.8, fore = Math.hypot(sx, sy);
+      const stretch = (SHADOW_STRETCH[0] + (SHADOW_STRETCH[1] - SHADOW_STRETCH[0]) * bias) * (2 - flick / total) * fore;
+      this.shadow(b, sx / fore, sy / fore, stretch, SHADOW * (0.25 + 0.75 * bias));
     }
     for (let i = this.shadowed; i < this.shadowPool.length; i++) this.shadowPool[i].visible = false;
 
