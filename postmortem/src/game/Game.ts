@@ -96,7 +96,7 @@ export class Game {
   private stuns = new Map<Unit, { orbit: StunOrbit; until: number }>();
   /** The pointer's last place on screen, which keyed casts aim at. */
   private pointer: { x: number; y: number } | null = null;
-  /** The `?fx=` experiments: none unless asked for. */
+  /** The `?fx=` effects: all but the title card unless the URL says otherwise. */
   private fxNames = parseFx();
   private fx: FxModule[] = [];
   private fxShake = { x: 0, y: 0 };

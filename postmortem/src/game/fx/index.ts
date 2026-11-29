@@ -7,8 +7,8 @@ import type { LandMask } from '../landmask';
 import type { Entity, World } from '../world';
 
 /**
- * Experimental effects, each behind its own `?fx=` flag (`?fx=all` for every one but the title card). With no flag the game builds
- * none of them and renders as before. Each lives in its own module so it can be taken or left alone.
+ * Effects layered over the visualiser's look, each its own module and `?fx=` flag. A plain URL runs them all but the
+ * title card; `?fx=-grade,-birds` drops some, `?fx=glow,impact` picks some, `?fx=none` turns them all off.
  */
 export const FX_NAMES = [
   'deep', 'debris', 'ambient', 'birds', 'dust', 'rustle', 'glow', 'glints', 'impact', 'idle', 'shafts',
@@ -20,9 +20,11 @@ export type FxName = (typeof FX_NAMES)[number];
 const OPT_IN = new Set<FxName>(['title']);
 
 export function parseFx(search = location.search): Set<FxName> {
-  const raw = new URLSearchParams(search).get('fx')?.split(',').map(s => s.trim().toLowerCase()) ?? [];
-  // `all` leaves out the opt-in ones (the title card, which gets in the way of testing) unless they're named too.
-  if (raw.includes('all')) return new Set(FX_NAMES.filter(n => !raw.includes(`-${n}`) && (!OPT_IN.has(n) || raw.includes(n))));
+  const raw = (new URLSearchParams(search).get('fx') ?? 'all').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  if (raw.includes('none')) return new Set();
+  // `all` (or only removals) leaves out the opt-in ones (the title card, which gets in the way of testing) unless named.
+  if (raw.includes('all') || raw.every(s => s.startsWith('-')))
+    return new Set(FX_NAMES.filter(n => !raw.includes(`-${n}`) && (!OPT_IN.has(n) || raw.includes(n))));
   return new Set(FX_NAMES.filter(n => raw.includes(n)));
 }
 
