@@ -274,6 +274,7 @@ even per tile. A FuelMeter is ~170; time small parts with raw `sdk_fuel_remainin
 py tools/fetch_replays.py --list                      # ladder: rank, rating, record, team id, name
 py tools/fetch_replays.py --top 10 --team "Mite"      # newest 20 ranked groups per team
 py tools/fetch_replays.py --mine                      # our groups into replays/mine/
+py tools/fetch_tournament.py ID --out replays/qualifiers   # a tournament's bracket and our matches (--all: every match)
 py tools/bulk_replays.py                              # unpack replay-bulk-zip/ into replay-bulk/<day>/
 py tools/scrim_ladder.py --dry-run                    # top 5 teams x 3 groups: maps and commands, nothing queued
 py tools/scrim_ladder.py --teams 5 --sets 3 --seed 7  # asks before queuing (--yes skips)
@@ -284,6 +285,7 @@ py tools/version_record.py 50                        # our version 50's record p
 ```
 
 - **fetch_replays.py** needs `cambc login` and `--threads 1` (downloads rate-limit). Options: `--kind ranked|unranked|all`, `--since`, `--max-groups N`, `--out` (`replays/ladder/`), `--no-replays` (only `group.json`: no login, any threads). Each group gets `<time>-<teamA>-vs-<teamB>-<id>/` with `<n>-<map>.repl26a` and `group.json`, which holds every game's map, result and both drafts. `--top N` reads as many ladder pages (25 teams each) as it needs.
+- **fetch_tournament.py** takes the tournament id from its page's URL and writes `OUT/tournament.json` (the bracket) beside the match folders, laid out as fetch_replays.py's; the fight pit reads `replays/finals/` and `replays/qualifiers/` (International qualifiers, `3e98ebb8-a7eb-4751-bb6a-4aac2d565981`).
 - **bulk_replays.py** keeps ranked games between two of the day's top 15 teams and deletes each zip once extracted.
 - **scrim_ladder.py spends the team's unranked quota** (`cambc match-groups quota`; each group frees about an hour after it was queued): dry-run first. We are side A unless `--sides alt`; `--avoid` takes earlier run folders, so repeated maps go to the side not yet played. Replays go to `replays/scrims/<timestamp>/`.
 - **ladder_scrims.py** is the long-running scrim job behind `research/notes/ladder-scrims-2026-11-06/` (README, SET.md):

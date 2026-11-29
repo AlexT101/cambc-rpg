@@ -90,6 +90,8 @@ export interface StageSet {
   camps: StagedCamp[];
   /** A map tile's room tile, or null outside the window. */
   tile(t: [number, number]): { x: number; y: number } | null;
+  /** Whether a room point (tiles, as effects place themselves) is over the window. */
+  onSet(p: { x: number; y: number }): boolean;
   destroy(): void;
 }
 
@@ -213,6 +215,7 @@ export async function buildStage(moment: Moment, atlases: Atlases): Promise<Stag
   return {
     moment, ground, sorted, shadows, foliage, camps,
     tile(t) { const l = local(t); return inWindow(l) ? { x: l.x + OX, y: l.y + OY } : null; },
+    onSet: p => inWindow({ x: Math.round(p.x) - OX, y: Math.round(p.y) - OY }),
     destroy() {
       ground.destroy({ children: true });
       shadows.destroy({ children: true });

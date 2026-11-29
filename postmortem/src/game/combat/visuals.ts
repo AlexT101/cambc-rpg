@@ -6,13 +6,13 @@ import { ellipseRows, inEllipse } from '../pixelart';
 const RW = 32, RH = 14, THICK = 2;
 const OUTER = ellipseRows(RW, RH), INNER = ellipseRows(RW - 2 * THICK, RH - 2 * THICK);
 
-/** The ring's pixels from its middle, lit and dim at `progress`. */
-export function channelPixels(progress: number) {
+/** The ring's pixels from its middle, lit and dim at `progress`, lit from `from` turns round from the top (0.5: the front). */
+export function channelPixels(progress: number, from = 0) {
   const lit: [number, number][] = [], dim: [number, number][] = [];
   for (let j = 0; j < RH; j++) for (let i = 0; i < RW; i++) {
     if (!inEllipse(OUTER, RW, RH, i, j) || inEllipse(INNER, RW - 2 * THICK, RH - 2 * THICK, i - THICK, j - THICK)) continue;
     const cx = i + 0.5 - RW / 2, cy = j + 0.5 - RH / 2;
-    const a = (Math.atan2(cx, -cy * (RW / RH)) / (2 * Math.PI) + 1) % 1;
+    const a = (Math.atan2(cx, -cy * (RW / RH)) / (2 * Math.PI) + 2 - from) % 1;
     (a <= progress ? lit : dim).push([i - RW / 2, j - RH / 2]);
   }
   return { lit, dim, w: RW, h: RH };

@@ -1,7 +1,9 @@
 import { Container, Graphics, Sprite, type Filter } from 'pixi.js';
 import { abilitiesFor } from '../abilities';
 import type { Atlases, Frame } from '../atlas';
-import { Body } from '../breath';
+import { Body, contentBounds } from '../breath';
+import { channelPixels } from '../combat/visuals';
+import { PX } from '../fx/pixel';
 import { chirp, dashTrail, IMPACT_SHAKE, MELEE_RAM, type Effect, type EffectContext, type Origin, type Point } from '../effects';
 import { B } from '../foliage';
 import { HEALTH_BAR, HealthBar, settle, type Health } from '../health';
@@ -27,6 +29,8 @@ const AFTER = { move: STEP, attack: 0.18, cast: 0.24 } as const;
 const TURN = [0.26, 0.1];
 /** Seconds a shield lasts: the game's 5 turn ends. */
 const SHIELD = 5 * ROUND;
+/** Seconds between the gems a tribute sends into its altar. */
+const TRIBUTE_GEM = 0.35;
 export const TEAM_COLOR: Record<Side, number> = { blue: HEALTH_BAR.teamColor, red: 0xe8534f };
 const GEM_COLOR = 0xff9df2;
 
@@ -52,7 +56,19 @@ interface Actor {
   /** Shown (0 to 1), and where it heads: out of the window, beamed away, dead. */
   shown: number; show: number;
 }
-interface Fig extends Actor { f: Fighter; sprite: string; side: Side; tile: Point | null; maxHp: number; want: RoundFrame['end'][string] | null; channel: Sprite | null }
+interface Fig extends Actor {
+  f: Fighter; sprite: string; side: Side; tile: Point | null; maxHp: number; want: RoundFrame['end'][string] | null;
+  /** Gems carried, as of the last round settled. */
+  bag: number;
+  /** Its frame's drawn bounds, once looked up. */
+  cols?: { left: number; width: number };
+  channel: Channel | null;
+}
+/**
+ * A recall, tribute or teleport under way: a clock at the fighter's feet lit a step per turn end of the `turns` the
+ * rules give it, and for a tribute, gems drifting into the altar it banks at.
+ */
+interface Channel { g: Graphics; color: number; turns: number; done: number; lit: number; altar: Point | null; gemAt: number }
 interface Camp extends Actor { c: StagedCamp }
 interface Move { a: Actor; fx: number; fy: number; tx: number; ty: number; t: number; dur: number; hop: boolean }
 interface Beat { t: number; ev?: Ev; settle?: RoundFrame }
@@ -85,7 +101,11 @@ export class Bout {
   private puffs: { s: Sprite; x: number; y: number; vx: number; vy: number; age: number; life: number }[] = [];
   private time = 0;
 
+  /** The host's effects, drawn only over the set: a fighter off it shows nothing it does. */
+  private fx: EffectContext;
+
   constructor(private host: BoutHost, readonly moment: Moment, private stage: StageSet) {
+    this.fx = { ...host.fx, visible: p => stage.onSet(p) };
     const { atlases } = host;
     const first = new Map<number, Tile>();
     for (const r of moment.rounds) for (const e of r.events) if ('a' in e && 'f' in e && e.f && !first.has(e.a)) first.set(e.a, e.f);
@@ -97,7 +117,7 @@ export class Bout {
       const tile = stage.tile(start);
       const fig: Fig = {
         ...this.actor(sprite, frame, TEAM_COLOR[f.side], HEALTH_BAR.championDamageColor, f.hp / f.maxHp),
-        f, sprite, side: f.side, tile, maxHp: f.maxHp, want: null, channel: null,
+        f, sprite, side: f.side, tile, maxHp: f.maxHp, want: null, bag: f.gems, channel: null,
       };
       if (tile) { fig.x = (tile.x + 0.5) * B; fig.y = (tile.y + 0.72) * B; } else fig.shown = fig.show = 0;
       if (host.lift) fig.body.filters = [host.lift];
@@ -262,14 +282,14 @@ export class Bout {
   }
 
   private stunned(f: Fig, on: boolean) {
-    if (on && !f.stun && f.alive) f.stun = new StunOrbit(this.host.fx);
+    if (on && !f.stun && f.alive) f.stun = new StunOrbit(this.fx);
     if (!on && f.stun) { f.stun.destroy(); f.stun = null; }
   }
 
   // ------------------------------------------------ events
 
   private run(e: Ev) {
-    const fx = this.host.fx;
+    const fx = this.fx;
     switch (e.k) {
       case 'move': {
         const f = this.fig(e.a);
@@ -321,7 +341,7 @@ export class Bout {
       }
       case 'recall_start': case 'tribute_start': case 'teleport_start': {
         const f = this.fig(e.a);
-        if (f && f.alive) this.channel(f, e.k === 'tribute_start' ? 0xffb8f0 : 0x9fd2ff);
+        if (f && f.alive) this.channel(f, e.k);
         return;
       }
       case 'recall_cancel': case 'tribute_cancel': {
@@ -343,9 +363,8 @@ export class Bout {
         const f = this.fig(e.a);
         if (!f) return;
         this.channel(f, null);
-        const altar = (this.moment.altars ?? []).map(a => this.stage.tile(a)).filter(Boolean)
-          .sort((p, q) => Math.hypot(p!.x * B - f.x, p!.y * B - f.y) - Math.hypot(q!.x * B - f.x, q!.y * B - f.y))[0];
-        if (altar) this.flyGems({ x: f.x, y: f.y }, 10, () => ({ x: (altar.x + 0.5) * B, y: (altar.y + 0.3) * B }));
+        const altar = this.altarBy(f);
+        if (altar) this.flyGems({ x: f.x, y: f.y }, 10, () => altar);
         return;
       }
       case 'teleport_end': {
@@ -365,7 +384,7 @@ export class Bout {
   }
 
   private cast(e: Extract<Ev, { k: 'cast' }>) {
-    const f = this.fig(e.a), fx = this.host.fx;
+    const f = this.fig(e.a), fx = this.fx;
     if (!f || !f.alive) return;
     const land = this.aim(e);
     // Dashes: a slide leaving afterimages; Heart of Ruin's ends in a slam round where it lands.
@@ -429,17 +448,51 @@ export class Bout {
   private timers: { at: number; run: () => void }[] = [];
   private later(s: number, run: () => void) { this.timers.push({ at: this.time + s, run }); }
 
-  /** A champion's channel (a recall, a tribute) as a soft ring of light at its feet, or none. */
-  private channel(f: Fig, color: number | null) {
-    if (f.channel) { f.channel.destroy(); f.channel = null; }
-    if (color === null) return;
-    const s = new Sprite(this.host.atlases.sprite('effects', 'smoke', 0).texture);
-    s.anchor.set(0.5);
-    s.tint = color;
-    s.blendMode = 'add';
-    s.scale.set(B / 40 * 1.3, B / 40 * 0.5);
-    this.host.fx.layer.addChild(s);
-    f.channel = s;
+  /** Where gems go into the altar nearest a fighter on the set, world pixels, or null if none is on the set. */
+  private altarBy(f: Fig): Point | null {
+    const altar = (this.moment.altars ?? []).map(a => this.stage.tile(a)).filter(Boolean)
+      .sort((p, q) => Math.hypot(p!.x * B - f.x, p!.y * B - f.y) - Math.hypot(q!.x * B - f.x, q!.y * B - f.y))[0];
+    return altar ? { x: (altar.x + 0.5) * B, y: (altar.y + 0.3) * B } : null;
+  }
+
+  /** A champion's channel starting, or (kind null) ending; its length in turn ends is the rules'. */
+  private channel(f: Fig, kind: 'recall_start' | 'tribute_start' | 'teleport_start' | null) {
+    if (f.channel) { f.channel.g.destroy(); f.channel = null; }
+    if (!kind) return;
+    const has = (e: string) => f.f.emblems.includes(e);
+    const b = Math.max(1, Math.ceil(f.bag / 10));
+    const turns = kind === 'tribute_start' ? (has('Tribute') ? b - Math.floor(0.33 * b) : b) : kind === 'recall_start' ? (has('Home') ? 3 : 5) : 3;
+    const g = new Graphics();
+    this.fx.layer.addChild(g);
+    f.channel = {
+      g, color: kind === 'tribute_start' ? 0xff8ae6 : kind === 'recall_start' ? 0xffffff : 0x9fd2ff, turns, done: 0, lit: 0,
+      altar: kind === 'tribute_start' ? this.altarBy(f) : null, gemAt: this.time + 0.2,
+    };
+  }
+
+  /**
+   * The clock, its back arc left out where the body stands in front of it, so lit from the front: a long tribute's
+   * first turns would light only the hidden top.
+   */
+  private drawChannel(f: Fig, c: Channel) {
+    const g = c.g, x = f.x, y = f.y - B * 0.08, ox = Math.round(x / PX) * PX, oy = Math.round(y / PX) * PX;
+    const body = this.bodyCols(f), { lit, dim } = channelPixels(c.lit, 0.5);
+    const front = ([i, j]: [number, number]) => { const px = ox + (i + 0.5) * PX; return j >= 0 || px < body[0] || px > body[1]; };
+    const on = lit.filter(front), off = dim.filter(front);
+    g.clear();
+    for (const [i, j] of [...off, ...on]) g.rect(ox + i * PX, oy + j * PX, PX, PX);
+    for (const [i, j] of on) g.rect(ox + i * PX, oy + (j + 1) * PX, PX, PX);
+    g.fill({ color: 0x14110c, alpha: 0.45 });
+    for (const [i, j] of on) g.rect(ox + i * PX, oy + j * PX, PX, PX);
+    g.fill({ color: c.color, alpha: 1 });
+    g.alpha = f.shown;
+  }
+
+  /** The world x span of a fighter's drawn body, as it faces now. */
+  private bodyCols(f: Fig): [number, number] {
+    const b = (f.cols ??= contentBounds(f.frame)), art = B / 40;
+    const a = f.x + (b.left - f.frame.anchorX) * art * f.flip, z = f.x + (b.left + b.width - f.frame.anchorX) * art * f.flip;
+    return [Math.min(a, z), Math.max(a, z)];
   }
 
   private deaths: ({ f: Fig; by?: Fig; gems: number } | { c: Camp })[] = [];
@@ -456,7 +509,7 @@ export class Bout {
       s.anchor.set(0.5, 0.8);
       s.scale.set((B / 40) * (0.5 + Math.random() * 0.3));
       s.tint = 0xb9ad9c;
-      this.host.fx.layer.addChild(s);
+      this.fx.layer.addChild(s);
       this.puffs.push({ s, x: a.x + Math.cos(ang) * B * 0.2, y: a.y - B * 0.1 + Math.sin(ang) * B * 0.1, vx: Math.cos(ang) * B * 1.1, vy: Math.sin(ang) * B * 0.4 - B * 0.3, age: 0, life: 0.5 + Math.random() * 0.3 });
     }
   }
@@ -467,13 +520,15 @@ export class Bout {
       const g = new Graphics().rect(-1.5, -1.5, 3, 3).fill(GEM_COLOR);
       g.rotation = Math.PI / 4;
       g.zIndex = 1e9;
-      this.host.fx.layer.addChild(g);
+      this.fx.layer.addChild(g);
       this.gems.push({ g, from: { x: from.x + (Math.random() - 0.5) * B * 0.6, y: from.y - B * 0.4 }, to, t: -k * 0.05 - Math.random() * 0.1, lift: 0.6 + Math.random() * 0.8 });
     }
   }
 
   /** The round's own end state: health, shields, stuns, and where each fighter stands. */
   private settleRound(r: RoundFrame) {
+    // A channel ticks at each of its fighter's turn ends, the one it started in included.
+    for (const f of this.figs) if (f.channel) f.channel.done = Math.min(f.channel.turns, f.channel.done + 1);
     for (const f of this.figs) {
       const s = r.end[f.f.id];
       if (!s) continue;
@@ -487,6 +542,7 @@ export class Bout {
     if (!s.alive) { if (!f.dying) { f.dying = true; this.deaths.push({ f, gems: 0 }); } return; }
     f.health.hp = clamp(s.hp / f.maxHp, 0, 1);
     f.health.shield = Math.max(0, s.shield / f.maxHp);
+    f.bag = s.gems;
     this.stunned(f, s.stunned);
     const tile = this.stage.tile([s.x, s.y]);
     const at = f.tile;
@@ -594,8 +650,14 @@ export class Bout {
       if (a.stun) a.stun.place({ x: b.position.x / B - 0.5, y: (a.y + a.nudge.y) / B - 0.5 }, a.frame.anchorY / 40);
     }
     for (const f of this.figs) if (f.channel) {
-      f.channel.position.set(f.x, f.y - B * 0.08);
-      f.channel.alpha = 0.5 + 0.25 * Math.sin(this.time * 7);
+      const c = f.channel;
+      c.lit += (c.done / c.turns - c.lit) * Math.min(1, dt * 8);
+      this.drawChannel(f, c);
+      // A tribute's gems drift into the altar while it lasts, a few at a time, so the stand still reads as banking.
+      if (c.altar && f.shown > 0.5 && this.time >= c.gemAt) {
+        c.gemAt = this.time + TRIBUTE_GEM;
+        this.flyGems({ x: f.x, y: f.y }, 1, () => c.altar!);
+      }
     }
   }
 
@@ -609,7 +671,7 @@ export class Bout {
     this.effects = [];
     for (const g of this.gems) g.g.destroy();
     for (const p of this.puffs) p.s.destroy();
-    for (const f of this.figs) { f.body.destroy(); f.bar.destroy(); f.stun?.destroy(); f.channel?.destroy(); }
+    for (const f of this.figs) { f.body.destroy(); f.bar.destroy(); f.stun?.destroy(); f.channel?.g.destroy(); }
     for (const c of this.camps.values()) { c.bar.destroy(); c.stun?.destroy(); }
   }
 }

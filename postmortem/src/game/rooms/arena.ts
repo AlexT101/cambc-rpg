@@ -261,7 +261,8 @@ export function buildArena(ctx: RoomContext): RoomScene {
     const foot = (COUNTER.y + 1) * P - 3, cx = (COUNTER.x + COUNTER.w / 2) * P;
     const frame = atlases.sprite('characters', BOOKIE.sprite, 0), bookie = new Body(BOOKIE.sprite, frame);
     bookie.scale.set(-CPX, CPX);
-    bookie.position.set(Math.round(cx / 1) * PX, (COUNTER.y - 0.28) * B);
+    // Feet on the counter's top face, so the crate hides her legs and she stands behind it.
+    bookie.position.set(Math.round(cx / 1) * PX, (foot - 15) * PX);
     bookie.zIndex = bookie.position.y;
     sorted.addChild(bookie);
     bookieBody = bookie;
@@ -277,6 +278,9 @@ export function buildArena(ctx: RoomContext): RoomScene {
       for (let x = 7; x < 11; x++) setPixel(img, x, 2, 0x8a7f6a);
     });
     stand(book, cx - 4, foot - 20, foot * PX + 1);
+    // A lantern on each end of the counter: her corner has its own light, to draw the eye from the stair.
+    // Their light centred on the counter's top rather than the floor before it, so it falls back on her.
+    [-19, 17].forEach((dx, n) => addLantern(cx + dx, foot - 28, foot - 18, foot * PX + 2, 60 + n));
   }
   // The slate, with the session's tally chalked on it.
   const board = { w: 40, h: 26, legs: 9, x: 30 * P - 2, foot: (COUNTER.y + 1) * P - 4 };

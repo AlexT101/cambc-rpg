@@ -1,20 +1,19 @@
 // Finds the fight pit's moments in our tournament replays and writes src/game/arena/moments.json and MOMENTS.md.
-//   node scripts/arena/build.mjs [--repo DIR] [--count N] [--list]
+//   node scripts/arena/build.mjs [--repo DIR] [--count N] [--min-score S] [--list]
 // --repo: the checkout with replays/ (default: this one, else the main checkout of this worktree).
 // --list: print every candidate with its score instead of writing.
-// Replays must be extracted first: node tools/replay/extract.mjs replays/finals (in the checkout with replays/).
+// Sources: replays/finals and replays/qualifiers (py tools/fetch_tournament.py), extracted first with
+// node tools/replay/extract.mjs replays/finals replays/qualifiers (in the checkout with replays/).
 import fs from 'node:fs';
 import path from 'node:path';
 import { ourGames, loadGame, stateAt, itemsOf, campTracker, themes, cheb, OUT_DIR } from './lib.mjs';
-import { blows, cluster, fights, judge, windowFor } from './fights.mjs';
+import { blows, cluster, fights, judge, windowFor, MIN_SHOWN } from './fights.mjs';
 import { summarise } from './summary.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const COUNT = parseInt(arg('--count', '28'));
-const MIN_SHOWN = 0.6;   // a fight whose fighters spend more of it than this off the set isn't one to watch there
 const QUIET = 5;         // rounds without action a fight may hold before each further one counts against it
-const MIN_SCORE = 15;   // a fight under this is a stomp or a scuffle: the deck goes short rather than deal it
-const MIN_RED = 1 / 3;   // of the moments, at least this share won by the rival, so a bet on them is never a sure loss
+const MIN_SCORE = parseFloat(arg('--min-score', '12'));  // a fight under this is a stomp or a scuffle: the deck goes short rather than deal it
 const BIG_BAG = 50;   // gems: a bag worth a mention
 
 const r1 = x => Math.round(x * 10) / 10;
@@ -269,7 +268,7 @@ function tagsAndScore(row, ft) {
   // Lulls, and fighters off the set, drag: each round of a lull past QUIET, and each share of the fighters' time away.
   parts.lull = -0.5 * ft.lulls.reduce((a, n) => a + Math.max(0, n - QUIET), 0);
   parts.pace = -0.06 * Math.max(0, ft.length - 20 * (ft.dead.blue + ft.dead.red));
-  parts.offset = -25 * (1 - ft.shown);
+  parts.offset = -60 * (1 - ft.shown);
   tags.push(`${w}-win`);
   const score = Object.values(parts).reduce((a, v) => a + v, 0);
   return { tags, score, parts };
@@ -290,7 +289,11 @@ for (const row of rows) {
   for (const c of fights(clusters)) {
     const res = judge(g, c, all);
     if (res.reason) continue;
-    const win = windowFor(g, res);
+    let win = windowFor(g, res);
+    if (res.finale) {
+      const fight = windowFor(g, { ...res, end: res.fightEnd });
+      if (fight.fit && (!win.fit || win.shown < fight.shown)) { win = fight; res.end = res.fightEnd; res.finale = false; }
+    }
     if (!win.fit || win.shown < MIN_SHOWN) continue;
     res.shown = win.shown;
     const m = build(g, res, win, campsAt, themeOf.get(row.map), channels);
@@ -314,30 +317,23 @@ if (process.argv.includes('--list')) {
   process.exit(0);
 }
 
-// Pick the best, keeping sides balanced and opponents, games, maps and sizes varied.
+// Pick the best, keeping opponents, games, maps and sizes varied.
 const chosen = [], perOpp = {}, perGame = {}, perMap = {}, perSize = {}, perStage = {};
 const CAP_OPP = { Mite: 11 }, CAP_DEFAULT = 5;
-const wantBlue = COUNT - Math.ceil(COUNT * MIN_RED);
-// Each opponent's cap shared out between the sides as the deck is, so our wins don't use up a rival's places.
-const capFor = (opp, side) => { const cap = CAP_OPP[opp] ?? CAP_DEFAULT, blue = Math.round(cap * wantBlue / COUNT); return side === 'blue' ? blue : cap - blue; };
-const perOppSide = {};
 function adjusted(c) {
   let s = c.score;
   s -= 2.5 * (perMap[c.m.map] ?? 0) + 1.5 * (perSize[c.m.tags[0]] ?? 0) + 0.4 * (perOpp[c.m.opponent] ?? 0) + 0.75 * (perStage[c.m.stage] ?? 0);
   return s;
 }
 while (chosen.length < COUNT) {
-  const sideCount = s => chosen.filter(c => c.m.winner === s).length;
   const open = cands.filter(c => !chosen.includes(c) && c.score >= MIN_SCORE
     && (perGame[c.row.source] ?? 0) < 1
-    && (perOppSide[`${c.m.opponent}|${c.m.winner}`] ?? 0) < capFor(c.m.opponent, c.m.winner)
-    && (c.m.winner === 'red' || sideCount('blue') < wantBlue));
+    && (perOpp[c.m.opponent] ?? 0) < (CAP_OPP[c.m.opponent] ?? CAP_DEFAULT));
   if (!open.length) break;
   open.sort((a, b) => adjusted(b) - adjusted(a));
   const c = open[0];
   chosen.push(c);
   perOpp[c.m.opponent] = (perOpp[c.m.opponent] ?? 0) + 1;
-  perOppSide[`${c.m.opponent}|${c.m.winner}`] = (perOppSide[`${c.m.opponent}|${c.m.winner}`] ?? 0) + 1;
   perGame[c.row.source] = (perGame[c.row.source] ?? 0) + 1;
   perMap[c.m.map] = (perMap[c.m.map] ?? 0) + 1;
   perSize[c.m.tags[0]] = (perSize[c.m.tags[0]] ?? 0) + 1;

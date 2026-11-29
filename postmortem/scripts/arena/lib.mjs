@@ -19,41 +19,61 @@ export function mainCheckout() {
   return path.resolve(REPO, common, '..');
 }
 
-export const OUR_NAME = 'prism best fih';
+export const OUR_TEAM = '547efb5b-57e5-4355-8501-3b331f506d62';   // named "newer team" in the qualifiers
 
-/** Bracket code to the stage shown publicly and the id prefix. */
-const STAGES = {
-  w1: ['Upper bracket round 1', 'ub1'], w2: ['Upper bracket quarterfinal', 'ub2'], w3: ['Upper bracket semifinal', 'ub3'],
-  l4: ['Lower bracket quarterfinal', 'lb4'], l5: ['Lower bracket semifinal', 'lb5'], l6: ['Lower bracket final', 'lb6'],
-  final: ['Grand final', 'gf1'], reset: ['Grand final reset', 'gf2'],
+/**
+ * The tournaments we source fights from, each a directory under replays/ holding tournament.json and a folder per
+ * match (tools/fetch_tournament.py): its public name, id prefix and bracket code -> [stage, id] (a code not listed
+ * gets "Upper/Lower bracket round N").
+ */
+const TOURNAMENTS = {
+  finals: {
+    name: 'Finals', prefix: '', stages: {
+      w1: ['Upper bracket round 1', 'ub1'], w2: ['Upper bracket quarterfinal', 'ub2'], w3: ['Upper bracket semifinal', 'ub3'],
+      l4: ['Lower bracket quarterfinal', 'lb4'], l5: ['Lower bracket semifinal', 'lb5'], l6: ['Lower bracket final', 'lb6'],
+      final: ['Grand final', 'gf1'], reset: ['Grand final reset', 'gf2'],
+    },
+  },
+  qualifiers: {
+    name: 'International qualifiers', prefix: 'q', stages: {
+      w6: ['Upper bracket quarterfinal', 'ub6'], w7: ['Upper bracket semifinal', 'ub7'], w8: ['Upper bracket final', 'ub8'],
+      l14: ['Lower bracket quarterfinal', 'lb14'], l15: ['Lower bracket semifinal', 'lb15'], l16: ['Lower bracket final', 'lb16'],
+      final: ['Grand final', 'gf1'], reset: ['Grand final reset', 'gf2'],
+    },
+  },
 };
 const SLUGS = { 'Intercontinental Fish': 'fish', 'Claudus Maximus': 'claudus', VeryGood: 'verygood', test4: 'test4', Mite: 'mite' };
 
 export function gz(p) { return zlib.gunzipSync(fs.readFileSync(p)); }
 
-/** Our games: one row per replay in the eight finals directories we played, with the match's stage. */
+/** Our games: one row per replay of ours in each tournament's directory, with the match's stage. */
 export function ourGames(main = mainCheckout()) {
   const ana = path.join(main, 'replays', '.analysis');
   const index = JSON.parse(fs.readFileSync(path.join(ana, 'index.json'), 'utf8'));
-  const tour = JSON.parse(fs.readFileSync(path.join(main, 'replays', 'finals', 'tournament.json'), 'utf8'));
-  const byGroup = new Map(tour.bracket.map(m => [m.groupId, m]));
+  const brackets = new Map();
+  for (const dir of Object.keys(TOURNAMENTS)) {
+    const p = path.join(main, 'replays', dir, 'tournament.json');
+    if (fs.existsSync(p)) brackets.set(dir, new Map(JSON.parse(fs.readFileSync(p, 'utf8')).bracket.map(m => [m.groupId, m])));
+  }
   const rows = [];
   for (const g of index.games) {
-    const parts = g.source.replace(/\\/g, '/').split('/');
-    if (parts[1] !== 'finals' || !parts[2].includes('prism-best-fih')) continue;
+    const parts = g.source.replace(/\\/g, '/').split('/'), tour = TOURNAMENTS[parts[1]], byGroup = brackets.get(parts[1]);
+    if (!tour || !byGroup) continue;
     const meta = JSON.parse(fs.readFileSync(path.join(ana, g.dir, 'meta.json'), 'utf8'));
-    const ours = meta.teams.findIndex(t => t.name === OUR_NAME);
-    if (ours < 0) throw new Error(`${g.source}: no team named ${OUR_NAME}`);
-    const match = byGroup.get(meta.group.id);
-    const code = match ? match.code.split('-')[0] : '';
-    const [stage, stageId] = STAGES[code] ?? ['', 'x'];
+    const match = byGroup.get(meta.group?.id);
+    if (!match || ![match.a, match.b].some(s => s?.teamId === OUR_TEAM)) continue;
+    const ours = meta.teams.findIndex(t => t.id === OUR_TEAM);
+    if (ours < 0) throw new Error(`${g.source}: we are neither team`);
+    const code = match.code.split('-')[0], [, ub, n] = code.match(/^([wl])(\d+)$/) ?? [];
+    const [stageName, stageId] = tour.stages[code] ?? (ub ? [`${ub === 'w' ? 'Upper' : 'Lower'} bracket round ${n}`, `${ub === 'w' ? 'ub' : 'lb'}${n}`] : ['', 'x']);
     const opponent = meta.teams[1 - ours].name;
     rows.push({
-      ana, dir: g.dir, source: g.source, match: parts[2], game: parts[3], gameNo: parseInt(parts[3]), map: meta.map.name,
-      ours, opponent, stage, stageId, slug: SLUGS[opponent] ?? opponent.toLowerCase().replace(/[^a-z0-9]+/g, ''), meta, ok: g.ok,
+      ana, dir: g.dir, source: g.source, tournament: parts[1], match: parts[2], game: parts[3], gameNo: parseInt(parts[3]), map: meta.map.name,
+      ours, opponent, stage: tour.prefix ? `${tour.name}, ${stageName.toLowerCase()}` : stageName, stageId: tour.prefix + stageId,
+      slug: SLUGS[opponent] ?? opponent.toLowerCase().replace(/[^a-z0-9]+/g, ''), meta, ok: g.ok,
     });
   }
-  rows.sort((a, b) => a.match.localeCompare(b.match) || a.gameNo - b.gameNo);
+  rows.sort((a, b) => a.tournament.localeCompare(b.tournament) || a.match.localeCompare(b.match) || a.gameNo - b.gameNo);
   return rows;
 }
 

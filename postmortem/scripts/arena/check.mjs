@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { OUT_DIR, ourGames, loadGame, stateAt } from './lib.mjs';
-import { PIT, MAX_ROUNDS, MIN_ROUNDS, FINALE } from './fights.mjs';
+import { PIT, MAX_ROUNDS, MIN_ROUNDS, FINALE, MIN_SHOWN } from './fights.mjs';
 
 const moments = JSON.parse(fs.readFileSync(path.join(OUT_DIR, 'moments.json'), 'utf8'));
 const errors = [];
@@ -64,13 +64,16 @@ for (const m of moments) {
       if (s.alive === dead.has(Number(id))) err(m, `r${fr.round} fighter ${id} alive=${s.alive} but death seen=${dead.has(Number(id))}`);
     }
   });
-  // Winner: the loser lost more picks (Cassi and Issac count once), the winner has someone standing at the end.
+  // Winner: every loser down, someone of the winner's standing at the end.
   const last = m.rounds[m.rounds.length - 1].end;
-  const pick = f => (f.type === 'Issac' && fighters.get(f.id - 1)?.type === 'Cassi' ? f.id - 1 : f.id);
-  const lost = s => new Set(m.fighters.filter(f => f.side === s && dead.has(f.id)).map(pick)).size;
   const l = m.winner === 'blue' ? 'red' : 'blue';
-  if (!(lost(l) >= 1 && lost(m.winner) < lost(l))) err(m, `winner ${m.winner} but deaths blue ${lost('blue')} red ${lost('red')}`);
+  if (m.fighters.some(f => f.side === l && last[f.id].alive)) err(m, `winner ${m.winner} but ${l} not wiped out`);
   if (!m.fighters.some(f => f.side === m.winner && last[f.id].alive)) err(m, 'winner has nobody standing');
+  // On the set: every fighter starts on it, and they spend nearly all their time there.
+  for (const f of m.fighters) if (!inW(f.x, f.y)) err(m, `fighter ${f.id} starts off the set`);
+  const alive = [...m.fighters, ...m.rounds.flatMap(fr => Object.values(fr.end).filter(s => s.alive))];
+  const shown = alive.filter(s => inW(s.x, s.y)).length / alive.length;
+  if (shown < MIN_SHOWN) err(m, `fighters on the set ${Math.round(100 * shown)}% of the time`);
 
   // Against the extractor: sides, positions and every fighter's walks, blows and deaths.
   const row = games?.get(`${m.source.match}/${m.source.game}`);

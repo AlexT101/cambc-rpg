@@ -1,6 +1,6 @@
 // Fight detection and judging for the arena: champion-on-champion blows clustered into skirmishes, runs of nearby
 // skirmishes joined into fights, each judged for a clear-cut outcome and a window that holds its blows.
-import { stateAt, cheb } from './lib.mjs';
+import { stateAt } from './lib.mjs';
 
 export const PIT = { w: 16, h: 12, margin: 2 };   // rooms/pit.ts STAGE
 { const i = process.argv.indexOf('--pit'); if (i > 0) [PIT.w, PIT.h] = process.argv[i + 1].split('x').map(Number); }   // to try a bigger pit
@@ -10,8 +10,7 @@ export const LEAD = 2;         // rounds shown before the first blow
 export const TAIL = 1;         // rounds shown after the last blow
 export const FINALE = 20;      // a fight its winners' team wins the game within this many rounds of runs to the game's end
 export const MAX_ROUNDS = 75, MIN_ROUNDS = 3;
-const QUIET_AFTER = 10;        // the losers' survivors must not trade blows with the winners again this soon
-const FLED = 5;                // a survivor this far (Chebyshev) from every surviving winner is out of every reach (spells reach 4)
+export const MIN_SHOWN = 0.9;  // the share of their rounds the fighters must spend on the set: a little leeway for a step off it
 
 /** Blows between champions: attacks and casts that damage or stun an enemy champion, and Ren's reflection. */
 export function blows(g) {
@@ -111,7 +110,7 @@ export function judge(g, blowsIn, all, deaths = (g._deaths ??= deathsOf(g))) {
   let last = lastBlow;
   for (const id of fighters) for (const d of deaths.get(id) ?? []) if (d.r > lastBlow && d.r <= lastBlow + 2 && !d.linked) last = Math.max(last, d.r);
   const start = Math.max(1, first - LEAD);
-  let end = last + TAIL;
+  const end = last + TAIL;
   const ids = [...fighters].sort((a, b) => a - b);
   const res = { first, last, start, end, ids, side, blows: blowsIn, reason: null };
   const length = end - start + 1;
@@ -133,24 +132,16 @@ export function judge(g, blowsIn, all, deaths = (g._deaths ??= deathsOf(g))) {
   for (const s of ['blue', 'red']) tally[s] = { picks: picks(s).size, dead: deadPicks(s).size, bodies: ids.filter(id => side(id) === s).length };
   res.tally = tally;
   if (!tally.blue.picks || !tally.red.picks) return { ...res, reason: 'one-sided' };
+  // A fight is over when one side has nobody left: every loser down, a winner standing. A side that only lost more
+  // (a 1v3 brought to a 1v2) has not won it.
   const survivors = s => ids.filter(id => side(id) === s && !died.has(id) && endState.get(id)?.alive);
-  let winner = null;
-  for (const [w, l] of [['blue', 'red'], ['red', 'blue']]) {
-    const ws = survivors(w), ls = survivors(l);
-    if (!ws.length || tally[l].dead < 1 || tally[w].dead >= tally[l].dead) continue;
-    // Every loser left standing must be out of the winners' reach at the end, and stay out of a fight with them.
-    const fled = ls.every(id => {
-      const p = endState.get(id), far = ws.every(w2 => cheb([p.x, p.y], [endState.get(w2).x, endState.get(w2).y]) >= FLED);
-      const again = all.some(b => b.r > end && b.r <= end + QUIET_AFTER && (
-        (b.a === id && b.victims.some(v => ws.includes(v))) || (ws.includes(b.a) && b.victims.includes(id))));
-      return far && !again;
-    });
-    if (fled) winner = w;
-  }
-  if (!winner) return { ...res, reason: 'unclear' };
+  const winner = ['blue', 'red'].find(w => survivors(w).length && !survivors(w === 'blue' ? 'red' : 'blue').length);
+  if (!winner) return { ...res, reason: 'unfinished' };
   res.winner = winner;
   res.died = died;
-  // A fight that wins the game plays on to its last round: the winning tribute.
+  res.fightEnd = end;
+  // A fight that wins the game may play on to its last round, the winning tribute (build.mjs keeps it only if it stays
+  // on the set).
   const result = g.row.meta.result, gameEnd = g.rounds.round[g.rounds.round.length - 1];
   const wonGame = (result.winner === ours) === (winner === 'blue');
   if (wonGame && gameEnd - end <= FINALE && gameEnd - start + 1 <= MAX_ROUNDS + FINALE && !respawnIn(end, gameEnd)
@@ -159,13 +150,14 @@ export function judge(g, blowsIn, all, deaths = (g._deaths ??= deathsOf(g))) {
 }
 
 /**
- * The pit window for a fight (16x12, clamped into the map), or null if its blows don't fit. Every blow's tiles and
- * every death must be inside with a margin; within that, the window sits where it shows the most of the fighters
+ * The pit window for a fight (16x12, clamped into the map), or null if it doesn't fit. Every fighter's start tile,
+ * every blow's tiles and every death must be inside with a margin; within that, the window sits where it shows the most of the fighters
  * (their tiles round by round, and every walk, dash, recall or teleport tile) and of the camps that hit them or that
  * they hit. Fighters may walk out of it and back: `shown` is the share of their rounds they spend in it.
  */
 export function windowFor(g, res) {
   const fighters = new Set(res.ids), must = res.blows.flatMap(blowTiles), soft = [], stays = [];
+  for (const id of res.ids) { const s = stateAt(g, id, res.start - 1); must.push([s.x, s.y]); }
   for (let r = res.start - 1; r <= res.end; r++) for (const id of res.ids) {
     const s = stateAt(g, id, r);
     if (s && s.alive && s.x !== null) stays.push([s.x, s.y]);
