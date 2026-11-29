@@ -344,7 +344,8 @@ Code: `fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and `?fx=` fla
 
 ## Development notes
 
-- Vite allows one dev server per checkout: parallel work needs separate worktrees (`git worktree add -b pm-NAME ../NAME postmortem`) on separate ports.
+- Everything the postmortem work writes stays inside `D:/cambc-autumn`, never in `../`, `/tmp`, `%TEMP%` or the home folder: worktrees go under `.claude/worktrees/`, screenshots under `postmortem/.shots/`, and other scratch files under `postmortem/.tmp/` (all gitignored). For a tool that writes to the system temp folder, point `TMP`, `TEMP` and `TMPDIR` at `postmortem/.tmp/`.
+- Vite allows one dev server per checkout: parallel work needs separate worktrees (`git worktree add -b pm-NAME .claude/worktrees/NAME postmortem`, run from the repo root) on separate ports.
 - Stopped background Vite servers can survive: kill the PID holding the port (`netstat -ano | grep :PORT`).
 - A branch switch can leave a server serving stale code: restart it with `--force`.
 - Experiments stay on their own branch until reviewed.
