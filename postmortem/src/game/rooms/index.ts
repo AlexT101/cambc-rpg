@@ -4,6 +4,7 @@ import type { Entity, World } from '../world';
 import { buildCave, caveMouth, caveWorld } from './cave';
 import { buildColiseum, coliseumBuilding, coliseumWorld } from './coliseum';
 import { buildMuseum, museumBuilding, museumWorld } from './museum';
+import { signpostBuilding } from './signpost';
 import { buildWarRoom, warRoomBuilding, warRoomWorld } from './warroom';
 
 export interface Point { x: number; y: number }
@@ -101,4 +102,5 @@ export const BUILDINGS: Record<string, (e: Entity) => { body: Container; shadow:
   museum: museumBuilding,
   cave: caveMouth,
   warroom: warRoomBuilding,
+  signpost: signpostBuilding,
 };

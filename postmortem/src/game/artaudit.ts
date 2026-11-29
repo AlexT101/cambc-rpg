@@ -10,6 +10,7 @@ import {
 import { cavePlan, paintCave, paintMouth, rubble, stalagmite } from './rooms/cavern';
 import { catStatue, fishStatue } from './rooms/mementos';
 import { banner, brazier, canopy, flameFrames, pennantFrames, statue, tablet, torch } from './rooms/props';
+import { signpost } from './rooms/signpost';
 import { paintChamber, P as WAR_P, W as WAR_W } from './rooms/chamber';
 import { chart, KEEP, paintKeep, pieceArt, plate, scrollEnd, tag } from './rooms/warroom';
 import { icon } from './table/icons';
@@ -58,6 +59,7 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('sconce', torch(8, true), false);
   prop('banner', banner(BLUE));
   prop('tablet', tablet('PANTHEON'));
+  prop('signpost', signpost(), false);
   prop('canopy', canopy(127, 20, 58));
   const frames = (name: string, rs: Raster[]) => {
     const imgs = rs.map(r => r.image());

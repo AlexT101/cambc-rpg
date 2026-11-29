@@ -454,7 +454,7 @@ function shiner(carving: Carving, sprite: Sprite) {
  * Its shadow cast by the islands' sun onto the ground, as the buildings' are: each pixel `z` rows above the foot
  * thrown z/1.05 east and 0.8 of that north, from a silhouette standing on its front line. One texel a pixel.
  */
-function castShadow(r: Raster, ay: number): { raster: Raster; ox: number; oy: number } {
+export function castShadow(r: Raster, ay: number): { raster: Raster; ox: number; oy: number } {
   const SUN = 1.05, reach = Math.ceil(r.h / SUN), w = r.w + reach + 1, h = Math.ceil((0.8 * r.h) / SUN) + 3;
   const out = new Raster(w, h), oy = h - 2;
   for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {

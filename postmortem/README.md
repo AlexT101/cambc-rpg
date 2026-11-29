@@ -14,7 +14,7 @@ The site is a game you explore, not an article. You walk Prism, the champion at 
 
 ## Principles
 
-**A retro game first.** Everything is learned by playing: no instruction text on screen (the ability bar's key labels are the one exception). Content is tied to something only we have; no generic gamification, and nothing the reference postmortems already did (DIET CODE's race to 1000 gems, Claudus Maximus's map quiz and six-moment replay).
+**A retro game first.** Everything is learned by playing: no instruction text on screen. The exceptions are the ability bar's key labels and the signpost by the spawn, which names the keys nothing else shows (WASD, T, C). Content is tied to something only we have; no generic gamification, and nothing the reference postmortems already did (DIET CODE's race to 1000 gems, Claudus Maximus's map quiz and six-moment replay).
 
 **Faithful in look, loose in rules.** Sprites, attacks and abilities match the game. Its rules bend wherever playing it exactly would feel wrong: no replayed routes, turn-by-turn stepping or real damage numbers.
 
@@ -81,7 +81,7 @@ Code: `world.ts`.
 
 210×122 tiles of islands over the void, laid out as an open-world map: a hub with landmarks, an island in each direction with its own feature, and loops rather than dead ends. Each island is a rectangle with its own `name`, `Theme` and baked ground. `World.seams` mark the land bridges between islands, where one theme gives way to the next in ragged clumps. Generation, cliffs, foliage and fog sample noise relative to `World.origin` (the heartland's corner), so adding land to the north or west reshapes nothing already there. `?theme=` repaints the islands in the order heartland, east, north, west, shoals.
 
-- **Start islet:** off the heartland's south coast on a short neck, with the spawn's 3x3 tiles (the visualiser's spawn decal, `World.spawn`), Tavi beside them, and two standing stones where the path leaves.
+- **Start islet:** off the heartland's south coast on a short neck, with the spawn's 3x3 tiles (the visualiser's spawn decal, `World.spawn`), Tavi beside them, and two standing stones where the path leaves. Across the spawn from Tavi stands a signpost (`rooms/signpost.ts`): four oak planks on one post, "KEYS" over "WASD to move", "T to teleport" and "C for champs", in a pixel font drawn for it (strokes a pixel wide, caps 7 rows tall), on the characters' 40 px a tile. Its grain runs softer behind the text, so a streak between words doesn't read as an underscore.
 - **Heartland** (meadow): the altar in its broken ring among ruins to the west, a grove of dense bush hiding a gem clearing to the north-west, and to the east a chasm ringing an inner isle. The 3x3 coliseum stands at the isle's middle in a colonnade. One causeway crosses the chasm from the north, kept by a golem; on the south, where you first meet the chasm, only a fallen bridge's abutments face each other across it.
 - **North glacier** (snow): two lobes split by a crevasse with a bridge's stumps, a watchtower, and an ice floe out on a spit with a gem cache.
 - **West crescent** (autumn): curled round a cove, with a rampart along its spine and an elk pen. In the cove, on a spit, an isle of thicket round a clearing where Fish's crew waits (`World.landmarks.fish`).
