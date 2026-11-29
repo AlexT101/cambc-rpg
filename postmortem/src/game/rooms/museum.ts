@@ -1,4 +1,4 @@
-import { Container, Sprite, Texture } from 'pixi.js';
+import { Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import type { Frame } from '../atlas';
 import { Body } from '../breath';
 import { B } from '../foliage';
@@ -143,6 +143,23 @@ const CURATOR_LINES = [
 /** Where the camp icons hang as paintings (atlas cells), west to east on the north wall, then the foyer's. */
 const PAINTINGS = { north: [[0, 1], [1, 0]], foyer: [[0, 6], [0, 0]] };
 
+/** The paintings' ground, darkest first: a cool slate, so the icons' warm colours stand off it. */
+const CANVAS = [0x16151d, 0x1f2030, 0x2a2d40, 0x373c52];
+
+/** A frame trimmed to its opaque pixels: the camp icons don't all sit in the middle of their cells. */
+function trimmed(frame: Frame): Texture {
+  const src = frame.texture.source.resource as CanvasImageSource, f = frame.texture.frame;
+  const ctx = Object.assign(document.createElement('canvas'), { width: f.width, height: f.height }).getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(src, f.x, f.y, f.width, f.height, 0, 0, f.width, f.height);
+  const d = ctx.getImageData(0, 0, f.width, f.height).data;
+  let x0 = f.width, y0 = f.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) if (d[(y * f.width + x) * 4 + 3]) {
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  if (x1 < 0) return frame.texture;
+  return new Texture({ source: frame.texture.source, frame: new Rectangle(f.x + x0, f.y + y0, x1 - x0 + 1, y1 - y0 + 1) });
+}
+
 /** The doorway's columns, the foyer's furniture, and the posts of the rope before the dais, by tile. */
 const COLUMNS = [8, 12], POSTS = [5, 8, 12, 15], PLANTERS = [[6, 21], [14, 21], [6, 27], [14, 27]];
 
@@ -262,12 +279,17 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
     const hang = (cell: number[], cx: number, faceRow: number) => {
       const f = atlases.frame('camp-icons-atlas', cell[0], cell[1]), size = 37, fr = frame(size, size);
       const x0 = cx - (fr.w - 1) / 2, y0 = faceRow - 63;
+      // A painted ground lit softly behind the subject, in whole steps dithered at their seams: the icons' black
+      // outlines and shadows vanish into a flat dark one.
       const back = new Raster(size, size);
-      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) back.set(x, y, 0x16151d);
-      const b = art(back.texture(), 0, 0), pic = new Sprite(f.texture), fs = art(fr.texture(), 0, 0);
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const d = Math.hypot(x + 0.5 - size / 2, (y + 0.5 - size * 0.44) * 1.1) / (size * 0.62);
+        back.set(x, y, CANVAS[Math.max(0, Math.min(CANVAS.length - 1, Math.floor((1 - d) * CANVAS.length + bayer(x, y) - 0.5)))]);
+      }
+      const tex = trimmed(f), b = art(back.texture(), 0, 0), pic = new Sprite(tex), fs = art(fr.texture(), 0, 0);
       b.position.set((x0 + 3) * PX, (y0 + 3) * PX);
       pic.scale.set(PX);
-      pic.position.set((x0 + 3 + Math.floor((size - f.width) / 2)) * PX, (y0 + 3 + Math.floor((size - f.height) / 2)) * PX);
+      pic.position.set((x0 + 3 + Math.floor((size - tex.width) / 2)) * PX, (y0 + 3 + Math.floor((size - tex.height) / 2)) * PX);
       fs.position.set(x0 * PX, y0 * PX);
       wall.addChild(b, pic, fs);
     };
