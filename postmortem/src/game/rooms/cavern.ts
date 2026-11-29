@@ -932,6 +932,11 @@ export const dither = bayer;
 const CLIFF_ROCK = [0x17151d, 0x292530, 0x3b3541, 0x504851, 0x695e60, 0x857870, 0x9d8f84];
 const CLIFF_SOIL = [0x1c1416, 0x382527, 0x543830, 0x6e4d38, 0x8a6444, 0xa47d52];
 const DRY = [0x4a4226, 0x776c3c, 0x8c7b40, 0x9d8a48, 0xb9a34f, 0xdbc773];
+/**
+ * The barren ground's grass as its bake draws it (the ground's lit, quantised palette, read from the bake), darkest
+ * first: the tops take their colours from it so they read as the same grass, through the same grade.
+ */
+const BAKED_GRASS = [0x6a6232, 0x746b37, 0x7e753c, 0x897e40, 0x938745, 0x9c8f48, 0xa5974c, 0xae9f51, 0xb7a756, 0xc0af5c, 0xcab965];
 /** The visualiser's gem cluster: its crystal ramp and the stones at its foot. */
 const CRYSTAL = [0x4a2152, 0x9d4b9f, 0xc063c3, 0xfc86ff, 0xffffff], STONES = [0x342d40, 0x59596e, 0x9496a2];
 /**
@@ -991,8 +996,8 @@ function gemCluster(out: Raster, x: number, y: number, scale: number): Pt[] {
 /**
  * A knot of the barren mesa's own rock over a cave's mouth: a butte in a few tiers of the coast cliffs' stone, flat
  * topped with the theme's dry grass and its lip, a band of soil under the lip as the cliffs have. Each wall is a plane
- * along one edge of its tier's plan, lit flat by its facing (west mid, south a step under, east dark), laid in courses
- * with staggered joints and the odd crack, the shadows of the tiers above cast across it. In its south face an arch
+ * along one edge of its tier's plan, lit flat by its facing (west mid, south a step under, east dark), in strata
+ * (beds at constant height, broken partings, joints, grit) and the odd crack, the shadows of the tiers above cast across it. In its south face an arch
  * opens on the dark: a lit lip round it, its east jamb lit by the low sun, the floor going in fading to black. Gem
  * clusters grow at its foot. Returns the body (anchored at the footprint's north-west corner, `MOUTH.top` rows
  * down), its shadow on the ground (`MOUTH.shadowTop` down), and the crystals' tips, where it glints.
@@ -1006,7 +1011,7 @@ export function paintMouth(): { body: Raster; shadow: Raster; tips: Pt[] } {
     { poly: [[3, 54], [15, 40], [36, 45], [46, 70], [31, 85], [9, 79]], h: 18 },
     { poly: [[40, 18], [62, 11], [86, 15], [93, 32], [72, 41], [46, 37]], h: 62 },
   ];
-  const ARCH = { x: 67, half: 12, spring: 15, crown: 26 }, COURSE = 12;
+  const ARCH = { x: 67, half: 12, spring: 15, crown: 26 };
   const hf = new Int16Array(MW * MD), tierOf = new Int8Array(MW * MD).fill(-1);
   for (let gy = 0; gy < MD; gy++) for (let x = 0; x < MW; x++) tiers.forEach((t, n) => {
     if (t.h > hf[gy * MW + x] && inside(t.poly, x + 0.5, gy + 0.5)) { hf[gy * MW + x] = t.h; tierOf[gy * MW + x] = n; }
@@ -1035,18 +1040,39 @@ export function paintMouth(): { body: Raster; shadow: Raster; tips: Pt[] } {
     const e = (z - ARCH.spring) / (ARCH.crown - ARCH.spring);
     return e * e + (dx / ARCH.half) ** 2 <= 1;
   };
+  // The beds, from the ground up, 4 to 8 pixels thick: at constant height, so each runs on round every tier.
+  const Z0 = 8, bedOf = new Int16Array(hmax + 2 * Z0), bedRow = new Int8Array(bedOf.length);
+  for (let z = 0, b = 0; z < bedOf.length; b++) {
+    const thick = 4 + Math.floor(hash(b, 0, 65) * 5);
+    for (let j = 0; j < thick && z < bedOf.length; j++, z++) { bedOf[z] = b; bedRow[z] = j; }
+  }
+  /** Whether bed `b`'s parting with the one under it shows at column `x`: a broken line, in runs of 4. */
+  const parting = (b: number, x: number) => hash((x + b * 7) >> 2, b, 66) < 0.72;
+  /** Whether a joint runs down through bed `b` at column `x`, starting in it or carried on from the bed above. */
+  const joint = (b: number, x: number) => hash(x, b, 67) < 0.03 || (hash(x, b + 1, 67) < 0.03 && hash(x, b + 1, 68) < 0.5);
   /** What each pixel is: 0 none, 1 grass top, 2 soil, 3 rock, 4 the mouth. */
-  const kind = new Uint8Array(N), tone = new Int8Array(N);
-  for (let sy = 0; sy < ROWS; sy++) for (let x = 0; x < MW; x++) {
+  const kind = new Uint8Array(N), tone = new Int8Array(N), shade = new Uint8Array(N);
+  for (let sy = 0; sy < ROWS; sy++) for (let x = 0, runEnd = 0, run = 0, clump = 0; x < MW; x++) {
+    // Fine texture in runs of 2 or 3 pixels, so it leaves no lone pixel: `run` one row's, for grit along the grain;
+    // `clump` shared by a pair of rows, the lower row now and then its own, for the grass's mottle.
+    if (x >= runEnd) {
+      const pair = sy >> 1;
+      runEnd = x + 2 + (hash(x, pair, 72) < 0.4 ? 1 : 0);
+      run = hash(x, sy, 73);
+      clump = sy & 1 && hash(x, sy, 75) < 0.35 ? run : hash(x, pair, 74);
+    }
     const i = sy * MW + x, gy = own[i];
     if (inArch(x, sy)) { kind[i] = 4; continue; }
     if (gy < 0) continue;
     const z = ownZ[i], h = H(x, gy);
     if (z === h) {
       kind[i] = 1;
-      // Grass in the ground's clumps: patches a step darker, tufts a step lighter, the shade where a higher tier falls.
+      // Grass as the ground's: broad patches a step apart, the shade where a higher tier falls, and over them the
+      // ground's mottle of neighbouring steps, leaning light.
       const v = fbm(x * 0.07, gy * 0.1, 61, 3);
-      tone[i] = shadowed(x, gy, z) ? 1 : v < 0.36 ? 2 : v > 0.7 ? 4 : 3;
+      shade[i] = shadowed(x, gy, z) ? 1 : 0;
+      const base = shade[i] ? 4 : v < 0.36 ? 7 : v > 0.7 ? 9 : 8;
+      tone[i] = Math.min(10, base + (clump < 0.06 ? -2 : clump < 0.32 ? -1 : clump < 0.58 ? 0 : clump < 0.88 ? 1 : 2));
       continue;
     }
     const t = tiers[tierOf[gy * MW + x]], [nx, ny] = edgeNormal(t.poly, x + 0.5, gy + 0.5);
@@ -1060,11 +1086,17 @@ export function paintMouth(): { body: Raster; shadow: Raster; tips: Pt[] } {
     let k = Math.round(3.6 - 1.6 * nx + 0.3 * ny);
     if (!lit) k--;
     if (z <= 2) k--;
-    // Courses with staggered joints, a pixel's lit top edge under each.
-    const course = Math.floor(down / COURSE), inCourse = down % COURSE, seam = Math.floor((x + course * 11) / 19);
-    if (inCourse === 0 && hash(seam, course, t.h) < 0.6) k--;
-    else if (inCourse === 1 && hash(seam, course, t.h) < 0.6) k++;
-    else if ((x + course * 11) % 19 === 0 && hash(seam, course + 50, t.h) < 0.35) k--;
+    // Strata, wavering a pixel or two along a face: some beds a step darker or paler; each parting a broken line a
+    // step dark (the bed above overhanging) over a step lit (the ledge under it); joints down through a bed or two;
+    // grit in short dashes along the grain.
+    const zz = z + Z0 + Math.round((fbm(x * 0.05, t.h * 0.13, 64, 2) - 0.5) * 5), b = bedOf[zz], j = bedRow[zz];
+    const bt = hash(b, 1, 65);
+    k += bt < 0.18 ? -1 : bt > 0.84 ? 1 : 0;
+    const top = bedOf[zz + 1] !== b;
+    if (j === 0 && parting(b, x)) k--;
+    else if (top && parting(b + 1, x)) k++;
+    else if (joint(b, x)) k--;
+    else k += run < 0.1 ? -1 : run > 0.9 && lit ? 1 : 0;
     tone[i] = Math.max(1, Math.min(6, k));
   }
   // A few cracks: short lines stepping down and across a face.
@@ -1091,14 +1123,14 @@ export function paintMouth(): { body: Raster; shadow: Raster; tips: Pt[] } {
     const voids = (dx: number, dy: number) => K(x + dx, sy + dy) === 0;
     let c: number;
     if (k === 1) {
-      c = DRY[tone[i]];
+      c = BAKED_GRASS[tone[i]];
       // The lip: lit where the top breaks over a wall, outlined against the sky behind.
-      if (K(x, sy + 1) > 1) c = DRY[tone[i] >= 2 ? 4 : 2];
+      if (K(x, sy + 1) > 1) c = BAKED_GRASS[shade[i] ? 2 : 10];
       if (voids(0, -1) || voids(-1, 0) || voids(1, 0)) c = DRY[0];
     } else if (k === 2) {
       c = CLIFF_SOIL[tone[i]];
       // Tufts hanging over the soil from the lip.
-      if (K(x, sy - 1) === 1 && hash(x, 3, 71) < 0.5) c = DRY[3];
+      if (K(x, sy - 1) === 1 && hash(x, 3, 71) < 0.5) c = BAKED_GRASS[7];
       if (voids(1, 0) || voids(-1, 0)) c = CLIFF_SOIL[0];
     } else {
       let t = tone[i];
@@ -1107,6 +1139,14 @@ export function paintMouth(): { body: Raster; shadow: Raster; tips: Pt[] } {
       if (voids(1, 0) || voids(0, 1) || voids(-1, 0)) c = CLIFF_ROCK[0];
     }
     body.set(x, sy, c);
+  }
+  // Despeckled as the cave's floor and rock (twice, as a merged speck can strand its neighbour), but for the outline.
+  {
+    const labels = new Int32Array(N).fill(-1), outline = new Set([DRY[0], CLIFF_SOIL[0], CLIFF_ROCK[0]]);
+    for (let i = 0; i < N; i++) if (kind[i] && kind[i] < 4) labels[i] = body.get(i % MW, (i / MW) | 0);
+    despeckle(labels, MW, ROWS, 2, c => outline.has(c));
+    despeckle(labels, MW, ROWS, 2, c => outline.has(c));
+    for (let i = 0; i < N; i++) if (labels[i] >= 0) body.set(i % MW, (i / MW) | 0, labels[i]);
   }
   // Gem clusters at the face's foot either side of the arch.
   const tips = [...gemCluster(body, ARCH.x + ARCH.half + 11, footSy - 1, 1), ...gemCluster(body, ARCH.x - ARCH.half - 12, footSy - 2, 0.7)];
