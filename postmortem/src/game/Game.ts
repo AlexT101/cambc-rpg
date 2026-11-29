@@ -487,6 +487,8 @@ export class Game {
 
   /** What the room presented was closed. */
   dismissed() { this.level.room?.dismissed?.(); }
+  /** An entity's dialogue was closed: a room may follow it up. */
+  talked(e: Entity) { this.level.room?.talked?.(e); }
   /** A choice in a room's panel over the game: the fight pit's bet, its next fight, or leaving it. */
   roomAct(action: string) { this.level.room?.act?.(action); }
 
@@ -736,7 +738,8 @@ export class Game {
 
   private addMarker(e: object, level: Level, at: Point, dir: MarkerDirection = 'down') {
     const m = new Marker(at, this.markers.size * 0.37, dir);
-    level.sorted.addChild(m.view);
+    // In a room a down arrow hangs over its light as well, so a dark room doesn't dim it.
+    (dir === 'down' && level !== this.outdoor ? level.bars : level.sorted).addChild(m.view);
     this.markers.set(e, m);
   }
 

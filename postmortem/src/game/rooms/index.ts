@@ -104,6 +104,8 @@ export interface RoomScene {
   frame?(): MinigameFrame | null;
   /** What `present` showed was closed. */
   dismissed?(): void;
+  /** An entity's dialogue (its `lines`, shown when `use` declined it) was closed. */
+  talked?(e: Entity): void;
   /** At the minigame: a choice made in its panel over the game (a side backed, the next fight, leaving). */
   act?(action: string): void;
 }

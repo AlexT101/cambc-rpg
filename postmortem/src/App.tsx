@@ -21,6 +21,7 @@ const PORTRAITS: Record<string, { src: string; x: number; y: number; zoom: numbe
   'Prism Statue': { src: '/assets/splash/prism.png', x: 0.3, y: 0.24, zoom: 1.9 },
   'Vesper Vale Statue': { src: '/assets/splash/vesper_vale.png', x: 0.41, y: 0.26, zoom: 2.6 },
   Willow: { src: '/assets/splash/willow.png', x: 0.52, y: 0.3, zoom: 3 },
+  Vendetta: { src: '/assets/splash/vendetta.png', x: 0.53, y: 0.26, zoom: 3 },
 };
 const PORTRAIT_SIZE = 112 * UI_SCALE;
 
@@ -579,7 +580,11 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [talking, tested, choosing, placing, reveal, status, title, death]);
 
-  const close = () => { setTalking(null); game.current?.setPaused(false, 'dialogue'); };
+  const close = () => {
+    setTalking(null);
+    game.current?.setPaused(false, 'dialogue');
+    if (talking) game.current?.talked(talking);
+  };
   const closeTested = useCallback(() => { setTested(null); game.current?.setPaused(false, 'lab'); game.current?.dismissed(); }, []);
   const closeMenu = () => { setChoosing(false); game.current?.setPaused(false, 'champions'); };
   const pick = (name: string) => { game.current?.setCharacter(name); closeMenu(); };

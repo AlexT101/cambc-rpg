@@ -11,7 +11,7 @@ import { cavePlan, paintCave, paintMouth, rubble, stalagmite } from './rooms/cav
 import { catStatue, fishStatue } from './rooms/mementos';
 import { banner, brazier, canopy, flameFrames, pennantFrames, statue, tablet, torch } from './rooms/props';
 import { signpost } from './rooms/signpost';
-import { barrel as pitBarrel, crate as pitCrate, hatchArt, lantern, paintPit, slateBoard, spotHousing } from './rooms/pit';
+import { barrel as pitBarrel, CONCRETE, crate as pitCrate, etchedArrow, hatchArt, lantern, paintPit, slateBoard, spotHousing } from './rooms/pit';
 import { paintChamber, P as WAR_P, W as WAR_W } from './rooms/chamber';
 import { chart, KEEP, paintKeep, pieceArt, plate, scrollEnd, tag } from './rooms/warroom';
 import {
@@ -221,6 +221,19 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('spot housing tipped', spotHousing(26, 1).raster, false);
   prop('slate', slateBoard(40, 26, 9), false);
   prop('cellar hatch', hatchArt().body, false);
+  {
+    // The groove is one piece, symmetric about its shaft (turned a quarter, so the mirror check runs across it); its lit
+    // lip, on the north side only, lines one pixel wide.
+    const arrow = etchedArrow(), img = arrow.image(), turned = new Raster(arrow.h, arrow.w), spots = orphans(img);
+    for (let y = 0; y < arrow.h; y++) for (let x = 0; x < arrow.w; x++) if (arrow.get(x, y) === CONCRETE[1]) turned.set(y, x, CONCRETE[1]);
+    out.push({
+      name: 'pit floor arrow', image: img, spots,
+      checks: {
+        orphans: spots.length, asymmetry: asymmetry(turned.image(), turned.w / 2, { shape: true }),
+        'line doubles': doubles(img, CONCRETE[5]), gaps: pieces(img, CONCRETE[1]) - 1,
+      },
+    });
+  }
 
   const ring = channelPixels(0.4), img = new ImageData(ring.w, ring.h);
   for (const [px, c] of [...ring.dim.map(p => [p, 0x555555] as const), ...ring.lit.map(p => [p, 0xffffff] as const)]) {
