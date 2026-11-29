@@ -638,6 +638,9 @@ function crescent(w: World, isl: Island, seed: number) {
   camp('gold-cluster', r.x0 + W * 0.46, r.y0 + H * 0.46, [[0, 0], [0, 1], [0, 2]]);
   camp('wolf', r.x0 + W * 0.4, r.y0 + H * 0.2, [[0, 0], [1, 0]]);
   camp('gem-cluster', r.x0 + W * 0.62, r.y0 + H * 0.06, [[0, 0], [1, 0]]);
+  // The lab, in the open ground of the north lobe, its door facing south down the crescent. Placed last, so nothing
+  // laid out before it moves.
+  building(w, 'lab', r.x0 + 10, r.y0 + 7, 4, 3, { label: 'Laboratory', door: 'lab' });
 }
 
 /**

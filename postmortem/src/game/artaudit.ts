@@ -13,6 +13,13 @@ import { banner, brazier, canopy, flameFrames, pennantFrames, statue, tablet, to
 import { signpost } from './rooms/signpost';
 import { paintChamber, P as WAR_P, W as WAR_W } from './rooms/chamber';
 import { chart, KEEP, paintKeep, pieceArt, plate, scrollEnd, tag } from './rooms/warroom';
+import {
+  barrel, books, bottle, carboy, conicalFlask, crate, cylinder, GEM, gearFrames, gasCylinder, GREEN, hangingLamp, lampBulb, leverFrames, machine,
+  needleFrames, retort, roundFlask, specimenJar, teslaCoil, testTubes, AMBER, VIOLET,
+} from './rooms/apparatus';
+import { BRONZE, GOLD } from './rooms/amphitheatre';
+import { CW as LAB_W, paintLab } from './rooms/laboratory';
+import { paintHouse } from './rooms/labhouse';
 import { icon } from './table/icons';
 
 /**
@@ -120,6 +127,34 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('small stalagmite', stalagmite(13, 18, 300), false);
   prop('rubble', rubble(90), false);
   prop('cave mouth', paintMouth().body, false);
+
+  // The lab: its cellar's plan mirrored about the machine (bar the table and stand, west only), its house outside, the
+  // machine and its moving parts, and the glassware and stock round it.
+  const lab = image(paintLab().base), labFlat = image(paintLab(true).base), lSpots = orphans(lab);
+  const labMiddle = (x: number, y: number) => (x >= 125 && x < LAB_W - 125) || y < 125;
+  out.push({ name: 'lab', image: lab, spots: lSpots, checks: { orphans: lSpots.length, 'plan asymmetry': asymmetry(labFlat, LAB_W / 2, { shape: true, region: labMiddle }) } });
+  const house = paintHouse().body.image(), hSpots = orphans(house);
+  out.push({ name: 'lab house', image: house, spots: hSpots, checks: { orphans: hSpots.length } });
+  prop('machine', machine().body, false);
+  frames('big gear', gearFrames(31, 12, 12, BRONZE));
+  frames('small gear', gearFrames(19, 8, 12, GOLD));
+  frames('needle', needleFrames(61));
+  frames('lever', leverFrames(12));
+  for (const c of ['pass', 'fail', 'off'] as const) prop(`bulb ${c}`, lampBulb(c));
+  prop('tesla coil', teslaCoil());
+  prop('hanging lamp', hangingLamp().r);
+  prop('crate', crate(1), false);
+  prop('barrel', barrel(), false);
+  prop('carboy', carboy(GREEN).r, false);
+  prop('gas cylinder', gasCylinder(VIOLET), false);
+  prop('round flask', roundFlask(GEM, 0.6).r, false);
+  prop('conical flask', conicalFlask(AMBER, 0.5).r, false);
+  prop('cylinder', cylinder(GREEN, 0.7).r, false);
+  prop('specimen jar', specimenJar(GREEN, 7).r, false);
+  prop('bottle', bottle(GREEN, 1), false);
+  prop('test tubes', testTubes([GEM, GREEN, AMBER, VIOLET]).r, false);
+  prop('retort', retort(GREEN).r, false);
+  prop('books', books(), false);
 
   // The mementos.
   prop('fish statue', fishStatue().carving.raster());

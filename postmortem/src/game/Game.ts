@@ -21,6 +21,7 @@ import { THEMES } from './themes';
 import { createFx, parseFx, type FxLayers, type FxModule, type FxUnit, type MoveKind } from './fx';
 import { generateWorld, Tile, type Entity, type Portal, type World } from './world';
 import { Iris } from './iris';
+import type { Change } from './lab/changes';
 import { Marker } from './marker';
 import { BUILDINGS, ROOMS, type MinigameFrame, type Rect, type RoomScene } from './rooms';
 import type { CaveScene } from './rooms/cave';
@@ -116,6 +117,8 @@ export interface GameCallbacks {
   onEngaged?(on: boolean): void;
   /** A name for what the pointer is over in a minigame, or null. */
   onHint?(text: string | null): void;
+  /** A room shows a tested change of our bot (the lab's machine); `dismissed` once it is closed. */
+  onPresent?(change: Change): void;
   /** Called when the champion's abilities or a cooldown's step change. */
   onAbilities(abilities: AbilityState[]): void;
   /** Called when a monster kills the champion; the game waits, paused, for `respawn`. */
@@ -476,6 +479,9 @@ export class Game {
   private get visible() { return this.level.visible; }
   private get fog() { return this.outdoor.fog!; }
 
+  /** What the room presented was closed. */
+  dismissed() { this.level.room?.dismissed?.(); }
+
   setPaused(paused: boolean, reason: string) {
     if (paused) this.pauses.add(reason);
     else this.pauses.delete(reason);
@@ -696,6 +702,7 @@ export class Game {
         if (!on) this.callbacks.onHint?.(null);
       },
       hint: text => { if (this.level === level && this.engaged) this.callbacks.onHint?.(text); },
+      present: change => { if (this.level === level) this.callbacks.onPresent?.(change); },
       bodies: () => {
         const mine = this.level === level ? this.champions() : [];
         return [...level.units.filter(u => !u.dead && (u.entity || mine.includes(u))), ...mine.filter(u => !level.units.includes(u))].map(u => ({

@@ -68,3 +68,11 @@
 .tc-rule i { width: 132px; height: 2px; background: var(--gold-dim); box-shadow: 0 2px 0 #0b0c10; }
 .tc-rule b { width: 10px; height: 10px; background: var(--gold); transform: rotate(45deg); box-shadow: 0 0 0 2px #1a1710, 0 0 0 4px var(--gold-dim); }
 .tc-sub { font-size: 24px; color: var(--ink); opacity: 0.86; }
+
+/* The lab's card in the frames' 9-slice: lit for a success, plain for a dud (whose ash border stays drawn). */
+.fx-frames .lab-card.pass, .fx-frames .lab-stamp {
+  border: 6px solid transparent; border-image: var(--fx-frame-lit) 6 / 6px; border-radius: 0; background-clip: padding-box; image-rendering: pixelated;
+}
+.fx-frames .lab-card.pass { box-shadow: 0 0 40px rgba(252, 134, 255, 0.16); outline: 2px solid rgba(201, 168, 106, 0.35); outline-offset: 2px; }
+.fx-frames .lab-stamp { box-shadow: none; }
+.fx-frames .lab-card.fail .lab-stamp { border: calc(2 * var(--px)) solid #8c412e; border-image: none; background-clip: border-box; }

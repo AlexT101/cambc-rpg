@@ -1,8 +1,10 @@
 import type { Container, Filter, Renderer } from 'pixi.js';
 import type { Atlases, Frame } from '../atlas';
+import type { Change } from '../lab/changes';
 import type { Entity, World } from '../world';
 import { buildCave, caveMouth, caveWorld } from './cave';
 import { buildColiseum, coliseumBuilding, coliseumWorld } from './coliseum';
+import { buildLab, labBuilding, labWorld } from './lab';
 import { buildMuseum, museumBuilding, museumWorld } from './museum';
 import { signpostBuilding } from './signpost';
 import { buildWarRoom, warRoomBuilding, warRoomWorld } from './warroom';
@@ -36,6 +38,8 @@ export interface RoomContext {
   engage(on: boolean): void;
   /** Names what the pointer is over in the minigame, or null. */
   hint(text: string | null): void;
+  /** Shows a tested change of our bot over the game (the lab's machine): the game waits until it is closed. */
+  present(change: Change): void;
 }
 
 export interface RoomScene {
@@ -80,6 +84,8 @@ export interface RoomScene {
   leave?(): void;
   /** At the minigame: what the camera frames. */
   frame?(): MinigameFrame | null;
+  /** What `present` showed was closed. */
+  dismissed?(): void;
 }
 
 /** A minigame's framing, world pixels: what must show, and what a screen large enough frames instead. */
@@ -94,6 +100,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   museum: { world: museumWorld, build: buildMuseum },
   cave: { world: caveWorld, build: buildCave },
   warroom: { world: warRoomWorld, build: buildWarRoom },
+  lab: { world: labWorld, build: buildLab },
 };
 
 /** Buildings drawn in place of a character sprite, by `Entity.sprite`: a body sorted with the sprites and a ground shadow. */
@@ -102,5 +109,6 @@ export const BUILDINGS: Record<string, (e: Entity) => { body: Container; shadow:
   museum: museumBuilding,
   cave: caveMouth,
   warroom: warRoomBuilding,
+  lab: labBuilding,
   signpost: signpostBuilding,
 };

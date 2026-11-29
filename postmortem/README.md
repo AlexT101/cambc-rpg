@@ -52,7 +52,7 @@ URL options (all but `?fx=` and `?ui=` are dev features; see [Dev features](#dev
 | URL option | Effect |
 | --- | --- |
 | `?at=x,y` | Start tile (see [The world](#the-world)). |
-| `?room=coliseum` | Start in a room, at its door (see [Rooms](#rooms)): `coliseum`, `museum`, `cave`, `warroom`. |
+| `?room=coliseum` | Start in a room, at its door (see [Rooms](#rooms)): `coliseum`, `museum`, `cave`, `warroom`, `lab`. |
 | `?fog=0` | Fog off. |
 | `?boss=0` | No boss outdoors (Fish's crew). |
 | `?seed=N` | World seed. |
@@ -101,6 +101,7 @@ Code: `world.ts`.
 | The cave's mouth, on the mesa's north shore | barren | 182,52 |
 | North glacier | snow | 74,8 (crevasse), 109,19 (watchtower), 139,12 (floe) |
 | West crescent | autumn | 24,40 (north), 24,90 (elk pen), 22,66 (by Fish's crew) |
+| The lab's door, in the west crescent's north lobe | autumn | 22,39 |
 | Shoals, the lighthouse | slate | 196,112 |
 | Bridges east, north, west; spits to the shoals | | 150,63; 85,40; 53,69; 147,98 and 173,85 |
 
@@ -156,6 +157,15 @@ The islands and each room are separate levels, each with its own `World`, layers
 - **Verified:** `node scripts/verify-draft.mjs [--edited N] [--generated N] [--split N] [--seed S]` plays the bot through the draft only in the engine (`cambc run-batch --rounds 0 --release`, on a copy of our bot it makes under `bots/`) on every grand-finals map, mapgen maps, maps edited as the table edits them (random strokes of every piece, every size, symmetry and pick count) and maps split by walls (the fallback), reads both sides' picks from the replays and compares. On 289 maps (63 finals, 36 mapgen, 150 edited, 40 split; 35 of them on the fallback tables, one with Tavi), all 289 agree on both sides: 578 of 578 drafts, 2,460 of 2,460 picks, in order.
 - **Exit:** the door south, down the runner.
 
+**The lab** (`rooms/lab.ts`; `rooms/laboratory.ts` paints it, `rooms/apparatus.ts` its props and machine, `rooms/labhouse.ts` its house; the changes in `lab/changes.ts`), where a machine tries changes we tested on our bot, entered from a 4x3 house in the north lobe of the west crescent (placed last there, so nothing laid out before it moves).
+
+- **Building:** at the characters' 40 px a tile, painted as solids in the islands' projection and lit by their sun with cast shadows and a ground shadow, as the keep: a run-down stone hall under a steep slate roof (slates missing, moss, a skylight lit pink), a round tower at its west end with ivy up it, a green porthole and a pink slit under a slate cone, a riveted tank at its east end with a glowing green sight glass and a copper pipe along the front, a crooked brick chimney smoking, one window lit pink with a pane broken out, one boarded, a crack from a sill, a barrel by the door, the door ajar on pink light. The rod on the cone's point crackles now and then, arcs running from its ball down to its coils.
+- **Plan:** a cramped cellar of 13 by 12 tiles at 25 px a tile, painted as the war room is: a glazed north wall of cracked white tiles to the waist under rough stone, pipes along its top with a valve, a chalkboard (a plot, a dashed even line, scribbles, no letters) between shelves of bottles and jars; one bench the wall's length with glassware (a retort over a spirit burner, flasks, a test-tube rack, specimen jars); a chequered floor, grimy toward the walls, cracked, a few tiles gone, stains, a drain and cables across it. The machine stands on a hazard-striped iron deck at the middle with a zinc-topped table west of it and a Tesla coil east; crates (some two high), barrels, gas cylinders and a carboy fill the rest, leaving a lane from the door, a strip before the machine's front and a gap round each side of it. Symmetric about the machine but for its props and wear.
+- **Light:** always night (`rooms/night.ts`): a cold slate ambient, two hanging lamps (one guttering), the vat's pink glow, every lit liquid's small pool, the coil's flashes, a spirit burner's flame, and a dangling torn cable that sways and spits a spark now and then.
+- **The machine:** E at it throws its lever: the gears turn, the piston pumps, the vat boils, the essence runs down a coiled tube into a flask, arcs jump between the electrodes, the front lamps blink and the gauge's needle swings toward the result while the view leans in (1.9 s, eased). A change that won finishes clean: the green lamp holds, a flash, a breath of white steam. One that didn't sputters: the needle rises in hope then sags, the red lamp flickers, the flask goes murky, black smoke, sparks and a jolt. Then a card in the dialogue's boxes (gilt for a success, scorched and cracked with a jolt for a dud) gives the change's title, its win rate and what it was measured against, a meter from 30% to 70% filled from even toward the rate, a plain-words description, and a stamp (Success or Dud); E, Space, Enter, Tab, Escape or a click closes it, and the machine settles back. Changes come from a shuffled bag, so none repeats until all have shown, and never twice in a row.
+- **Changes:** `lab/changes.ts`, twelve wins and losses, each with a source comment (`research/CHANGES.md` or `research/EXPERIMENTS.md`), its win rate quoted exactly; above 50% counts as a success.
+- **Exit:** the gap in the low south wall.
+
 ## Controls
 
 | Key | Does |
@@ -186,9 +196,9 @@ At the war room's table:
 
 Code: `teleport.ts`, `Game.ts` (`teleport`, `destination`, `updateBeaming`), `App.tsx` (`TeleportMenu`), `styles.css`.
 
-T opens a column of places under two headings set between rules, each place boxed as a champion card's name: Explore (Spawn, Museum, War Room) and Boss Fights (Mite, Intercontinental Fish, BattleCats). W/S or the arrows move, E, Enter, Space or a click goes, and T, Escape or a click outside closes; the world waits behind it. It opens from any level, the war room's table included, but not over dialogue, a reveal or the death screen, or while changing level.
+T opens a column of places under two headings set between rules, each place boxed as a champion card's name: Explore (Spawn, Museum, War Room, Laboratory) and Boss Fights (Mite, Intercontinental Fish, BattleCats). W/S or the arrows move, E, Enter, Space or a click goes, and T, Escape or a click outside closes; the world waits behind it. It opens from any level, the war room's table included, but not over dialogue, a reveal or the death screen, or while changing level.
 
-- **Places,** all outdoors: Spawn on the spawn's middle tile; Museum, War Room, Mite (the coliseum) and BattleCats (the cave) on the tile in front of the door (`World.doorstep`), where walking out of it lands; Intercontinental Fish on the shortest walk in from the spawn, at the tile nearest the crew from which every tile within two still leaves it asleep (`fishApproach`; 21,64), facing the clearing, so arriving doesn't wake it and three steps on do.
+- **Places,** all outdoors: Spawn on the spawn's middle tile; Museum, War Room, Laboratory, Mite (the coliseum) and BattleCats (the cave) on the tile in front of the door (`World.doorstep`), where walking out of it lands; Intercontinental Fish on the shortest walk in from the spawn, at the tile nearest the crew from which every tile within two still leaves it asleep (`fishApproach`; 21,64), facing the clearing, so arriving doesn't wake it and three steps on do.
 - **The beam** (`Beam`), after the visualiser's recall, which lifts a champion 0.35 tile as it fades out and drops it in from as high as it fades in, under its channel rings (its `readiness` sprite, rising off the feet). Going (0.36 s): a column of light, the team's blue round a pale core, opens on the champion, the rings run up it, and the body rises, thins and stretches upward as it fades into the light; then the column's foot lifts away. Once a step under way has landed, the view cuts to the place, where the column comes down (0.42 s), the body drops in out of it, filling out, and the column narrows away. The fog opens at once round the landing and eases open beyond it. Each of the player's bodies has its own beam. Shapes on the characters' art grid, timing eased. Out of view (framed on the war room's table) it skips the going.
 - **Fights:** while beaming, bosses and camps hold and nothing lands on the player. A fight left behind waits again, fresh, as one walked away from does, and the view drops its fight framing at the cut.
 

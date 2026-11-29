@@ -362,3 +362,88 @@ kbd {
   box-shadow: 0 calc(2 * var(--px)) 0 #5a3d12; animation: rule 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) 0.2s both;
 }
 @keyframes rule { from { transform: scaleX(0); } }
+
+/*
+ * The lab's card: one tested change, boxed as the dialogue is, over the world dimmed as under the teleport menu. A
+ * success is gilt-framed with a gold number; a dud comes out scorched (soot from a corner, a crack, the frame gone to
+ * ash and the number to an ember), and lands with a jolt.
+ */
+.lab-menu {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(5, 6, 9, 0.55); animation: fade 0.2s ease-out;
+  /* The UI's scale, but only as far up as the card still fits (about 560 by 400 px at scale 1). */
+  --px: min(calc(1px * var(--ui)), max(0.75px, min(calc(92vw / 560), calc(88vh / 400))));
+}
+.lab-card {
+  position: relative; display: flex; flex-direction: column; gap: calc(12 * var(--px)); width: calc(520 * var(--px));
+  padding: calc(20 * var(--px)) calc(26 * var(--px)) calc(24 * var(--px)); background: var(--panel);
+  border: calc(2 * var(--px)) solid var(--gold-dim);
+  box-shadow: 0 0 0 calc(4 * var(--px)) rgba(0, 0, 0, 0.6), inset 0 0 0 var(--px) rgba(201, 168, 106, 0.25);
+  animation: pop 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.lab-card.pass {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 calc(3 * var(--px)) #1a1710, 0 0 0 calc(5 * var(--px)) var(--gold), 0 0 0 calc(7 * var(--px)) #1a1710,
+    0 0 0 calc(9 * var(--px)) rgba(201, 168, 106, 0.35), 0 0 calc(40 * var(--px)) rgba(252, 134, 255, 0.18);
+}
+.lab-card.fail {
+  --ash: #5a4a40;
+  border-color: var(--ash);
+  background:
+    radial-gradient(ellipse 60% 70% at 100% 0%, rgba(8, 6, 6, 0.85), transparent 70%),
+    radial-gradient(ellipse 40% 45% at 0% 100%, rgba(8, 6, 6, 0.6), transparent 70%),
+    rgba(20, 17, 16, 0.94);
+  box-shadow: 0 0 0 calc(4 * var(--px)) rgba(0, 0, 0, 0.6), inset 0 0 0 var(--px) rgba(140, 65, 46, 0.25);
+  animation: pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2), jolt 0.45s 0.12s ease-out;
+}
+@keyframes jolt {
+  20% { translate: calc(-5 * var(--px)) calc(2 * var(--px)); }
+  45% { translate: calc(4 * var(--px)) calc(-1 * var(--px)); }
+  70% { translate: calc(-2 * var(--px)) 0; }
+}
+.lab-card.fail .tp-head { color: #b55d3e; }
+.lab-card.fail .tp-head::before, .lab-card.fail .tp-head::after { background: var(--ash); }
+.lab-crack {
+  position: absolute; right: 0; top: 0; width: calc(320 * var(--px)); height: calc(180 * var(--px)); pointer-events: none;
+}
+.lab-crack path { fill: #050404; }
+/* The crack's broken lip, a pixel down and right, catches the light. */
+.lab-crack .lab-crack-lip { fill: #6b5548; }
+.lab-title {
+  margin: 0; font-family: var(--pixel); font-weight: 400; font-size: calc(20 * var(--px)); line-height: 1.3;
+  letter-spacing: 0.05em; color: var(--ink); text-transform: uppercase; text-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 #0d0e12;
+}
+.lab-card.fail .lab-title { color: #a79a8c; }
+.lab-rate { display: flex; align-items: baseline; gap: calc(14 * var(--px)); }
+.lab-num {
+  font-family: var(--pixel); font-size: calc(40 * var(--px)); line-height: 1; color: #f3d272;
+  text-shadow: 0 calc(3 * var(--px)) 0 #4d361d, 0 0 calc(14 * var(--px)) rgba(243, 210, 114, 0.35);
+}
+.lab-card.fail .lab-num { color: #d8845c; text-shadow: 0 calc(3 * var(--px)) 0 #3f1c1a, 0 0 calc(10 * var(--px)) rgba(216, 132, 92, 0.25); }
+.lab-vs { font-size: calc(19 * var(--px)); line-height: 1.25; color: var(--ink); opacity: 0.86; }
+/* A pixel bar from 30% to 70%: filled from even toward the rate, green above it, ember below. */
+.lab-meter {
+  position: relative; height: calc(10 * var(--px)); margin-top: calc(2 * var(--px)); background: #0b0c10;
+  box-shadow: 0 0 0 calc(2 * var(--px)) var(--gold-dim), 0 0 0 calc(4 * var(--px)) #0b0c10;
+}
+.lab-card.fail .lab-meter { box-shadow: 0 0 0 calc(2 * var(--px)) var(--ash), 0 0 0 calc(4 * var(--px)) #0b0c10; }
+.lab-fill {
+  position: absolute; top: 0; bottom: 0; background: #a9c98f; box-shadow: inset 0 calc(-3 * var(--px)) 0 #4f7a35;
+  transform-origin: left; animation: fill 0.6s 0.15s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.lab-card.fail .lab-fill { background: #b55d3e; box-shadow: inset 0 calc(-3 * var(--px)) 0 #642c24; transform-origin: right; }
+@keyframes fill { from { transform: scaleX(0); } }
+.lab-even { position: absolute; left: calc(50% - var(--px)); top: calc(-4 * var(--px)); bottom: calc(-4 * var(--px)); width: calc(2 * var(--px)); background: var(--ink); }
+.lab-scale { display: flex; justify-content: space-between; font-family: var(--pixel); font-size: calc(10 * var(--px)); color: var(--gold-dim); letter-spacing: 0.08em; }
+.lab-text { margin: calc(2 * var(--px)) 0 0; font-size: calc(21 * var(--px)); line-height: 1.35; color: var(--ink); }
+.lab-card.fail .lab-text { color: #c9bfb2; }
+/* A stamp on the bottom edge: gold for a success, soot red for a dud. */
+.lab-stamp {
+  position: absolute; right: calc(22 * var(--px)); bottom: calc(-14 * var(--px)); padding: calc(5 * var(--px)) calc(12 * var(--px));
+  font-family: var(--pixel); font-size: calc(14 * var(--px)); letter-spacing: 0.16em; text-transform: uppercase;
+  color: #f3d272; background: #14120d; border: calc(2 * var(--px)) solid var(--gold);
+  box-shadow: 0 0 0 calc(2 * var(--px)) #0b0c10;
+  animation: stamp 0.32s 0.4s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+}
+.lab-card.fail .lab-stamp { color: #d8845c; border-color: #8c412e; background: #1a0f0d; }
+@keyframes stamp { from { opacity: 0; transform: scale(1.6); } }

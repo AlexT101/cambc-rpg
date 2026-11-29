@@ -1,10 +1,12 @@
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TitleCard } from './fx-ui';
+import { rng } from './game/noise';
 import { ABILITY_ATLAS, COOLDOWN_STEPS, type AbilityState } from './game/abilities';
 import { Game, type Death } from './game/Game';
 import { CHAMPIONS, type Champion } from './game/champions';
 import { parseFx } from './game/fx';
 import { TELEPORTS } from './game/teleport';
+import { succeeded, type Change } from './game/lab/changes';
 import type { Entity } from './game/world';
 import type { BossBar, Reveal } from './game/combat/boss';
 import { ICON_SIZE, TOUCH_ONLY, UI_SCALE } from './ui';
@@ -271,6 +273,80 @@ function Dialogue({ entity, onClose }: { entity: Entity; onClose: () => void }) 
   );
 }
 
+/** The win rates at the ends of the lab card's meter, as at the machine's gauge's stops. */
+const METER = [30, 70];
+
+/**
+ * A crack across a card's corner as pixels (an SVG path of unit squares in a 160 by 90 grid): a line from the top
+ * edge wandering down and west, a pixel a step, with a fork, so it reads as broken pixel art at any size.
+ */
+function crackPath(seed: number): string {
+  const r = rng(seed + 17), cells = new Set<string>();
+  const walk = (x: number, y: number, n: number, fork: boolean) => {
+    for (let i = 0; i < n && y < 90 && x >= 0; i++) {
+      cells.add(`${x},${y}`);
+      const k = r();
+      if (k < 0.45) x--; else if (k < 0.8) { x--; y++; } else y++;
+      if (fork && i === Math.floor(n * 0.45)) walk(x, y, Math.floor(n * 0.4), false);
+    }
+  };
+  walk(148, 0, 70, true);
+  walk(5, 89, 12, false);
+  return [...cells].map(c => { const [x, y] = c.split(',').map(Number); return `M${x} ${y}h1v1h-1z`; }).join('');
+}
+
+/**
+ * A change the lab's machine tested, on a card: its name, its win rate on a meter either side of even, and what it
+ * was. One that won is clean and gilt-framed; one that lost comes out scorched and cracked. Closed as a dialogue is.
+ */
+function LabCard({ change, onClose }: { change: Change; onClose: () => void }) {
+  const pass = succeeded(change);
+  const crack = useMemo(() => crackPath(change.title.length), [change.title]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!['e', ' ', 'enter', 'tab', 'escape'].includes(e.key.toLowerCase())) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) onClose();
+    };
+    const onPointer = (e: PointerEvent) => {
+      e.stopPropagation();
+      if (e.button !== 0) return;
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('pointerdown', onPointer, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerdown', onPointer, true);
+    };
+  }, [onClose]);
+  // The meter's fill runs from even (its middle) to the rate, clamped at its ends.
+  const at = (v: number) => Math.max(0, Math.min(1, (v - METER[0]) / (METER[1] - METER[0]))) * 100;
+  const lo = Math.min(at(50), at(change.rate)), hi = Math.max(at(50), at(change.rate));
+  return (
+    <div className="lab-menu">
+      <div className={`lab-card ${pass ? 'pass' : 'fail'}`}>
+        {!pass && <svg className="lab-crack" viewBox="0 0 160 90" shapeRendering="crispEdges" aria-hidden><path className="lab-crack-lip" d={crack} transform="translate(1 1)" /><path d={crack} /></svg>}
+        <div className="tp-head">{pass ? 'Shipped' : 'Scrapped'}</div>
+        <h2 className="lab-title">{change.title}</h2>
+        <div className="lab-rate">
+          <span className="lab-num">{change.rate.toFixed(1)}%</span>
+          <span className="lab-vs">win rate {change.vs}{change.games ? `, ${change.games.toLocaleString('en-GB')} games` : ''}</span>
+        </div>
+        <div className="lab-meter">
+          <span className="lab-fill" style={{ left: `${lo}%`, width: `${hi - lo}%` }} />
+          <span className="lab-even" />
+        </div>
+        <div className="lab-scale"><span>{METER[0]}%</span><span>50%</span><span>{METER[1]}%</span></div>
+        <p className="lab-text">{change.text}</p>
+        <div className="lab-stamp">{pass ? 'Success' : 'Dud'}</div>
+      </div>
+    </div>
+  );
+}
+
 /** Seconds the reveal holds before the fight, and before a key can skip it. */
 const REVEAL_SECONDS = 2.9, REVEAL_SKIP = 0.9;
 
@@ -435,6 +511,7 @@ export default function App() {
   const [bossBar, setBossBar] = useState<BossBar | null>(null);
   const [engaged, setEngaged] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
+  const [tested, setTested] = useState<Change | null>(null);
   const [banner, setBanner] = useState<{ title: string; subtitle?: string; victory?: boolean; n: number } | null>(null);
   useEffect(() => {
     if (!banner) return;
@@ -464,6 +541,7 @@ export default function App() {
       onGold: setGold,
       onEngaged: setEngaged,
       onHint: setHint,
+      onPresent: c => { g.setPaused(true, 'lab'); setTested(c); },
       onBanner: (title, subtitle, victory) => setBanner(b => ({ title, subtitle, victory, n: (b?.n ?? 0) + 1 })),
     }, { showcase: TOUCH_ONLY });
     game.current = g;
@@ -475,13 +553,13 @@ export default function App() {
       if (TOUCH_ONLY || e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey) return;
       // Kept from the game's own key handler even when it can't open the menu.
       e.stopPropagation();
-      if (e.repeat || talking || choosing || placing || reveal || status || title || death || game.current?.teleporting) return;
+      if (e.repeat || talking || tested || choosing || placing || reveal || status || title || death || game.current?.teleporting) return;
       game.current?.setPaused(true, 'champions');
       setChoosing(true);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [talking, choosing, placing, reveal, status, title, death]);
+  }, [talking, tested, choosing, placing, reveal, status, title, death]);
 
   // T opens the teleport menu, wherever the player is, unless something else holds the screen or it is mid-change.
   useEffect(() => {
@@ -489,15 +567,16 @@ export default function App() {
       if (TOUCH_ONLY || e.key.toLowerCase() !== 't' || e.ctrlKey || e.metaKey || e.altKey) return;
       e.stopPropagation();
       const g = game.current;
-      if (e.repeat || !g || talking || choosing || placing || reveal || status || title || death || !g.canTeleport) return;
+      if (e.repeat || !g || talking || tested || choosing || placing || reveal || status || title || death || !g.canTeleport) return;
       g.setPaused(true, 'teleport');
       setPlacing(true);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [talking, choosing, placing, reveal, status, title, death]);
+  }, [talking, tested, choosing, placing, reveal, status, title, death]);
 
   const close = () => { setTalking(null); game.current?.setPaused(false, 'dialogue'); };
+  const closeTested = useCallback(() => { setTested(null); game.current?.setPaused(false, 'lab'); game.current?.dismissed(); }, []);
   const closeMenu = () => { setChoosing(false); game.current?.setPaused(false, 'champions'); };
   const pick = (name: string) => { game.current?.setCharacter(name); closeMenu(); };
   const closePlaces = useCallback(() => { setPlacing(false); game.current?.setPaused(false, 'teleport'); }, []);
@@ -505,7 +584,7 @@ export default function App() {
   const place = useCallback((id: string) => { closePlaces(); game.current?.teleport(id); }, [closePlaces]);
   const retry = useCallback(() => { setDeath(null); game.current?.respawn(); }, []);
   const revealed = useCallback(() => { setReveal(null); game.current?.endReveal(); }, []);
-  const hud = !TOUCH_ONLY && !status && !talking && !choosing && !placing && !title && !death && !reveal;
+  const hud = !TOUCH_ONLY && !status && !talking && !tested && !choosing && !placing && !title && !death && !reveal;
 
   return (
     <>
@@ -520,6 +599,7 @@ export default function App() {
       {hud && banner && <Banner key={banner.n} title={banner.title} subtitle={banner.subtitle} victory={banner.victory} />}
       {reveal && <RevealCard reveal={reveal} onDone={revealed} />}
       {talking && <Dialogue entity={talking} onClose={close} />}
+      {tested && <LabCard key={tested.title} change={tested} onClose={closeTested} />}
       {choosing && <ChampionMenu current={game.current?.character ?? 'Prism'} onPick={pick} onClose={closeMenu} />}
       {placing && <TeleportMenu onPick={place} onClose={closePlaces} />}
       {death && <DeathScreen death={death} onRetry={retry} />}
