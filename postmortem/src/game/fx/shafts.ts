@@ -3,8 +3,8 @@ import { rng } from '../noise';
 import type { FxFrame, FxHost, FxModule } from './index';
 import { bayer, pixelTexture, PX, snap } from './pixel';
 
-/** The pattern's width in art pixels; it repeats every T across and 2T down. */
-const T = 160;
+/** The pattern's width in art pixels; it repeats every T across and 2T down. Five beams share it. */
+const T = 176;
 const ALPHA = 0.075;
 /** The share of the beams' light that shows over the void, where the black makes them stand out. */
 const OVER_VOID = 0.2;

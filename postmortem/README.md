@@ -124,7 +124,7 @@ A wolf camp sits at (91,73), (92,73) and (91,74), near the start. Stand at 89,73
 | Tab, Click | Advance dialogue. Clicks during dialogue never reach the game. |
 | C | Champion select. |
 | F | Toggle fog. |
-| + / − | Zoom. |
+| + / − | Zoom, from 0.4× to 1.6× (`MAX_ZOOM`). |
 
 Only the ability bar labels its keys on screen.
 
@@ -166,6 +166,14 @@ Code: `abilities.ts`, `spells.ts`, `effects.ts`, `Game.ts`.
 - Marcella's reset makes her next attack stun.
 - Varg's attacks splash the camps within 1 of the target.
 
+**Health** (`health.ts`): the visualiser's health bar, over any camp or champion below full health, with its damage trail, heal fill-in and shield segment.
+
+- Each hit takes an eighth of a camp's health. A camp left alone for 5 s heals back to full.
+- A camp at 0 fades out and frees its tile, then returns at full health once its tile has been out of sight for 10 s (`CAMP_RESPAWN`).
+- Nothing hurts the player, so its bar shows only after `eval:game.hurtPlayer(0.5)`.
+- Willow's Heal restores 60% of her health, Varg's Shield 25% and Heart of Ruin's 12%, from the game's base Focus and health. A shield lasts 5 rounds (3.75 s) and absorbs damage first.
+- Shield casts show a bubble (ours, not the visualiser's): it swells in with a ripple, shimmers while the shield lasts, and fades at expiry.
+
 ## HUD
 
 Code: `ui.ts`, `App.tsx`, `styles.css`.
@@ -178,22 +186,22 @@ Code: `ui.ts`, `App.tsx`, `styles.css`.
 
 ## Effects
 
-Code: `src/game/fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and flag. A plain URL runs all but `title`.
+Code: `src/game/fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and flag. A plain URL runs all but the opt-in `deep` and `title`.
 
 - `?fx=none` turns all off.
 - `?fx=-grade` drops one.
 - `?fx=glow,impact` picks some.
-- `?fx=all,title` adds the title card.
+- `?fx=all,title` adds the title card; `?fx=all,deep` the far islets.
 
 | Flag | Effect |
 | --- | --- |
-| `deep` | Far islets in the void. |
+| `deep` | Far islets in the void. Opt-in. |
 | `debris` | Grit falling off coasts now and then (one fall every 0.75–2.75 s). |
 | `ambient` | Per-theme motes and weather. |
 | `birds` | Flock shadows every 16–30 s. |
 | `dust` | Dash puffs. |
 | `rustle` | Bushes shiver when walked through. |
-| `glow` | Banded light pools. |
+| `glow` | Banded light pools. The altar's adds the ground's own colours, so it lightens each in its hue. |
 | `glints` | Twinkles on gems and gold. |
 | `impact` | Barrage shockwave and camera kick. |
 | `idle` | Camps face the player. |
@@ -201,14 +209,13 @@ Code: `src/game/fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and f
 | `fogedge` | Stepped, dithered fog edge. |
 | `grade` | A custom shader. Near-neutral pixels get contrast only, so snow stays white. |
 | `frames` | Pixel-art UI panels. |
-| `title` | Opening card. |
+| `title` | Opening card. Opt-in. |
 
 Stars, vignette and footstep dust were tried and removed.
 
 ## Open issues
 
 - **Title card iris edge:** the circle's edge is smooth, not pixel-stepped. Its motion must stay smooth.
-- **Heal and Shield:** nothing lingers after casting. In the visualiser only the health bar shows them, and there is no health bar here.
 
 ## Development notes
 

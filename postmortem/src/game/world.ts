@@ -88,6 +88,10 @@ export class World {
     return (t === Tile.Ground || t === Tile.Bush) && this.entityAt(x, y) < 0;
   }
 
+  /** A camp that died frees its tile until it returns. */
+  vacate(e: Entity) { this.occupied[e.y * this.width + e.x] = -1; }
+  occupy(e: Entity) { this.occupied[e.y * this.width + e.x] = e.id; }
+
   add(e: Omit<Entity, 'id'>): Entity {
     const entity = { ...e, id: this.entities.length };
     this.entities.push(entity);

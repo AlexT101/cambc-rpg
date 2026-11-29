@@ -1,5 +1,6 @@
 import { Sprite, Texture } from 'pixi.js';
 import type { Frame } from './atlas';
+import { contentBounds, contentReach } from './breath';
 import { B } from './foliage';
 import { chirp, DASH_MOTION, Fx, PRISM_BARRAGE, type Effect, type EffectContext, type Origin, type Point } from './effects';
 
@@ -541,7 +542,9 @@ function lightning(ctx: EffectContext, c: LightningConfig, from: Origin, to: Ori
 // ------------------------------------------------------------------ spells
 
 export type UnitEffect = (ctx: EffectContext, origin: Origin, target: Origin) => Effect;
-export type SelfEffect = (ctx: EffectContext, centre: Origin) => Effect;
+/** The caster's frame and which way it faces now (-1 or 1), for effects drawn around its body. */
+export interface Caster { frame: Frame; readonly flip: number }
+export type SelfEffect = (ctx: EffectContext, centre: Origin, caster: Caster) => Effect;
 
 /** The visualiser's `ws`: a projectile spell at a unit. */
 const shot = (name: string, c: FlightConfig, faceTravel: boolean, withBurst: boolean, rows = 4): UnitEffect => (ctx, origin, target) =>
@@ -628,11 +631,92 @@ export const resetFists: SelfEffect = (ctx, centre) => {
   };
 };
 
-/** The visualiser's heal and shield (`Os`, its `supportMissiles`): motes looping out and homing in on the champion. */
-const support = (name: 'heal' | 'shield'): SelfEffect => (ctx, centre) =>
-  projectiles(ctx, { ...withTrail(ctx, name, name === 'shield' ? 3 : 4), scale: 1.4, flights: flights(centre, centre, CASSI_BLUE), faceTravel: false, burst: IMPACT_EXPLOSION });
-export const healMotes = support('heal');
-export const shieldMotes = support('shield');
+/** The visualiser's heal (`Os`, its `supportMissiles`): motes looping out and homing in on the champion. */
+export const healMotes: SelfEffect = (ctx, centre) =>
+  projectiles(ctx, { ...withTrail(ctx, 'heal'), scale: 1.4, flights: flights(centre, centre, CASSI_BLUE), faceTravel: false, burst: IMPACT_EXPLOSION });
+
+/**
+ * A shield's bubble, ours (the visualiser shows shields only on the health bar): it fades in swelling out to the body's
+ * size as a ripple runs off it, shimmers while the shield lasts, and fades out at expiry. `pad` is art pixels clear of
+ * the drawn body; `shimmerMs` is the hold's slow pulse.
+ */
+const SHIELD_BUBBLE = { inMs: 300, from: 0.84, rippleDelayMs: 90, rippleMs: 520, rippleTo: 1.22, outMs: 420, pad: 2, shimmerMs: 1700 };
+/** `RIM` is the rim's thickness in art pixels. */
+const BUBBLE_RIM = 0xdce8ed, BUBBLE_TINT = 0x9cc8ff, LIGHT_STEPS = 6, RIM = 2;
+const bubbles = new Map<string, Texture>();
+
+/**
+ * A pixel-art bubble of `radius` art pixels: a crisp rim and a stepped inner glow, lit from the upper left and fading
+ * in LIGHT_STEPS toward the lower right, a faint fill, and a glint up and left.
+ */
+function bubbleTexture(radius: number, rimOnly: boolean): Texture {
+  const key = `${radius}:${rimOnly}`;
+  let texture = bubbles.get(key);
+  if (texture) return texture;
+  const size = radius * 2 + 2, c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!, img = g.createImageData(size, size), mid = size / 2;
+  // A fleck just past the glint's lower end.
+  const dotA = (-3 * Math.PI) / 4 - 0.85, dotX = Math.cos(dotA) * (radius - 4.5), dotY = Math.sin(dotA) * (radius - 4.5);
+  const put = (i: number, color: number, alpha: number) => img.data.set([color >> 16, (color >> 8) & 255, color & 255, Math.round(alpha * 255)], i * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const dx = x + 0.5 - mid, dy = y + 0.5 - mid, d = Math.hypot(dx, dy), edge = radius - d, i = y * size + x;
+    if (edge <= 0) continue;
+    // The angle from straight up-left, where the light catches it; `lit` runs from 1 there to 0 at the lower right.
+    const a = Math.atan2(dy, dx), glint = Math.abs(a + (3 * Math.PI) / 4);
+    const lit = Math.round(((1 + Math.cos(glint)) / 2) * LIGHT_STEPS) / LIGHT_STEPS;
+    if (edge <= RIM) { put(i, BUBBLE_RIM, 0.12 + 0.5 * lit); continue; }
+    if (rimOnly) continue;
+    const dot = Math.hypot(dx - dotX, dy - dotY);
+    if ((edge > RIM + 1 && edge <= RIM + 3.5 && glint < 0.5) || dot < 1.3) put(i, 0xffffff, 0.9);
+    else if (edge <= RIM + 1) put(i, BUBBLE_RIM, 0.08 + 0.22 * lit);
+    else if (edge <= RIM + 2) put(i, BUBBLE_RIM, 0.03 + 0.1 * lit);
+    else put(i, BUBBLE_TINT, 0.08);
+  }
+  g.putImageData(img, 0, 0);
+  texture = Texture.from(c);
+  texture.source.scaleMode = 'nearest';
+  bubbles.set(key, texture);
+  return texture;
+}
+
+/** The bubble around a caster for `seconds`, on its live `centre` (its feet), just in front of it. */
+export const shieldBubble = (seconds: number): SelfEffect => (ctx, centre, caster) => {
+  const c = SHIELD_BUBBLE, f = caster.frame, body = contentBounds(f), tall = f.anchorY - body.top, cx = body.left + body.width / 2;
+  // Round the drawn body's middle, wide enough for every pixel of it, claws and horns included.
+  const radius = Math.ceil(contentReach(f, cx, f.anchorY - tall / 2)) + c.pad, midX = cx - f.anchorX;
+  const sprite = (rimOnly: boolean) => {
+    const s = new Sprite(bubbleTexture(radius, rimOnly));
+    s.anchor.set(0.5);
+    s.visible = false;
+    ctx.layer.addChild(s);
+    return s;
+  };
+  const bubble = sprite(false), ripple = sprite(true), total = seconds * 1000;
+  return {
+    impactMs: 0,
+    durationMs: total,
+    sample(ms) {
+      const shown = ctx.visible(centre);
+      const x = (centre.x + 0.5) * B + midX * ART * caster.flip, y = (centre.y + 0.5) * B - (tall / 2) * ART;
+      const grow = 1 - (1 - clamp01(ms / c.inMs)) ** 3, out = clamp01((ms - (total - c.outMs)) / c.outMs);
+      const shimmer = 0.9 + 0.1 * Math.cos((2 * Math.PI * Math.max(0, ms - c.inMs)) / c.shimmerMs);
+      const r = clamp01((ms - c.rippleDelayMs) / c.rippleMs);
+      for (const [s, scale, alpha] of [
+        [bubble, c.from + (1 - c.from) * grow + 0.04 * out * out, grow * (1 - out) * shimmer],
+        [ripple, 1 + (c.rippleTo - 1) * (1 - (1 - r) ** 2), ms < c.rippleDelayMs ? 0 : 0.7 * (1 - r) ** 2],
+      ] as const) {
+        s.visible = shown && alpha > 0;
+        s.position.set(x, y);
+        s.scale.set(scale * ART);
+        s.alpha = alpha;
+        // In front of the caster, whose feet are at y + tall / 2, and behind the row below.
+        s.zIndex = y + (tall / 2) * ART + B * 0.3;
+      }
+    },
+    dispose() { bubble.destroy(); ripple.destroy(); },
+  };
+};
 
 /**
  * Heart of Ruin's dash landing, after the dash's own slide: spikes shaking at the corners of each tile around, a bolt

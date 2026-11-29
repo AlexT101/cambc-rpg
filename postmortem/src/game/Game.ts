@@ -12,7 +12,8 @@ import {
   abilitiesFor, COOLDOWN_STEPS, type Ability, type AbilityState, type AttackAbility, type DashAbility, type GroundAbility, type SelfAbility, type UnitAbility,
 } from './abilities';
 import { chirp, dashTrail, DASH_MOTION, IMPACT_SHAKE, MELEE_RAM, type Effect, type EffectContext, type Origin, type Point } from './effects';
-import { ruinSlam, StunOrbit } from './spells';
+import { ruinSlam, StunOrbit, type Caster } from './spells';
+import { HEALTH_BAR, HealthBar, settle, type Health } from './health';
 import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
 import { THEMES } from './themes';
 import { createFx, parseFx, type FxLayers, type FxModule, type FxUnit, type MoveKind } from './fx';
@@ -33,6 +34,13 @@ const MONSTERS = new Set(['wolf', 'elk', 'golem-sprite', 'monolith']);
 const STUN_SECONDS = 2.25;
 /** How far, in tiles, a click may miss a camp's sprite and still target it. */
 const CLICK_LEEWAY = 0.5;
+/** Zoom limits: in to about 7 tiles top to bottom, out to about 27. */
+const MIN_ZOOM = 0.4, MAX_ZOOM = 1.6;
+/**
+ * Each hit takes an eighth of a camp's health. A camp left alone for CAMP_RECOVER seconds heals back to full; one
+ * killed fades out over DEATH_FADE seconds and returns once its tile has been out of sight for CAMP_RESPAWN seconds.
+ */
+const CAMP_HIT = 1 / 8, CAMP_RECOVER = 5, DEATH_FADE = 0.6, CAMP_RESPAWN = 10;
 
 export interface GameCallbacks {
   onStatus(status: string | null): void;
@@ -54,6 +62,11 @@ interface Unit {
   /** Lift off the ground (a step's hop) and a pixel offset (a melee lunge), both drawn but not where the unit stands. */
   hop?: number;
   nudge?: Point;
+  /** Set once the unit is first hurt, healed or shielded; its bar shows while it is below full health. */
+  health?: Health & { hitAt: number; shieldUntil: number };
+  bar?: HealthBar;
+  /** A killed camp: when it died, and how long its tile has been out of sight since. */
+  dead?: { at: number; unseen: number };
 }
 
 type Move = { fx: number; fy: number; tx: number; ty: number; t: number; dur: number; dash?: boolean };
@@ -98,14 +111,17 @@ export class Game {
   private queued: { ability: Ability; tile: Point; at?: Point } | null = null;
   /** Marcella's reset: her next basic attack stuns. */
   private empowered = false;
-  private effects: { effect: Effect; t: number; onImpact?: () => void }[] = [];
+  /** `owner`'s effects go when it does (a champion swapped out). */
+  private effects: { effect: Effect; t: number; onImpact?: () => void; owner?: Unit }[] = [];
+  /** Health bars, over the fog. */
+  private bars = new Container();
   /** Units hit, with the game time the hit landed. */
   private hits = new Map<Unit, number>();
   /** Stunned units' stars, with the game time they wear off. */
   private stuns = new Map<Unit, { orbit: StunOrbit; until: number }>();
   /** The pointer's last place on screen, which keyed casts aim at. */
   private pointer: { x: number; y: number } | null = null;
-  /** The `?fx=` effects: all but the title card unless the URL says otherwise. */
+  /** The `?fx=` effects: all but the opt-in ones unless the URL says otherwise. */
   private fxNames = parseFx();
   private fx: FxModule[] = [];
   private fxShake = { x: 0, y: 0 };
@@ -196,6 +212,7 @@ export class Game {
     this.cam = { x: this.player.x, y: this.player.y };
     const over = layer(this.camera);
     this.buildFog();
+    this.camera.addChild(this.bars);
     const top = layer(this.camera);
     // The ambient effect brings its own motes, on the art's grid.
     if (!this.fxNames.has('ambient')) this.buildMotes();
@@ -206,6 +223,7 @@ export class Game {
         app: this.app, world: this.world, atlases: this.atlases, land, coast, foliage: this.foliage, fog: this.fog, layers,
         camera: this.camera, units: () => this.fxUnitList(), shake: this.fxShake,
         visible: (x, y) => !this.fogEnabled || (this.world.inBounds(x, y) && !!this.visible[y * this.world.width + x]),
+        ground: (x0, y0, w, h) => this.groundColors(grounds, x0, y0, w, h),
       });
       this.app.renderer.on('resize', () => { for (const m of this.fx) m.resize?.(); });
     }
@@ -272,6 +290,8 @@ export class Game {
   }
 
   private dropUnit(u: Unit) {
+    this.effects = this.effects.filter(e => e.owner !== u || (e.effect.dispose(), false));
+    u.bar?.destroy();
     u.sprite.destroy({ children: true });
     u.shadow.destroy();
     u.extra?.destroy();
@@ -330,6 +350,21 @@ export class Game {
     };
     draw();
     this.app.renderer.on('resize', draw);
+  }
+
+  /** The baked ground over a rect of art pixels, averaged down to one colour per art pixel, from the island at its middle. */
+  private groundColors(grounds: BakedGround[], x0: number, y0: number, w: number, h: number): ImageData {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    const mx = (x0 + w / 2) / ART_RES, my = (y0 + h / 2) / ART_RES;
+    const n = this.world.islands.findIndex(i => mx >= i.x0 && mx < i.x0 + i.width && my >= i.y0 && my < i.y0 + i.height);
+    if (n >= 0) {
+      const island = this.world.islands[n], k = grounds[n].texelsPerTile / ART_RES;
+      ctx.drawImage(grounds[n].image, (x0 - island.x0 * ART_RES) * k, (y0 - island.y0 * ART_RES) * k, w * k, h * k, 0, 0, w, h);
+    }
+    return ctx.getImageData(0, 0, w, h);
   }
 
   /** The islands' land on the art-pixel grid, the outline the ground is cut to, in runs along each row. */
@@ -404,8 +439,8 @@ export class Game {
       if (!e.repeat && !this.paused) this.trigger(ability, this.keyTarget(ability));
       return;
     }
-    if (k === '=' || k === '+') this.zoom = clamp(this.zoom * 1.15, 0.4, 2.5);
-    if (k === '-') this.zoom = clamp(this.zoom / 1.15, 0.4, 2.5);
+    if (k === '=' || k === '+') this.zoom = clamp(this.zoom * 1.15, MIN_ZOOM, MAX_ZOOM);
+    if (k === '-') this.zoom = clamp(this.zoom / 1.15, MIN_ZOOM, MAX_ZOOM);
     if (k === 'f') { this.fogEnabled = !this.fogEnabled; this.updateFov(); }
     this.keys.add(k);
   };
@@ -463,6 +498,7 @@ export class Game {
     this.animateUnits(dt);
     this.updateEffects(dt);
     this.updateHits();
+    this.updateHealth(dt);
     this.updateStuns();
     this.updateAbilityHud();
     const view = this.viewRect();
@@ -623,13 +659,18 @@ export class Game {
 
   /** A unit's sprite centre, the visualiser's origin and destination for spells; `live` follows the unit as it moves. */
   private centre(u: Unit, live = false): Origin {
-    const f = u.frame, at = () => this.feet(u);
-    const offsetX = ((f.width / 2 - f.anchorX) / 40) * Math.sign(u.sprite.scale.x), offsetY = (f.anchorY - f.height / 2) / 40;
-    return live ? { get x() { return at().x; }, get y() { return at().y; }, offsetX, offsetY } : { ...at(), offsetX, offsetY };
+    const f = u.frame, offsetX = ((f.width / 2 - f.anchorX) / 40) * Math.sign(u.sprite.scale.x), offsetY = (f.anchorY - f.height / 2) / 40;
+    if (!live) return { ...this.feet(u), offsetX, offsetY };
+    // Where the body is drawn, hopping or lunging.
+    return {
+      get x() { return (u.x + (u.nudge?.x ?? 0)) / B - 0.5; },
+      get y() { return (u.y - (u.hop ?? 0) + (u.nudge?.y ?? 0)) / B - 0.5; },
+      offsetX, offsetY,
+    };
   }
 
   private campAt(x: number, y: number): Unit | undefined {
-    return this.units.find(u => u.entity && CAMPS.has(u.entity.sprite) && u.entity.x === x && u.entity.y === y);
+    return this.units.find(u => u.entity && !u.dead && CAMPS.has(u.entity.sprite) && u.entity.x === x && u.entity.y === y);
   }
 
   /** Stars over a unit until the stun wears off; a second stun only extends it. */
@@ -655,7 +696,7 @@ export class Game {
     let target: Unit | null = null, best = Infinity;
     for (const u of this.units) {
       const e = u.entity;
-      if (!e || !CAMPS.has(e.sprite) || Math.max(Math.abs(e.x - x), Math.abs(e.y - y)) > range || !this.visible[e.y * w.width + e.x]) continue;
+      if (!e || u.dead || !CAMPS.has(e.sprite) || Math.max(Math.abs(e.x - x), Math.abs(e.y - y)) > range || !this.visible[e.y * w.width + e.x]) continue;
       let d = Math.hypot(e.x - click.x, e.y - click.y);
       if (at) {
         const f = u.frame, left = u.x / B - (u.sprite.scale.x < 0 ? f.width - f.anchorX : f.anchorX) / 40, top = u.y / B - f.anchorY / 40;
@@ -682,7 +723,7 @@ export class Game {
     this.faceUnit(target);
     this.effects.push({
       effect: ability.effect(this.effectContext, this.centre(this.player), this.centre(target)), t: 0,
-      onImpact: () => { if (ability.damage) this.hits.set(target, this.time); if (ability.stun) this.stun(target); },
+      onImpact: () => { if (ability.damage) this.hit(target); if (ability.stun) this.stun(target); },
     });
     return true;
   }
@@ -697,10 +738,10 @@ export class Game {
     this.effects.push({
       effect, t: 0,
       onImpact: () => {
-        this.hits.set(target, this.time);
+        this.hit(target);
         if (stun) this.stun(target);
         if (ability.splash) for (const u of this.units)
-          if (u !== target && u.entity && CAMPS.has(u.entity.sprite) && Math.max(Math.abs(u.entity.x - e.x), Math.abs(u.entity.y - e.y)) <= 1) this.hits.set(u, this.time);
+          if (u !== target && u.entity && !u.dead && CAMPS.has(u.entity.sprite) && Math.max(Math.abs(u.entity.x - e.x), Math.abs(u.entity.y - e.y)) <= 1) this.hit(u);
       },
     });
     return true;
@@ -728,8 +769,84 @@ export class Game {
     if (!caster) return false;
     if (ability.resets) this.readyAt.delete('attack');
     if (ability.empowers) this.empowered = true;
-    this.effects.push({ effect: ability.effect(this.effectContext, this.centre(caster, true)), t: 0 });
+    const body: Caster = { frame: caster.frame, get flip() { return Math.sign(caster.sprite.scale.x) || 1; } };
+    if (ability.shield) {
+      const h = this.health(caster);
+      h.shield = ability.shield.amount;
+      h.shieldUntil = this.time + ability.shield.seconds;
+    }
+    const heal = ability.heal;
+    this.effects.push({
+      effect: ability.effect(this.effectContext, this.centre(caster, true), body), t: 0, owner: caster,
+      onImpact: heal ? () => { const h = this.health(caster); h.hp = Math.min(1, h.hp + heal); } : undefined,
+    });
     return true;
+  }
+
+  // ------------------------------------------------------------------ health
+
+  private health(u: Unit) {
+    return (u.health ??= { hp: 1, trail: 1, shield: 0, hitAt: -Infinity, shieldUntil: 0 });
+  }
+
+  /** A camp struck: it shakes, monsters flinch, and it loses a share of its health, dying at none. */
+  private hit(u: Unit) {
+    if (u.dead) return;
+    this.hits.set(u, this.time);
+    this.hurt(u, CAMP_HIT);
+    if (u.health!.hp > 0) return;
+    u.dead = { at: this.time, unseen: 0 };
+    this.world.vacate(u.entity!);
+    this.stuns.get(u)?.orbit.destroy();
+    this.stuns.delete(u);
+  }
+
+  /** Takes `amount` of max health, the shield absorbing first. The player never drops below a sliver. */
+  private hurt(u: Unit, amount: number) {
+    const h = this.health(u), absorbed = Math.min(h.shield, amount), floor = u.entity ? 0 : Math.min(h.hp, 0.02);
+    h.shield -= absorbed;
+    // Rounded, so eight eighths come to exactly none.
+    h.hp = Math.max(floor, Math.round((h.hp - (amount - absorbed)) * 1e9) / 1e9);
+    h.hitAt = this.time;
+  }
+
+  /** Hurts the player by a fraction of its max health; nothing in the world does, so this is for testing heals. */
+  hurtPlayer(amount = 0.5) { this.hurt(this.player, amount); }
+
+  /** A dead camp fades out, then waits for its tile to stay out of sight before it returns at full health. */
+  private updateDead(u: Unit, dt: number) {
+    const d = u.dead!, e = u.entity!, fade = clamp(1 - (this.time - d.at) / DEATH_FADE, 0, 1);
+    u.sprite.alpha = u.shadow.alpha = fade;
+    u.sprite.visible = u.shadow.visible = fade > 0;
+    if (u.bar) u.bar.view.visible = false;
+    d.unseen = this.visible[e.y * this.world.width + e.x] ? 0 : d.unseen + dt;
+    const taken = (t: Point) => t.x === e.x && t.y === e.y;
+    if (fade > 0 || d.unseen < CAMP_RESPAWN || taken(this.tile) || (this.partner && taken(this.partner.tile))) return;
+    u.dead = u.health = undefined;
+    u.sprite.alpha = u.shadow.alpha = 1;
+    u.sprite.visible = u.shadow.visible = true;
+    this.world.occupy(e);
+  }
+
+  private updateHealth(dt: number) {
+    const w = this.world;
+    for (const u of [...this.units, this.player]) {
+      if (u.dead) { this.updateDead(u, dt); continue; }
+      const h = u.health;
+      if (!h) continue;
+      if (h.shield && this.time >= h.shieldUntil) h.shield = 0;
+      if (u.entity && h.hp < 1 && this.time - h.hitAt >= CAMP_RECOVER) h.hp = 1;
+      const shown = settle(h, dt) && (!u.entity || !this.fogEnabled || !!this.visible[u.entity.y * w.width + u.entity.x]);
+      if (!shown) { if (u.bar) u.bar.view.visible = false; continue; }
+      if (!u.bar) {
+        const camp = !!u.entity;
+        u.bar = new HealthBar(this.atlases, camp ? HEALTH_BAR.campColor : HEALTH_BAR.teamColor, camp ? HEALTH_BAR.campDamageColor : HEALTH_BAR.championDamageColor);
+        this.bars.addChild(u.bar.view);
+      }
+      u.bar.view.visible = true;
+      u.bar.place(u.x + (u.nudge?.x ?? 0), u.y - (u.hop ?? 0) + (u.nudge?.y ?? 0), u.frame.anchorY);
+      u.bar.draw(h);
+    }
   }
 
   private get effectContext(): EffectContext {
@@ -756,11 +873,11 @@ export class Game {
     // From the caster's sprite centre, as the visualiser's origin; the feet sit 0.22 of a tile below the tile centre.
     const f = this.player.frame;
     const origin = { x, y: y + 0.22, offsetX: ((f.width / 2 - f.anchorX) / 40) * this.facing, offsetY: (f.anchorY - f.height / 2) / 40 };
-    const hit = this.units.filter(u => u.entity && CAMPS.has(u.entity.sprite) && tiles.some(t => t.x === u.entity!.x && t.y === u.entity!.y));
+    const hit = this.units.filter(u => u.entity && !u.dead && CAMPS.has(u.entity.sprite) && tiles.some(t => t.x === u.entity!.x && t.y === u.entity!.y));
     this.effects.push({
       effect: ability.effect(this.effectContext, origin, tiles), t: 0,
       onImpact: () => {
-        for (const u of hit) { this.hits.set(u, this.time); if (ability.stun) this.stun(u); }
+        for (const u of hit) { this.hit(u); if (ability.stun) this.stun(u); }
         for (const m of this.fx) m.impact?.(tiles);
       },
     });
@@ -816,7 +933,7 @@ export class Game {
     }
     this.effects.push({
       effect: ruinSlam(this.effectContext, tiles, targets), t: 0,
-      onImpact: () => { for (const u of hit) { this.hits.set(u, this.time); this.stun(u); } },
+      onImpact: () => { for (const u of hit) { this.hit(u); this.stun(u); } },
     });
   }
 
@@ -890,7 +1007,7 @@ export class Game {
   private updateSparkles(dt: number, view: { x0: number; y0: number; x1: number; y1: number }) {
     for (const u of this.units) {
       const name = u.entity?.sprite;
-      if (name !== 'gem-cluster' && name !== 'gold-cluster') continue;
+      if ((name !== 'gem-cluster' && name !== 'gold-cluster') || u.dead) continue;
       if (u.x < view.x0 || u.x > view.x1 || u.y < view.y0 || u.y > view.y1) continue;
       if (Math.random() > dt * 2.2) continue;
       const g = new Graphics().rect(-1.5, -1.5, 3, 3).fill(name === 'gem-cluster' ? 0xff9df2 : 0xffd56a);

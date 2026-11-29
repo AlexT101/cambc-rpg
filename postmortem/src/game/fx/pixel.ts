@@ -39,7 +39,7 @@ export function setPixel(img: ImageData, x: number, y: number, rgb: number, a = 
  * A light pool in white, one texel per art pixel: an ellipse `rx` by `ry` art pixels whose falloff is cut into
  * `bands` flat steps, dithered for a texel or two at each step's edge so the steps read as pixel art.
  */
-export function glowTexture(rx: number, ry: number, bands = 4, power = 1.6): Texture {
+export function glowTexture(rx: number, ry: number, bands = 4, power = 1.6, colors?: ImageData): Texture {
   const w = rx * 2 + 1, h = ry * 2 + 1;
   return pixelTexture(w, h, img => {
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -48,7 +48,8 @@ export function glowTexture(rx: number, ry: number, bands = 4, power = 1.6): Tex
       const v = Math.pow(1 - d, power) * bands;
       const step = Math.floor(v + bayer(x, y) - 0.5);
       if (step <= 0) continue;
-      setPixel(img, x, y, 0xffffff, Math.round((Math.min(step, bands) / bands) * 255));
+      const i = (y * w + x) * 4, rgb = colors ? (colors.data[i] << 16) | (colors.data[i + 1] << 8) | colors.data[i + 2] : 0xffffff;
+      setPixel(img, x, y, rgb, Math.round((Math.min(step, bands) / bands) * 255));
     }
   });
 }

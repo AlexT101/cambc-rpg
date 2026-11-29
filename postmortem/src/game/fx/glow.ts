@@ -3,10 +3,13 @@ import { B } from '../foliage';
 import type { FxFrame, FxHost, FxModule, Point } from './index';
 import { glowTexture, PX, snap, stepped } from './pixel';
 
-/** Light per source: its colour, the pool's radii in tiles, its strength and how it pulses. */
-const SOURCES: Record<string, { color: number; rx: number; ry: number; alpha: number; pulse: number }> = {
-  // The altar's crystal is blue-violet.
-  altar: { color: 0x8f86ff, rx: 2.2, ry: 1.3, alpha: 0.36, pulse: 1.6 },
+/**
+ * Light per source: its colour, the pool's radii in tiles, its strength and how it pulses. A `lighten` pool adds the
+ * ground's own colours rather than one light's, brightening each in its hue, so dirt goes a lighter brown, not grey.
+ */
+const SOURCES: Record<string, { color: number; rx: number; ry: number; alpha: number; pulse: number; lighten?: boolean }> = {
+  // The altar's crystal is blue-violet, which only tints its light.
+  altar: { color: 0xf0ecff, rx: 2.2, ry: 1.3, alpha: 1, pulse: 1.6, lighten: true },
   'gem-cluster': { color: 0xff4fcf, rx: 1.3, ry: 0.8, alpha: 0.44, pulse: 2.3 },
   'gold-cluster': { color: 0xffb830, rx: 1.1, ry: 0.7, alpha: 0.34, pulse: 1.9 },
 };
@@ -27,15 +30,16 @@ export function glow(host: FxHost): FxModule {
   };
   const pools = host.units().filter(u => SOURCES[u.name]).map((u, i) => {
     const src = SOURCES[u.name];
-    const s = new Sprite(tex(src.rx, src.ry));
+    // On the ground under the sprite's middle, where its light falls.
+    const x = snap(u.x), y = snap(u.y - B * 0.15), rx = Math.round((src.rx * B) / PX), ry = Math.round((src.ry * B) / PX);
+    const s = new Sprite(src.lighten ? glowTexture(rx, ry, 4, 1.6, host.ground(Math.round(x / PX) - rx, Math.round(y / PX) - ry, 2 * rx + 1, 2 * ry + 1)) : tex(src.rx, src.ry));
     s.anchor.set(0.5);
     s.scale.set(PX);
     s.tint = src.color;
     s.blendMode = 'add';
-    // On the ground under the sprite's middle, where its light falls.
-    s.position.set(snap(u.x), snap(u.y - B * 0.15));
+    s.position.set(x, y);
     layer.addChild(s);
-    return { s, src, phase: i * 1.7 };
+    return { s, src, u, phase: i * 1.7 };
   });
   const flashes: { s: Sprite; age: number }[] = [];
 
@@ -57,7 +61,8 @@ export function glow(host: FxHost): FxModule {
       for (const p of pools) {
         // Breathes slowly; the altar's pulse follows its float.
         const k = 0.85 + 0.15 * Math.cos(f.time * p.src.pulse + p.phase);
-        p.s.alpha = p.src.alpha * stepped(k, 6);
+        // Fading out with a cluster that's destroyed.
+        p.s.alpha = p.src.alpha * stepped(k, 6) * (p.u.body.visible ? p.u.body.alpha : 0);
       }
       for (let i = flashes.length - 1; i >= 0; i--) {
         const fl = flashes[i];

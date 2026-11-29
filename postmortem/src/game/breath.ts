@@ -15,8 +15,8 @@ const SWELL = 0.25;
 
 const opaque = new WeakMap<object, Uint8ClampedArray>();
 
-/** The frame's drawn bounds: its first opaque row, and its leftmost and rightmost opaque columns. */
-function contentBounds(frame: Frame) {
+/** The frame's atlas pixels, read once per atlas. */
+function atlasPixels(frame: Frame) {
   const source = frame.texture.source;
   let pixels = opaque.get(source);
   if (!pixels) {
@@ -28,6 +28,23 @@ function contentBounds(frame: Frame) {
     pixels = ctx.getImageData(0, 0, c.width, c.height).data;
     opaque.set(source, pixels);
   }
+  return pixels;
+}
+
+/** How far the drawn pixels reach from (cx, cy), in frame pixels: the farthest corner of any opaque pixel. */
+export function contentReach(frame: Frame, cx: number, cy: number) {
+  const pixels = atlasPixels(frame), w = frame.texture.source.width, f = frame.texture.frame;
+  let reach = 0;
+  for (let y = 0; y < f.height; y++)
+    for (let x = 0; x < f.width; x++)
+      if (pixels[((f.y + y) * w + f.x + x) * 4 + 3])
+        reach = Math.max(reach, Math.hypot(Math.max(Math.abs(x - cx), Math.abs(x + 1 - cx)), Math.max(Math.abs(y - cy), Math.abs(y + 1 - cy))));
+  return reach;
+}
+
+/** The frame's drawn bounds, in frame pixels: its first opaque row, its leftmost opaque column and its width. */
+export function contentBounds(frame: Frame) {
+  const source = frame.texture.source, pixels = atlasPixels(frame);
   const f = frame.texture.frame;
   let top = -1, left = f.width, right = 0;
   for (let y = 0; y < f.height; y++)
@@ -37,7 +54,7 @@ function contentBounds(frame: Frame) {
         left = Math.min(left, x);
         right = Math.max(right, x + 1);
       }
-  return { top: Math.max(top, 0), width: Math.max(right - left, 0) };
+  return { top: Math.max(top, 0), left: Math.min(left, right), width: Math.max(right - left, 0) };
 }
 
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));

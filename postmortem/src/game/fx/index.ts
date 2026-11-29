@@ -8,7 +8,8 @@ import type { Entity, World } from '../world';
 
 /**
  * Effects layered over the visualiser's look, each its own module and `?fx=` flag. A plain URL runs them all but the
- * title card; `?fx=-grade,-birds` drops some, `?fx=glow,impact` picks some, `?fx=none` turns them all off.
+ * opt-in ones (the far islets and the title card); `?fx=-grade,-birds` drops some, `?fx=glow,impact` picks some,
+ * `?fx=all,deep` adds one, `?fx=none` turns them all off.
  */
 export const FX_NAMES = [
   'deep', 'debris', 'ambient', 'birds', 'dust', 'rustle', 'glow', 'glints', 'impact', 'idle', 'shafts',
@@ -17,12 +18,12 @@ export const FX_NAMES = [
   'title', 'frames',
 ] as const;
 export type FxName = (typeof FX_NAMES)[number];
-const OPT_IN = new Set<FxName>(['title']);
+const OPT_IN = new Set<FxName>(['deep', 'title']);
 
 export function parseFx(search = location.search): Set<FxName> {
   const raw = (new URLSearchParams(search).get('fx') ?? 'all').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
   if (raw.includes('none')) return new Set();
-  // `all` (or only removals) leaves out the opt-in ones (the title card, which gets in the way of testing) unless named.
+  // `all` (or only removals) leaves out the opt-in ones unless named.
   if (raw.includes('all') || raw.every(s => s.startsWith('-')))
     return new Set(FX_NAMES.filter(n => !raw.includes(`-${n}`) && (!OPT_IN.has(n) || raw.includes(n))));
   return new Set(FX_NAMES.filter(n => raw.includes(n)));
@@ -69,6 +70,8 @@ export interface FxHost {
   visible(tx: number, ty: number): boolean;
   /** Shakes the view by whole world pixels; the game adds it to the camera. */
   shake: Point;
+  /** The baked ground's colours over a rect in art pixels (from art pixel x0, y0), one per art pixel. */
+  ground(x0: number, y0: number, w: number, h: number): ImageData;
 }
 
 export interface FxFrame {

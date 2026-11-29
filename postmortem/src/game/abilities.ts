@@ -1,6 +1,6 @@
 import { prismBarrage, type Effect, type EffectContext, type Origin, type Point } from './effects';
 import {
-  castSlash, cassiBlueBlast, cassiPurpleBlast, cassiStunWave, healMotes, prismBeam, prismBolt, resetFists, rythSkyBeams, shieldMotes,
+  castSlash, cassiBlueBlast, cassiPurpleBlast, cassiStunWave, healMotes, prismBeam, prismBolt, resetFists, rythSkyBeams, shieldBubble,
   stellarBeam, stellarShower, stellarStars, taviArrow, taviSleepArrow, vesperFeather, willowWisps, type SelfEffect, type UnitEffect,
 } from './spells';
 
@@ -37,9 +37,12 @@ export interface GroundAbility extends AbilityBase {
 export interface UnitAbility extends AbilityBase { kind: 'unit'; damage: boolean; stun: boolean; effect: UnitEffect }
 /**
  * A spell on the caster: the player, or Cassi's Issac for `partner`. An attack reset `resets` the player's spent basic
- * attack; Marcella's also `empowers` the next one to stun.
+ * attack; Marcella's also `empowers` the next one to stun. `heal` and `shield` are fractions of the caster's max health.
  */
-export interface SelfAbility extends AbilityBase { kind: 'self'; partner: boolean; resets: boolean; empowers: boolean; effect: SelfEffect }
+export interface SelfAbility extends AbilityBase {
+  kind: 'self'; partner: boolean; resets: boolean; empowers: boolean; effect: SelfEffect;
+  heal?: number; shield?: { amount: number; seconds: number };
+}
 /** The basic attack on a camp: melee lunges, ranged fires `effect`; Varg's `splash`es the camps around the target. */
 export interface AttackAbility extends AbilityBase { kind: 'attack'; effect?: UnitEffect; splash: boolean }
 /** A move of up to `range` king steps, landing as the game's dash does; Heart of Ruin's also `slam`s the tiles around. */
@@ -70,6 +73,9 @@ const spell = (sprite: string, slot: 0 | 1, input: Input, name: string, s: Spell
 const ground = (effect: GroundAbility['effect'], stun = false) => ({ kind: 'ground' as const, radius: 1, stun, effect });
 const unit = (damage: boolean, stun: boolean, effect: UnitEffect) => ({ kind: 'unit' as const, damage, stun, effect });
 const self = (effect: SelfEffect, partner = false) => ({ kind: 'self' as const, partner, resets: false, empowers: false, effect });
+/** A shield lasts the game's 5 turn ends. */
+const SHIELD_SECONDS = 5 * ROUND;
+const shield = (amount: number) => ({ ...self(shieldBubble(SHIELD_SECONDS)), shield: { amount, seconds: SHIELD_SECONDS } });
 const reset = (sprite: string, slot: 0 | 1, input: Input, empowers = false) =>
   spell(sprite, slot, input, 'Attack Reset', { ...self(resetFists), resets: true, empowers });
 /** The game's ranges: 1 for melee, 3 for ranged, which pass an `effect`. */
@@ -77,6 +83,12 @@ const attack = (effect?: UnitEffect, splash = false): AttackAbility => ({
   id: 'attack', name: 'Attack', button: 0, input: 'Click', icon: { row: 0, column: 3 }, cooldown: ROUND, range: effect ? 3 : 1, kind: 'attack', effect, splash,
 });
 const MELEE = attack();
+
+/**
+ * Heals and shields as fractions of the caster's base health, from its base Focus: Willow heals 3 x 140 of 700,
+ * Varg shields 2.5 x 100 of 1000, Heart of Ruin 1.5 x 80 of 1000.
+ */
+const WILLOW_HEAL = (3 * 140) / 700, VARG_SHIELD = (2.5 * 100) / 1000, RUIN_SHIELD = (1.5 * 80) / 1000;
 
 /**
  * Abilities by champion sprite name: the basic attack on Click, then the kit in order on R-Click, Q and E, the attacking
@@ -95,10 +107,10 @@ const ABILITIES: Record<string, Ability[]> = {
   vendetta: [MELEE, reset('vendetta', 0, RCLICK), ownDash('vendetta', Q)],
   marcella: [MELEE, spell('marcella', 1, RCLICK, 'Slash', unit(true, false, castSlash)), reset('marcella', 0, Q, true), DASH],
   tavi: [attack(taviArrow), spell('tavi', 1, RCLICK, 'Sleep Arrow', unit(true, true, taviSleepArrow)), reset('tavi', 0, Q), DASH],
-  willow: [attack(willowWisps), spell('willow', 0, RCLICK, 'Heal', self(healMotes)), reset('willow', 1, Q), DASH],
+  willow: [attack(willowWisps), spell('willow', 0, RCLICK, 'Heal', { ...self(healMotes), heal: WILLOW_HEAL }), reset('willow', 1, Q), DASH],
   ren: [MELEE, spell('ren', 0, RCLICK, 'Slash', unit(true, true, castSlash)), ownDash('ren', Q)],
-  varg: [attack(undefined, true), reset('varg', 0, RCLICK), spell('varg', 1, Q, 'Shield', self(shieldMotes)), DASH],
-  'heart-of-ruin-sprite': [MELEE, ownDash('heart-of-ruin-sprite', RCLICK, true), spell('heart-of-ruin-sprite', 0, Q, 'Shield', self(shieldMotes))],
+  varg: [attack(undefined, true), reset('varg', 0, RCLICK), spell('varg', 1, Q, 'Shield', shield(VARG_SHIELD)), DASH],
+  'heart-of-ruin-sprite': [MELEE, ownDash('heart-of-ruin-sprite', RCLICK, true), spell('heart-of-ruin-sprite', 0, Q, 'Shield', shield(RUIN_SHIELD))],
   // Issac walks behind Cassi, so of his kit (attack reset, dash) only the reset is his own to cast.
   cassi: [
     attack(cassiPurpleBlast),
