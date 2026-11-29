@@ -54,6 +54,29 @@ export function glowTexture(rx: number, ry: number, bands = 4, power = 1.6, colo
   });
 }
 
+/**
+ * The shadow under a body's feet, one texel per art pixel, white for tinting: an ellipse `rx` by `ry` texels at
+ * `alpha`, its outer ring half as dark, the ring's edge dithered.
+ */
+const feet = new Map<string, Texture>();
+export function footTexture(rx: number, ry: number, alpha: number): Texture {
+  const key = `${rx},${ry},${alpha}`;
+  let t = feet.get(key);
+  if (!t) feet.set(key, (t = pixelTexture(2 * rx + 1, 2 * ry + 1, img => {
+    for (let y = 0; y <= 2 * ry; y++) for (let x = 0; x <= 2 * rx; x++) {
+      const d = Math.hypot((x - rx) / (rx + 0.5), (y - ry) / (ry + 0.5));
+      if (d >= 1) continue;
+      setPixel(img, x, y, 0xffffff, Math.round(255 * alpha * (d + bayer(x, y) * 0.3 - 0.15 < 0.68 ? 1 : 0.5)));
+    }
+  })));
+  return t;
+}
+/** A body's foot shadow's radii in art pixels, from its frame's width in character pixels. */
+export const footSize = (frameWidth: number) =>
+  ({ rx: Math.max(3, Math.round(Math.min(frameWidth * (B / 40) * 0.42, B * 0.55) / PX)), ry: Math.max(2, Math.round((B * 0.16) / PX)) });
+/** Where a foot shadow sits from the feet, world pixels: a touch east and south, away from the sun. */
+export const FOOT_OFFSET = { x: 0.06, y: 0.02 };
+
 /** A sprite of one art pixel's size per texel, anchored at its centre. */
 export function artSprite(texture: Texture, texelsPerArtPixel = 1): Sprite {
   const s = new Sprite(texture);

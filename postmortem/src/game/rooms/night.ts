@@ -1,7 +1,7 @@
 import { Container, defaultFilterVert, Filter, GlProgram, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js';
 import type { Frame } from '../atlas';
 import { B } from '../foliage';
-import { bayer, glowTexture, pixelTexture, setPixel } from '../fx/pixel';
+import { bayer, FOOT_OFFSET, footSize, footTexture, glowTexture, pixelTexture, setPixel } from '../fx/pixel';
 import { valueNoise } from '../noise';
 
 /**
@@ -24,7 +24,11 @@ const FALL = 2.6, LIFT = 3;
 /** Spell light: how strong, at most, and how far it reaches round a sprite, in tiles. */
 const SPELL_LIGHT = 0.34, SPELL_REACH = [0.45, 1.05];
 /** The darkest a fighter's shadow from one fire gets, and how much longer than the fighter a shadow can run. */
-const SHADOW = 0.65, SHADOW_STRETCH = [0.4, 2.4];
+const SHADOW = 0.55, SHADOW_STRETCH = [0.6, 3];
+/** The darkest a fighter's footing gets: the shadow pooled under its feet, which the cast shadow runs out of. */
+const FOOTING = 0.5;
+/** Seconds a shadow takes to settle on a new direction, length and depth: steps and dashes don't swing it. */
+const SHADOW_EASE = 0.45;
 /** How much a fighter's own colours are lifted at full night, so it reads against the floor. */
 const LIFT_FIGHTERS = 0.4;
 
@@ -126,6 +130,9 @@ export class Night {
   private pooled = 0;
   private shadowPool: Sprite[] = [];
   private shadowed = 0;
+  private soft = new Map<Frame, { texture: Texture; ax: number; ay: number }>();
+  /** Each fighter's shadow as it eases toward where the light puts it, keyed by its frame. */
+  private cast = new Map<Frame, { dx: number; dy: number; stretch: number; alpha: number }>();
   private readonly spellTexture = glowTexture(24, 24, 6, 1.8);
   private readonly ambientData: Uint8ClampedArray;
   private readonly washData: Uint8ClampedArray | null = null;
@@ -229,29 +236,90 @@ export class Night {
   }
 
   /**
-   * A fighter's shadow: its silhouette laid on the ground from its feet toward `(dx, dy)` (on screen, unit length),
-   * `stretch` times its height. Multiplied into the light, so it takes that much of the light away.
+   * A frame's shadow, one texel per art pixel of the light map: its silhouette's coverage, blurred so only the body's
+   * mass reads (not its hair or weapon), fading from the feet to the head's end, cut into dithered steps.
+   */
+  private softShadow(fr: Frame) {
+    const known = this.soft.get(fr);
+    if (known) return known;
+    const r = B / 40 / this.px, pad = 3, f = fr.texture.frame, sw = Math.ceil(f.width), sh = Math.ceil(f.height);
+    const c = document.createElement('canvas');
+    c.width = sw; c.height = sh;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(fr.texture.source.resource as CanvasImageSource, f.x, f.y, f.width, f.height, 0, 0, sw, sh);
+    const src = ctx.getImageData(0, 0, sw, sh).data;
+    const w = Math.ceil(sw * r) + 2 * pad, h = Math.ceil(sh * r) + 2 * pad;
+    let v = new Float32Array(w * h);
+    // Each texel the share of the sprite pixels under it that are drawn.
+    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++)
+      if (src[(y * sw + x) * 4 + 3] >= 128) v[(Math.floor(y * r) + pad) * w + Math.floor(x * r) + pad] += r * r;
+    for (let pass = 0; pass < 3; pass++) {
+      const out = new Float32Array(w * h);
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+        let t = 0;
+        for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) t += v[(y + j) * w + x + i];
+        out[y * w + x] = t / 9;
+      }
+      v = out;
+    }
+    let top = h;
+    for (let i = 0; i < w * h && top === h; i++) if (v[i] > 0.05) top = Math.floor(i / w);
+    const ay = fr.anchorY * r + pad, ax = fr.anchorX * r + pad, max = v.reduce((m, x) => Math.max(m, x), 0) || 1;
+    const texture = pixelTexture(w, h, img => {
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const along = Math.max(0, Math.min(1, (ay - y) / Math.max(1, ay - top)));
+        const k = Math.min(1, (v[y * w + x] / max) * 1.6) * (1 - 0.75 * along);
+        const step = Math.min(4, Math.floor(k * 4 + bayer(x, y) - 0.5));
+        if (step > 0) setPixel(img, x, y, 0x000000, Math.round((step / 4) * 255));
+      }
+    });
+    const out = { texture, ax: ax / w, ay: ay / h };
+    this.soft.set(fr, out);
+    return out;
+  }
+
+  /**
+   * A fighter's shadow: laid on the ground from its feet toward `(dx, dy)` (on screen, unit length), `stretch` times
+   * its height. Multiplied into the light, so it takes that much of the light away.
    */
   private shadow(b: LitBody, dx: number, dy: number, stretch: number, alpha: number) {
-    const fr = b.frame;
+    const soft = this.softShadow(b.frame);
     let s = this.shadowPool[this.shadowed];
     if (!s) {
       s = new Sprite();
-      s.tint = 0x000000;
       s.blendMode = 'multiply';
       this.shades.addChild(s);
       this.shadowPool.push(s);
     }
     this.shadowed++;
     s.visible = true;
-    if (s.texture !== fr.texture) s.texture = fr.texture;
-    s.anchor.set(fr.anchorX / fr.width, fr.anchorY / fr.height);
-    // The sprite's up turned to point along the shadow.
+    if (s.texture !== soft.texture) s.texture = soft.texture;
+    s.anchor.set(soft.ax, soft.ay);
+    // The texture's up turned to point along the shadow.
     s.rotation = Math.atan2(dy, dx) + Math.PI / 2;
-    const k = B / 40 / this.px;
-    s.scale.set(k * b.flip, k * stretch);
+    s.scale.set(b.flip, stretch);
     s.position.set(Math.round(b.x / this.px), Math.round(b.y / this.px));
     s.alpha = alpha * b.alpha;
+    // Its footing, multiplied in with it, so the two read as one shadow.
+    let f = this.shadowPool[this.shadowed];
+    if (!f) {
+      f = new Sprite();
+      f.blendMode = 'multiply';
+      f.anchor.set(0.5);
+      this.shades.addChild(f);
+      this.shadowPool.push(f);
+    }
+    this.shadowed++;
+    f.visible = true;
+    // The day's foot shadow, where the day draws it: the two hand over as night falls.
+    const { rx, ry } = footSize(b.frame.width);
+    f.texture = footTexture(rx, ry, 1);
+    f.tint = 0x000000;
+    f.anchor.set(0.5);
+    f.rotation = 0;
+    f.scale.set(1);
+    f.position.set(Math.round((b.x + FOOT_OFFSET.x * B) / this.px), Math.round((b.y + FOOT_OFFSET.y * B) / this.px));
+    f.alpha = FOOTING * b.alpha;
   }
 
   /** `overhead`: the share of light falling on a point (world pixels) from straight above, in the fires' units. */
@@ -287,8 +355,20 @@ export class Night {
       if (pull < 1e-3) continue;
       // Back on screen: the floor's depth foreshortened, so a shadow thrown north or south shows shorter.
       const sx = vx / pull, sy = (vy / pull) * 0.8, fore = Math.hypot(sx, sy);
-      const stretch = (SHADOW_STRETCH[0] + (SHADOW_STRETCH[1] - SHADOW_STRETCH[0]) * bias) * (2 - flick / total) * fore;
-      this.shadow(b, sx / fore, sy / fore, stretch, SHADOW * (0.25 + 0.75 * bias));
+      const want = {
+        dx: sx / fore, dy: sy / fore,
+        stretch: (SHADOW_STRETCH[0] + (SHADOW_STRETCH[1] - SHADOW_STRETCH[0]) * bias) * fore, alpha: SHADOW * (0.3 + 0.7 * bias),
+      };
+      let c = this.cast.get(b.frame);
+      if (!c) this.cast.set(b.frame, (c = want));
+      else {
+        const e = 1 - Math.exp(-dt / SHADOW_EASE);
+        c.dx += (want.dx - c.dx) * e; c.dy += (want.dy - c.dy) * e;
+        c.stretch += (want.stretch - c.stretch) * e; c.alpha += (want.alpha - c.alpha) * e;
+      }
+      const n = Math.hypot(c.dx, c.dy) || 1;
+      // The flames' flicker still breathes in its length, gently.
+      this.shadow(b, c.dx / n, c.dy / n, c.stretch * (1 + 0.5 * (1 - flick / total)), c.alpha);
     }
     for (let i = this.shadowed; i < this.shadowPool.length; i++) this.shadowPool[i].visible = false;
 

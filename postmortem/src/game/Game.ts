@@ -16,6 +16,7 @@ import { chirp, dashTrail, DASH_MOTION, IMPACT_SHAKE, MELEE_RAM, type Effect, ty
 import { CAMP_ATTACKS, ruinSlam, shieldBubble, StunOrbit, type Caster } from './spells';
 import { HEALTH_BAR, HealthBar, settle, type Health } from './health';
 import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
+import { FOOT_OFFSET, footSize, footTexture } from './fx/pixel';
 import { THEMES } from './themes';
 import { createFx, parseFx, type FxLayers, type FxModule, type FxUnit, type MoveKind } from './fx';
 import { generateWorld, type Entity, type Portal, type World } from './world';
@@ -36,6 +37,8 @@ const SIGHT_RADIUS = 7.5;
 const STEP_MS = 200;
 /** TEMPORARY, for testing the coliseum: start below its door rather than on the start islet. `null` restores the islet. */
 const TEST_START: Point | null = { x: 118, y: 70 };
+/** How dark the shadow under a body's feet is. */
+const FOOT_ALPHA = 0.32;
 /** Seconds per breath for creatures standing still. */
 const BREATH_PERIOD = 3.2;
 /** Camps, which the game's area spells hit; the monsters among them also flinch red. */
@@ -105,7 +108,7 @@ export interface Death { champion: string; plural: boolean; verb: string; monste
 interface Unit {
   entity?: Entity;
   sprite: Body;
-  shadow: Graphics;
+  shadow: Container;
   frame: Frame;
   x: number;
   y: number;
@@ -174,6 +177,8 @@ export class Game {
   private zoom = 1;
   private cam = { x: 0, y: 0 };
   private keys = new Set<string>();
+  /** For testing (P): bosses hold still and stop attacking, their clock stopped; they still take hits. */
+  private bossFrozen = false;
   private move: Move | null = null;
   /** Issac, walking a step behind Cassi. */
   private partner: { unit: Unit; tile: { x: number; y: number }; facing: number; move: Move | null; breath: number } | null = null;
@@ -449,7 +454,12 @@ export class Game {
     const sprite = new Body(name, frame);
     const scale = B / 40;
     sprite.scale.set(flip ? -scale : scale, scale);
-    const shadow = new Graphics().ellipse(0, 0, Math.min(frame.width * scale * 0.42, B * 0.55), B * 0.16).fill({ color: 0x000000, alpha: 0.32 });
+    // On the ground's art grid, in a container whose scale the hop and the breath squeeze.
+    const shadow = new Container(), { rx, ry } = footSize(frame.width), blob = new Sprite(footTexture(rx, ry, FOOT_ALPHA));
+    blob.anchor.set(0.5);
+    blob.scale.set(B / ART_RES);
+    blob.tint = 0x000000;
+    shadow.addChild(blob);
     level.shadows.addChild(shadow);
     level.sorted.addChild(sprite);
     const unit: Unit = { entity, sprite, shadow, frame, x: (x + 0.5) * B, y: (y + 0.72) * B, bob: Math.random() * 10 };
@@ -480,7 +490,7 @@ export class Game {
   private positionUnit(u: Unit) {
     const nx = u.nudge?.x ?? 0, ny = u.nudge?.y ?? 0;
     u.sprite.position.set(u.x + nx, u.y - (u.hop ?? 0) + ny);
-    u.shadow.position.set(u.x + B * 0.06 + nx, u.y + B * 0.02 + ny);
+    u.shadow.position.set(u.x + B * FOOT_OFFSET.x + nx, u.y + B * FOOT_OFFSET.y + ny);
   }
 
   private buildBackdrop() {
@@ -635,6 +645,12 @@ export class Game {
     if (k === '=' || k === '+') this.zoom = clamp(this.zoom * 1.15, MIN_ZOOM, MAX_ZOOM);
     if (k === '-') this.zoom = clamp(this.zoom / 1.15, MIN_ZOOM, MAX_ZOOM);
     if (k === 'f') { this.fogEnabled = !this.fogEnabled; this.updateFov(); }
+    if (k === 'p' && !e.repeat) {
+      this.bossFrozen = !this.bossFrozen;
+      // Warnings already laid would hang on the floor until it resumes.
+      if (this.bossFrozen) this.level.telegraphs.clear();
+      console.info(`bosses ${this.bossFrozen ? 'frozen' : 'resumed'} (P)`);
+    }
     this.keys.add(k);
   };
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.key.toLowerCase());
@@ -1580,7 +1596,7 @@ export class Game {
   }
 
   private updateBoss(dt: number) {
-    const level = this.level, boss = level.boss, live = !this.paused && !this.dead && !this.travel;
+    const level = this.level, boss = level.boss, live = !this.paused && !this.dead && !this.travel && !this.bossFrozen;
     if (live) this.fightTime += dt;
     level.telegraphs.update(this.fightTime);
     if (boss && live) {
@@ -1702,6 +1718,8 @@ export class Game {
       f.shield -= absorbed;
       f.hp = Math.max(0, f.hp - (d - absorbed));
     }
+    // Frozen, a boss reacts only to a knockout (or gold broken), never by moving.
+    if (this.bossFrozen && f.hp > 0) return;
     const was = f.stunnedUntil;
     boss?.hit(this.arenaFor(this.level), f, damage, stun);
     if (f.stunnedUntil > was && f.stunnedUntil > this.fightTime) {
@@ -1766,6 +1784,10 @@ export class Game {
       if (f.u.bar) f.u.bar.view.visible = false;
       if (a <= 0) { this.dropFoe(f); this.fading.splice(i, 1); }
     }
+    // In a dark room the light map draws the fighters' footing with their cast shadows, on the art's grid: the
+    // day's soft blob gives way to it as night falls.
+    const dark = this.level.room?.darkness?.() ?? 0;
+    for (const u of [...this.champions(), ...this.units.filter(u => u.foe)]) u.shadow.alpha = u.sprite.alpha * (1 - dark);
   }
 
   private dropFoe(f: { u: Unit; level: Level }) {
