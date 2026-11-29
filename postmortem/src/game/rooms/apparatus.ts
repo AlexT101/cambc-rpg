@@ -1,5 +1,5 @@
 import { hash } from '../noise';
-import { despeckle, ellipseRows, inEllipse, pxDist, Raster } from '../pixelart';
+import { despeckle, ellipseRows, inEllipse, onStroke, pxDist, Raster } from '../pixelart';
 import { BLUE, BRONZE, DARK, GOLD, MARBLE, SLATE, STONE, TERRA } from './amphitheatre';
 import { WOOD } from './chamber';
 
@@ -384,7 +384,8 @@ export const MACHINE = {
   top: { y0: 92, y1: 127 }, front: { y0: 128, y1: 155 },
   gauge: { x: 60, y: 141, d: 23 },
   lamps: [{ x: 33, y: 138, colour: 'fail' as const }, { x: 87, y: 138, colour: 'pass' as const }],
-  lever: { x: 104, y: 133 },
+  /** The lever's boss, in the middle of its slot. */
+  lever: { x: 104, y: 140 },
   /** The firebox door under the boiler, on the front's west half: its columns and rows. */
   firebox: { x0: 8, x1: 26, y0: 133, y1: 148 },
   /** The vat: glass from row y0 to y1, x from x0 to x1 (inclusive), its liquid's surface at `level` (row). */
@@ -477,8 +478,9 @@ export function machine(): MachineArt {
   }
   for (const y of [fb.y0 + 2, fb.y1 - 3]) for (let k = 0; k < 2; k++) { r.set(fb.x0 - 1, y + k, IRON[1]); r.set(fb.x0 - 2, y + k, IRON[4]); }
   for (let y = fb.y0 + 6; y <= fb.y0 + 8; y++) for (let x = fb.x1 - 1; x <= fb.x1 + 1; x++) r.set(x, y, at(GOLD, (x < fb.x1 ? 1 : x > fb.x1 ? 3 : 2) + (y === fb.y0 + 8 ? 1 : 0)));
-  // The lever's slot.
-  for (let y = front.y0 + 4; y < front.y0 + 20; y++) for (let x = 101; x < 108; x++) r.set(x, y, x === 101 || y === front.y0 + 4 ? DARK[2] : x === 107 ? IRON[2] : DARK[3]);
+  // The lever's slot, centred on its boss.
+  const lv = MACHINE.lever;
+  for (let y = lv.y - 7; y <= lv.y + 7; y++) for (let x = lv.x - 3; x <= lv.x + 3; x++) r.set(x, y, x === lv.x - 3 || y === lv.y - 7 ? DARK[2] : x === lv.x + 3 ? IRON[2] : DARK[3]);
   // A schematic taped beside it: a box, a wire to a coil, notes, its lower corner curling off the plate.
   const sheet = { x0: 91, x1: 99, y0: front.y0 + 3, y1: front.y0 + 18 };
   for (let y = sheet.y0; y <= sheet.y1; y++) for (let x = sheet.x0; x <= sheet.x1; x++) r.set(x, y, MARBLE[3]);
@@ -899,23 +901,48 @@ export function gearFrames(g: Gear, n: number, ramp: number[]): Raster[] {
   });
 }
 
-/** The lever at `n` angles from up (0) to thrown down (1): an iron arm out of its slot with a red knob. */
-export function leverFrames(n: number): Raster[] {
-  const w = 17, h = 17, ox = 3, oy = 13;
+/**
+ * The lever: a boss in its slot, an iron arm to a red knob `len` out, swinging `swing` either side of level from up to
+ * thrown down. It turns in the front's plane, as the projection draws the front square on: an arm turning out of it
+ * would fold onto its boss halfway. Each frame is sized to the whole swing, the boss's middle at (`ox`, `oy`); there
+ * are enough frames that the knob steps a pixel at a time.
+ */
+export const LEVER = (() => {
+  const len = 10, swing = Math.PI / 3, hub = 5, knob = 4;
+  const ox = (hub - 1) / 2, oy = Math.ceil(len * Math.sin(swing) + knob / 2) + 1;
+  return { len, swing, hub, knob, ox, oy, w: ox + Math.ceil(len + knob / 2) + 2, h: 2 * oy + 1, frames: Math.ceil(2 * swing * len) + 1 };
+})();
+/** The knob's ball in TERRA's steps, lit from above and the west the same at every angle. */
+const KNOB = ['.01.', '1012', '1223', '.33.'];
+
+/** The lever at `n` angles from up (0) to thrown down (n - 1). */
+export function leverFrames(n = LEVER.frames): Raster[] {
+  const { len, swing, hub, knob, ox, oy, w, h } = LEVER;
   return Array.from({ length: n }, (_, k) => {
-    const t = k / (n - 1), a = -1.05 + t * 1.9, r = new Raster(w, h), len = 11;
-    const sx = Math.cos(a), sy = Math.sin(a);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const px = x - ox, py = y - oy, along = px * sx + py * sy, f = -px * sy + py * sx;
-      if (along >= 0 && along <= len && onStrokeAt(f, -sy, sx)) r.set(x, y, along < 3 ? IRON[3] : IRON[1]);
+    const a = (2 * (k / (n - 1)) - 1) * swing, b = Math.abs(a), up = a < 0, r = new Raster(w, h);
+    const cos = Math.cos(b), sin = Math.sin(b);
+    // The arm's line, worked out pointing down and mirrored up, so the two halves of the throw match.
+    const arm: [number, number][] = [];
+    for (let y = oy; y < h; y++) for (let x = ox; x < w; x++) {
+      const px = x - ox, py = y - oy, along = px * cos + py * sin;
+      if (along > 0 && along <= len && onStroke(pxDist(-px * sin + py * cos, -sin, cos))) arm.push([x, up ? 2 * oy - y : y]);
     }
-    const kx = Math.round(ox + sx * (len + 1)), ky = Math.round(oy + sy * (len + 1));
-    for (const [dx, dy, col] of [[0, 0, TERRA[1]], [1, 0, TERRA[2]], [0, 1, TERRA[2]], [1, 1, TERRA[3]], [-1, 0, TERRA[2]], [0, -1, TERRA[1]], [1, -1, TERRA[2]], [-1, 1, TERRA[3]]] as const) r.set(kx + dx, ky + dy, col);
-    r.set(ox, oy, IRON[0]); r.set(ox + 1, oy, IRON[2]); r.set(ox, oy + 1, IRON[2]); r.set(ox + 1, oy + 1, IRON[4]);
+    // Lit along its top: a second line under it, or beside it once steep, on the side away from the light.
+    const [sx, sy] = sin > cos ? [up ? 1 : -1, 0] : [0, 1];
+    for (const [x, y] of arm) r.set(x + sx, y + sy, IRON[4]);
+    for (const [x, y] of arm) r.set(x, y, IRON[1]);
+    disc(r, ox - (hub - 1) / 2, oy - (hub - 1) / 2, hub, (x, y, u, v) => {
+      if (!discEdge(hub, x, y)) return IRON[2];
+      const lit = u + 2 * v;
+      return lit < -0.5 ? IRON[0] : lit > 0.5 ? IRON[5] : IRON[2];
+    });
+    // The knob, its top-left on whole pixels from its middle, mirrored up as the arm is.
+    const kx = Math.round(ox + 0.5 + len * cos - knob / 2), ky = Math.round(oy + 0.5 + len * sin - knob / 2);
+    const top = up ? 2 * oy - (ky + knob - 1) : ky;
+    KNOB.forEach((row, y) => [...row].forEach((c, x) => { if (c !== '.') r.set(kx + x, top + y, TERRA[+c]); }));
     return r;
   });
 }
-const onStrokeAt = (f: number, fx: number, fy: number) => { const d = pxDist(f, fx, fy); return d >= -1 && d < 1; };
 
 /** The piston's rod, 5 wide, with a crosshead: drawn `len` long out of its cylinder. */
 export function pistonRod(len: number): Raster {
