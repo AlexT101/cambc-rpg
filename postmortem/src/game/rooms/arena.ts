@@ -575,18 +575,21 @@ export function buildArena(ctx: RoomContext): RoomScene {
 
 // ---------------------------------------------------------------- the hatch outside
 
-let hatch: { body: Texture; glow: Texture } | null = null;
+let hatch: { body: Texture; glow: Texture; shadow: Texture } | null = null;
 
 /** The cellar's hatch in the mesa's ruined hall: flat on the ground, but for the light from the stair. */
 export function arenaHatch(e: Entity): { body: Container; shadow: Container; update(time: number): void } {
-  if (!hatch) { const a = hatchArt(); hatch = { body: a.body.texture(), glow: a.glow.texture() }; }
+  if (!hatch) { const a = hatchArt(); hatch = { body: a.body.texture(), glow: a.glow.texture(), shadow: a.shadow.texture() }; }
   const k = B / HATCH.P, body = new Container(), shadow = new Container();
-  const s = new Sprite(hatch.body), glow = new Sprite(hatch.glow);
+  const s = new Sprite(hatch.body), glow = new Sprite(hatch.glow), cast = new Sprite(hatch.shadow);
   s.scale.set(k);
   glow.scale.set(k);
+  cast.scale.set(k);
   glow.blendMode = 'add';
   body.addChild(s, glow);
+  shadow.addChild(cast);
   body.position.set(e.x * B, e.y * B);
+  shadow.position.set(e.x * B, e.y * B);
   // Flat: under anything standing round it.
   body.zIndex = e.y * B;
   return { body, shadow, update(time) { glow.alpha = 0.55 + 0.2 * valueNoise(time * 1.3, 7, 3) + 0.1 * Math.sin(time * 5.1); } };

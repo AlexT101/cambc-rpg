@@ -1,6 +1,7 @@
 import { bayer } from '../fx/pixel';
 import { fbm, hash, valueNoise } from '../noise';
 import { despeckle, Raster } from '../pixelart';
+import { GROUND_SHADOW } from './amphitheatre';
 import { WOOD } from './chamber';
 import { flameFrames } from './props';
 
@@ -655,51 +656,110 @@ export function chalkTally(won: number, lost: number, w: number): { x: number; y
 export const HATCH = { P: 40, w: 80, h: 80 };
 
 /**
- * The cellar's hatch in the ruined hall, 2 by 2 tiles: a stone kerb round a stairwell going down to the north, its
- * steps dimming into the dark, a warm glow from the lamps far below, and its iron grate thrown back flat on the
- * flagstones beside it. Low, so it reads as part of the ruin: nothing stands up off the ground.
+ * The cellar's hatch in the ruined hall, 2 by 2 tiles: a low stone kerb round a stairwell going down to the north, its
+ * steps dimming into the dark, a warm glow from the lamps far below, and the iron grate that covered it, the size of
+ * the rebate round the opening, thrown back east on two hinges at the kerb's edge to lie flat on the ground. Lit by
+ * the islands' sun (west, south, above), with the ground shadow kerb and grate cast. Low, so it reads as part of the
+ * ruin: nothing stands up off the ground.
  */
-export function hatchArt(): { body: Raster; glow: Raster } {
-  const { w, h } = HATCH, r = new Raster(w, h), glow = new Raster(w, h);
-  const KERB = [0x4f4638, 0x655a49, 0x7b6f5a, 0x91846c, 0xa79a80];
-  // The opening, art pixels: the kerb round it is 4 wide.
-  const O = { x0: 14, x1: 50, y0: 10, y1: 64 };
-  for (let y = O.y0 - 4; y < O.y1 + 4; y++) for (let x = O.x0 - 4; x < O.x1 + 4; x++) {
-    const inside = x >= O.x0 && x < O.x1 && y >= O.y0 && y < O.y1;
-    if (!inside) {
-      // Kerb stones, a lit north-west edge, joints, worn.
-      const n = valueNoise(x / 3, y / 3, 171), joint = (y < O.y0 || y >= O.y1) ? (x - O.x0 + 4) % 9 === 0 : (y - O.y0) % 9 === 0;
-      const outer = x === O.x0 - 4 || y === O.y0 - 4 || x === O.x1 + 3 || y === O.y1 + 3;
-      const lit = y === O.y1 || x === O.x1 || y === O.y0 - 4 || x === O.x0 - 4;
-      r.set(x, y, outer ? KERB[0] : joint ? KERB[1] : lit ? KERB[4] : KERB[n > 0.55 ? 3 : 2]);
-      continue;
-    }
-    // The stair: steps of six rows down to the north, each darker than the one in front, warm light rising from below.
-    const fromSouth = O.y1 - 1 - y, s = Math.floor(fromSouth / 6), k = fromSouth % 6;
+export function hatchArt(): { body: Raster; glow: Raster; shadow: Raster } {
+  const { w, h } = HATCH, r = new Raster(w, h), glow = new Raster(w, h), shadow = new Raster(w, h);
+  const KERB_RAMP = [0x4f4638, 0x655a49, 0x7b6f5a, 0x91846c, 0xa79a80];
+  // The plan, art pixels on the ground (a height of z draws z higher): the opening in the kerb's top, the kerb (its
+  // inner pixel a rebate the grate sat in) and its height; the grate, the rebate's size, east of the kerb.
+  const HOLE = { x0: 6, x1: 39, y0: 12, y1: 66 }, KERB = { x0: 2, x1: 43, y0: 8, y1: 70 }, KZ = 2;
+  const G = { x0: KERB.x1, x1: KERB.x1 + HOLE.x1 - HOLE.x0 + 2, y0: HOLE.y0 - 1, y1: HOLE.y1 + 1 };
+  const gw = G.x1 - G.x0, gh = G.y1 - G.y0;
+  // The grate's frame, its bars' gaps, and the rows its two crossbars start at: three equal panels.
+  const FRAME = 2, GAP = 3, CROSS = [18, 36];
+  const iron = (u: number, v: number) => {
+    if (u < 0 || v < 0 || u >= gw || v >= gh) return false;
+    if (u < FRAME || v < FRAME || u >= gw - FRAME || v >= gh - FRAME) return true;
+    return (u - FRAME) % (GAP + 1) === GAP || CROSS.some(c => v === c || v === c + 1);
+  };
+  // Screen rows: the kerb's top, the opening's, and each hinge's first (centred on its crossbar).
+  const top = KERB.y0 - KZ, hole = { ...HOLE, y0: HOLE.y0 - KZ, y1: HOLE.y1 - KZ };
+  const HINGES = CROSS.map(c => G.y0 - 1 + c - 2);
+
+  // The kerb's top: stones with joints, some a shade darker, a darker rebate round the opening, edges toward the sun
+  // lit, the rest dark.
+  for (let y = top; y < KERB.y1 - KZ; y++) for (let x = KERB.x0; x < KERB.x1; x++) {
+    if (x >= hole.x0 && x < hole.x1 && y >= hole.y0 && y < hole.y1) continue;
+    const rebate = x >= hole.x0 - 1 && x <= hole.x1 && y >= hole.y0 - 1 && y <= hole.y1;
+    const ns = y < hole.y0 - 1 || y > hole.y1, joint = ns ? (x - KERB.x0) % 9 === 0 && x > KERB.x0 : (y - hole.y0) % 9 === 8;
+    const stone = ns ? hash(Math.floor((x - KERB.x0) / 9), y < hole.y0 ? 0 : 1, 171) : hash(x < hole.x0 ? 2 : 3, Math.floor((y - hole.y0 + 1) / 9), 171);
+    let c = rebate || joint ? 1 : stone < 0.35 ? 2 : 3;
+    if (x === KERB.x0 || y === KERB.y1 - KZ - 1) c = 4;
+    else if (y === top || x === KERB.x1 - 1) c = 1;
+    r.set(x, y, KERB_RAMP[c]);
+  }
+  // Its south face, toward the sun but steeper than the top, darkening to the ground.
+  for (let k = 0; k < KZ; k++) for (let x = KERB.x0; x < KERB.x1; x++) {
+    const joint = (x - KERB.x0) % 9 === 0 && x > KERB.x0;
+    r.set(x, KERB.y1 - KZ + k, KERB_RAMP[k === KZ - 1 || joint ? 0 : 2]);
+  }
+  // The stair: steps of six rows down to the north, each darker than the one in front, warm light rising from below.
+  const STEP = [0x15110f, 0x221b17, 0x30261f, 0x41342a, 0x564636, 0x6c5a45];
+  for (let y = hole.y0; y < hole.y1; y++) for (let x = hole.x0; x < hole.x1; x++) {
+    const fromSouth = hole.y1 - 1 - y, s = Math.floor(fromSouth / 6), k = fromSouth % 6;
     const dim = Math.max(0, 1 - s / 8);
-    const STEP = [0x15110f, 0x221b17, 0x30261f, 0x41342a, 0x564636, 0x6c5a45];
-    let c = STEP[Math.max(0, Math.min(5, Math.round(dim * 5) - (k === 5 ? 0 : k < 2 ? 2 : 1)))];
-    if (k === 5 && dim > 0.3) c = STEP[Math.min(5, Math.round(dim * 5) + 0)];
-    // The well's walls: the west face lit, the east in shade.
-    if (x < O.x0 + 2) c = STEP[Math.max(0, Math.round(dim * 4))];
-    if (x >= O.x1 - 2) c = STEP[0];
-    r.set(x, y, c);
+    let i = Math.max(0, Math.min(5, Math.round(dim * 5) - (k === 5 ? 0 : k < 2 ? 2 : 1)));
+    if (k === 5 && dim > 0.3) i = Math.min(5, Math.round(dim * 5));
+    // The kerb's shadow: the west side's down the well's west edge, the south side's over the top step.
+    if (x < hole.x0 + 2 || fromSouth < 2) i = Math.max(0, i - 2);
+    r.set(x, y, STEP[i]);
     // The glow from below on the deepest steps.
     if (s >= 5) {
-      const v = Math.min(1, (s - 4) / 4) * (1 - Math.abs(x - (O.x0 + O.x1) / 2) / ((O.x1 - O.x0) / 2)) * 1.4;
+      const v = Math.min(1, (s - 4) / 4) * (1 - Math.abs(x + 0.5 - (hole.x0 + hole.x1) / 2) / ((hole.x1 - hole.x0) / 2)) * 1.4;
       const q = Math.floor(v * 3 + bayer(x, y) - 0.5);
       if (q > 0) glow.set(x, y, [0, 0x5a3a1c, 0x8a5a26, 0xc8843a][Math.min(3, q)]);
     }
   }
-  // The grate, thrown back east onto the flagstones: bars in a frame, lying flat.
-  const G = { x0: 56, x1: 76, y0: 18, y1: 60 };
-  for (let y = G.y0; y < G.y1; y++) for (let x = G.x0; x < G.x1; x++) {
-    const frame = x === G.x0 || x === G.x1 - 1 || y === G.y0 || y === G.y1 - 1;
-    const bar = (x - G.x0) % 4 === 1 || (y - G.y0) % 10 === 0;
-    if (!frame && !bar) continue;
-    r.set(x, y, frame ? (x === G.x0 || y === G.y0 ? IRON[5] : IRON[2]) : (y - G.y0) % 10 === 0 ? IRON[3] : IRON[4]);
+  // The grate, its iron 1 high: the top drawn a row up, the frame's west and south edges lit, its north and east dark,
+  // the crossbars' south edges lit, and a face under its south edge. Rust in patches on the frame.
+  const frame = (u: number, v: number) => u < FRAME || v < FRAME || u >= gw - FRAME || v >= gh - FRAME;
+  const rusty = (u: number, v: number) => iron(u, v) && frame(u, v) && valueNoise(u / 5, v / 5, 913) > 0.7;
+  for (let v = 0; v < gh; v++) for (let u = 0; u < gw; u++) {
+    if (!iron(u, v)) continue;
+    let c = u === gw - 1 ? 3 : u === 0 || v === gh - 1 ? 5 : v === 0 ? 3 : 4;
+    if (!frame(u, v) && CROSS.some(k => v === k + 1)) c = 5;
+    const rust = rusty(u, v) && [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([du, dv]) => rusty(u + du, v + dv));
+    r.set(G.x0 + u, G.y0 - 1 + v, rust ? RUST[2] : IRON[c]);
   }
-  // Its hinge pins on the kerb's east side.
-  for (const y of [G.y0 + 6, G.y1 - 7]) for (let x = O.x1 + 4; x < G.x0; x++) r.set(x, y, IRON[3]);
-  return { body: r, glow };
+  for (let u = 0; u < gw; u++) r.set(G.x0 + u, G.y1 - 1, IRON[3]);
+  // The hinges, one on each crossbar: a leaf on the kerb, three knuckles round a pin across its edge (lit from the
+  // west and above), the grate's the middle one, on a strap along the bar; a rivet catching the light on each leaf.
+  for (const y0 of HINGES) {
+    for (let y = y0; y < y0 + 6; y++) for (let x = KERB.x1 - 4; x < KERB.x1 - 1; x++) {
+      r.set(x, y, IRON[y === y0 + 5 ? 3 : x === KERB.x1 - 4 ? 5 : 4]);
+    }
+    for (let y = y0 - 1; y < y0 + 7; y++) for (let x = KERB.x1 - 1; x < KERB.x1 + 2; x++) {
+      r.set(x, y, IRON[y === y0 + 1 || y === y0 + 4 ? 2 : x === KERB.x1 - 1 ? 5 : x === KERB.x1 ? 6 : 3]);
+    }
+    for (let y = y0 + 1; y < y0 + 5; y++) {
+      const end = KERB.x1 + (y === y0 + 1 || y === y0 + 4 ? 7 : 9);
+      for (let x = KERB.x1 + 2; x < end; x++) r.set(x, y, IRON[y === y0 + 4 ? 3 : y === y0 + 1 ? 5 : 4]);
+    }
+    r.set(KERB.x1 - 3, y0 + 2, IRON[6]);
+    r.set(KERB.x1 + 5, y0 + 2, IRON[6]);
+  }
+  // The ground shadow, traced toward the sun as the buildings' are (`GROUND_SHADOW`), and a contact shade round the
+  // kerb's foot. Heights on the plan: the kerb, the hinges' knuckles on its edge, the grate's iron.
+  const SUN = 1.05;
+  const height = (x: number, y: number) => {
+    if (x >= KERB.x0 && x < KERB.x1 && y >= KERB.y0 && y < KERB.y1) return KZ;
+    if (x >= KERB.x1 - 1 && x < KERB.x1 + 2 && HINGES.some(y0 => y >= y0 + KZ && y < y0 + KZ + 8)) return KZ + 1;
+    return iron(x - G.x0, y - G.y0) ? 1 : 0;
+  };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (height(x, y) > 0) continue;
+    let px = x + 0.5, py = y + 0.5, z = 0, hit = false;
+    while (z < KZ + 1 && !hit) {
+      px -= GROUND_SHADOW.east / 4; py += 0.8 / 4; z += SUN / GROUND_SHADOW.length / 4;
+      hit = height(Math.floor(px), Math.floor(py)) > z;
+    }
+    const foot = [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dx, dy]) => height(x + dx, y + dy) >= KZ);
+    if (hit || foot) shadow.set(x, y, 0x0a0d10, hit ? GROUND_SHADOW.alpha : GROUND_SHADOW.contact);
+  }
+  return { body: r, glow, shadow };
 }
