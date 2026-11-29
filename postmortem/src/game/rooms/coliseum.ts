@@ -70,9 +70,10 @@ const TROPHY_AFTER = 6.2;
 /**
  * The north gate, under the loge, opens onto the hall of banners once Mite is beaten: `after` seconds once the
  * trophy has settled (the camera free of it), its portcullis rising for `rise` seconds. Its tiles: the row north of
- * the floor's northmost, `width` wide about the axis.
+ * the floor's northmost, `width` wide about the axis, whose arch is too low to stand in: the step into it goes `reach`
+ * of the way as the iris closes.
  */
-const GATE = { after: 0.5, rise: 1.9, width: 3 };
+const GATE = { after: 0.5, rise: 1.9, width: 3, reach: 0.3 };
 /** Seconds the camera eases onto the gate, and back off it once it is open. */
 const GATE_LOOK = { in: 0.8, hold: 0.5, out: 1.3 };
 /** The trophy's plaque, read on inspecting it. */
@@ -632,8 +633,8 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
    * that fades once the player goes through.
    */
   function updateGate(time: number, dt: number, player: { x: number; y: number }) {
-    // Through the gate: its arrow has done its work.
-    if (gateArrow && Math.round(player.y / B - 0.72) <= gateRow) { gateArrow.dismiss(); gateArrow = null; }
+    // Into the gate (a step that goes only partway): its arrow has done its work.
+    if (gateArrow && player.y / B - 0.72 < gateRow + 1) { gateArrow.dismiss(); gateArrow = null; }
     for (let i = grit.length - 1; i >= 0; i--) {
       const g = grit[i];
       g.vy += 9 * B * dt;
@@ -663,7 +664,7 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       bars.visible = false;
       ctx.shake(0.07);
       for (let x = gateX0; x < gateX0 + GATE.width; x++) ctx.world.set(x, gateRow, Tile.Ground);
-      ctx.world.exits.push({ x0: gateX0, y0: gateRow, width: GATE.width, height: 1, to: HALL_ENTRY });
+      ctx.world.exits.push({ x0: gateX0, y0: gateRow, width: GATE.width, height: 1, to: HALL_ENTRY, reach: GATE.reach });
       gateArrow = ctx.marker(gateFoot, 'up');
     }
     // The light beyond breathes with its fires.

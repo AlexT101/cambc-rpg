@@ -1000,10 +1000,13 @@ export class Game {
     this.placeUnit(u, 0);
   }
 
+  private exitAt(x: number, y: number) {
+    return this.world.exits.find(e => x >= e.x0 && x < e.x0 + e.width && y >= e.y0 && y < e.y0 + e.height);
+  }
+
   /** Stepping onto an exit: its portal, or back out of the door into this room. */
   private checkExits() {
-    const { x, y } = this.tile;
-    const exit = this.world.exits.find(e => x >= e.x0 && x < e.x0 + e.width && y >= e.y0 && y < e.y0 + e.height);
+    const exit = this.exitAt(this.tile.x, this.tile.y);
     if (!exit) return;
     const name = this.level.name;
     this.travelTo(() => {
@@ -1189,6 +1192,13 @@ export class Game {
     if (dx) this.facing = dx;
     this.tile = { x: x + dx, y: y + dy };
     this.move = { fx: p.x, fy: p.y, tx: (this.tile.x + 0.5) * B, ty: (this.tile.y + 0.72) * B, t: 0, dur: dx && dy ? STEP_MS * 1.3 : STEP_MS };
+    const reach = this.exitAt(this.tile.x, this.tile.y)?.reach;
+    if (reach !== undefined) {
+      const m = this.move;
+      m.tx = lerp(m.fx, m.tx, reach);
+      m.ty = lerp(m.fy, m.ty, reach);
+      this.checkExits();
+    }
     this.follow(x, y, this.move.dur);
     this.fxMove(p.x, p.y, this.move.tx, this.move.ty, 'step');
   }

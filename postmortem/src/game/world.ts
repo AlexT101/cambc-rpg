@@ -26,8 +26,12 @@ export interface Entity {
 /** A tile in a level: `outdoor` or a room's name. */
 export interface Portal { level: string; x: number; y: number; facing?: number }
 
-/** Tiles that take the player elsewhere on stepping onto them; with no `to`, back out through the door they came in by. */
-export interface Exit extends Rect { to?: Portal }
+/**
+ * Tiles that take the player elsewhere on stepping onto them; with no `to`, back out through the door they came in by.
+ * With `reach`, the level changes as the step starts, and the step goes only that fraction of the way in: for an
+ * opening too low to stand in.
+ */
+export interface Exit extends Rect { to?: Portal; reach?: number }
 
 export interface Rect { x0: number; y0: number; width: number; height: number }
 
