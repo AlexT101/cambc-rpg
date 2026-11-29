@@ -1,13 +1,14 @@
 import { hash } from '../noise';
-import { despeckle, ellipseRows, inEllipse, pxDist, Raster, ringCount } from '../pixelart';
+import { despeckle, ellipseRows, inEllipse, pxDist, Raster } from '../pixelart';
 import { BLUE, BRONZE, DARK, GOLD, MARBLE, SLATE, STONE, TERRA } from './amphitheatre';
 import { WOOD } from './chamber';
 
 /**
  * The lab's props, painted in code one texel to an art pixel (the ground's 25 a tile): glassware for the benches and
  * shelves, crates and a barrel, a Tesla coil, hanging lamps, and the machine at the room's middle with the parts that
- * move while it runs (gears, a piston, a gauge's needle, a lever, the liquid in its vat, tube and flask). Light comes
- * from the upper west, as on the islands; the light map darkens it all after.
+ * move at rest or while it runs (gears, a piston, a governor, a gauge's and a dial's needles, a lever, lamps, the fire
+ * behind its grate, the orb in its bell jar, the liquid in its vat, tube and flask). Light comes from the upper west,
+ * as on the islands; the light map darkens it all after.
  */
 
 /** Iron, palest first: the islands' slate, with the night's darks under it. */
@@ -339,33 +340,86 @@ export function teslaCoil(): Raster {
 
 // ---------------------------------------------------------------- the machine
 
+/** A gear's axle (in the machine's body pixels), its teeth (a multiple of 4) and the holes through its web. */
+interface GearSpec { x: number; y: number; teeth: number; holes: number }
+/** A gear of a meshing pair: its pitch radius, its raster's size (odd, the axle on the middle pixel), and its turn. */
+export interface Gear extends GearSpec {
+  r: number; d: number;
+  /** Which way it turns as the pair advances (+1 or -1), and its angle at the start. */
+  dir: number; phase: number;
+}
 /**
- * The machine, its static body 121 by 136, anchored at its foot's middle (60, 135): a riveted iron cabinet with a
- * gauge, two lamps and a lever on its front; on its top a glass vat of the gems' essence between copper caps with two
- * electrodes over it, a plate of gears to the west with a flue behind, a piston and a tube coiling down into a flask
- * to the east. `MACHINE` gives where its moving parts go, in the body's pixels.
+ * Tooth heights above and below the pitch circle, the flanks' slope and the play: squarer than a real gear's, so a
+ * tooth 3 pixels wide still has a flat top.
+ */
+const ADDENDUM = 1.5, DEDENDUM = 1.75, FLANK = 0.12, BACKLASH = 0.25;
+
+/**
+ * Two gears that mesh: one tooth pitch for both, set so their axles stand one sum of pitch radii apart; the second
+ * turns the other way, and starts with a gap on the line of centres where the first has a tooth. Advanced by the
+ * same number of teeth, each frame, they stay engaged.
+ */
+function meshed(a: GearSpec, b: GearSpec): [Gear, Gear] {
+  const pitch = (2 * Math.PI * Math.hypot(b.x - a.x, b.y - a.y)) / (a.teeth + b.teeth);
+  const gear = (g: GearSpec, dir: number, phase: number): Gear => {
+    const r = (g.teeth * pitch) / (2 * Math.PI);
+    return { ...g, r, d: 2 * Math.ceil(r + ADDENDUM - 0.5) + 1, dir, phase };
+  };
+  // Where the line of centres crosses each, in teeth from a gap's middle: a's plus b's must be half a tooth.
+  const toward = Math.atan2(b.y - a.y, b.x - a.x), ua = toward / ((2 * Math.PI) / a.teeth);
+  return [gear(a, 1, 0), gear(b, -1, toward + Math.PI - (0.5 - ua) * ((2 * Math.PI) / b.teeth))];
+}
+
+/**
+ * The machine, its static body 121 by 156, anchored at its foot's middle (60, 155). A riveted iron cabinet on squat
+ * legs, a gauge, two lamps, a lever and a schematic taped to its front. On its top: a glass vat of the gems' essence
+ * between copper caps, two electrodes over it; west of it a riveted boiler carrying the gears, a pressure dial and a
+ * sight glass on its face, a governor, a whistle and a stack wound with a copper coil on its dome; east of it a
+ * piston, a tube coiling down into a flask, and a bell jar with an orb in it; along the top's front a console of lamps
+ * and a pipe with a valve wheel. `MACHINE` gives where its moving parts go, in the body's pixels.
  */
 export const MACHINE = {
-  w: 121, h: 136, c: 60,
+  w: 121, h: 156, c: 60,
   /** The cabinet: its top surface's rows and its front face's. */
-  top: { y0: 72, y1: 107 }, front: { y0: 108, y1: 135 },
-  gauge: { x: 60, y: 121, d: 23 },
-  lamps: [{ x: 33, y: 118, colour: 'fail' as const }, { x: 87, y: 118, colour: 'pass' as const }],
-  lever: { x: 104, y: 113 },
+  top: { y0: 92, y1: 127 }, front: { y0: 128, y1: 155 },
+  gauge: { x: 60, y: 141, d: 23 },
+  lamps: [{ x: 33, y: 138, colour: 'fail' as const }, { x: 87, y: 138, colour: 'pass' as const }],
+  lever: { x: 104, y: 133 },
+  /** The firebox door under the boiler, on the front's west half: its columns and rows. */
+  firebox: { x0: 8, x1: 26, y0: 133, y1: 148 },
   /** The vat: glass from row y0 to y1, x from x0 to x1 (inclusive), its liquid's surface at `level` (row). */
-  vat: { x0: 44, x1: 76, y0: 30, y1: 86, level: 40 },
-  electrodes: [{ x: 52, y: 6 }, { x: 68, y: 6 }],
-  gears: [{ x: 25, y: 46, d: 31, teeth: 12 }, { x: 10, y: 66, d: 19, teeth: 8 }],
-  piston: { x: 90, y0: 60, y1: 84 },
-  flask: { x: 108, y: 88, d: 17 },
-  flue: { x: 7, y: 6 },
+  vat: { x0: 44, x1: 76, y0: 50, y1: 106, level: 60 },
+  electrodes: [{ x: 52, y: 26 }, { x: 68, y: 26 }],
+  gears: meshed({ x: 26, y: 82, teeth: 12, holes: 4 }, { x: 14, y: 102, teeth: 8, holes: 0 }),
+  piston: { x: 90, y0: 80, y1: 104 },
+  flask: { x: 108, y: 108, d: 17 },
+  /** The boiler: its shell's columns, its rows from the dome's foot to its own, and its dome's top row. */
+  boiler: { x0: 2, x1: 36, y0: 46, y1: 112, dome: 34 },
+  /** The stack's axis and its mouth's row. */
+  flue: { x: 12, y: 1 },
+  /** Where the governor's spindle stands on its pedestal, on the dome's east shoulder; the whistle's mouth, on its west. */
+  governor: { x: 30, y: 33 },
+  whistle: { x: 5, y: 36 },
+  /** The boiler's pressure dial, and its sight glass's inside. */
+  dial: { x: 12, y: 54, d: 11 },
+  sight: { x0: 5, x1: 7, y0: 63, y1: 90 },
+  /** The console's lamps, each 2 by 2 from its top-left. */
+  console: { y: 118, lamps: [{ x: 8, ramp: 'amber' }, { x: 15, ramp: 'green' }, { x: 22, ramp: 'amber' }, { x: 29, ramp: 'red' }] as const },
+  /** The bell jar: its axis and foot, and its orb's middle. */
+  jar: { x: 91, foot: 125, orb: { x: 91, y: 110, d: 5 } },
 };
 
 const CAB = { x0: 2, x1: 118 };
+/** The cabinet's legs, 7 wide from these columns, mirrored about its middle. */
+const LEGS = [4, 57, 110];
+/** The pipe from the boiler into the vat, and the one along the top's front: their top rows. */
+const FEED_Y = 54, MAIN_Y = 121;
+/** The firebox grate's slots: their top rows from the door's top, each two rows tall. */
+const GRATE = [4, 8, 12];
 
 export interface MachineArt {
   body: Raster;
-  /** The vat's glass over its liquid: highlights, a bead of condensation. */
+  /** The glass over what's inside it (the vat's liquid, the jar's orb): highlights, grime, a crack. */
   vatFront: Raster;
   /** The tube's inside, as pixels in order along it from the vat to the flask. */
   tube: [number, number][];
@@ -373,8 +427,14 @@ export interface MachineArt {
   flask: [number, number][][];
 }
 
+/** A line one pixel per step along its longer axis, from (x0, y0) to (x1, y1). */
+function line(r: Raster, x0: number, y0: number, x1: number, y1: number, c: number) {
+  const n = Math.max(Math.round(Math.abs(x1 - x0)), Math.round(Math.abs(y1 - y0)), 1);
+  for (let i = 0; i <= n; i++) r.set(Math.round(x0 + ((x1 - x0) * i) / n), Math.round(y0 + ((y1 - y0) * i) / n), c);
+}
+
 export function machine(): MachineArt {
-  const { w, h, c, top, front, vat, gauge, flask, piston, flue } = MACHINE;
+  const { w, h, c, top, front, vat, gauge, flask, piston, boiler: bo, flue, dial, sight, jar } = MACHINE;
   const r = new Raster(w, h);
   // ------------------------------------------------ the cabinet
   for (let y = top.y0; y <= front.y1; y++) for (let x = CAB.x0; x <= CAB.x1; x++) {
@@ -386,12 +446,17 @@ export function machine(): MachineArt {
       r.set(x, y, edge ? (fy === 0 || x === CAB.x0 ? IRON[0] : IRON[3]) : seam ? IRON[3] : fy > 30 ? IRON[2] : IRON[1]);
       continue;
     }
-    // Its front: a lit lip, a plate inset with rivets, a dark kick at its foot.
+    // Its front: a lit lip, a plate inset with rivets, a dark lip at its foot over squat legs, the deck in shadow
+    // between them.
     const fy = y - front.y0, fx = x - CAB.x0, fw = CAB.x1 - CAB.x0;
     let col: number;
-    if (fy === 0) col = IRON[0];
+    if (fy >= 25) {
+      const leg = LEGS.find(l => x >= l && x < l + 7);
+      if (leg === undefined) continue;
+      col = fy === 27 ? IRON[6] : x === leg ? IRON[2] : x === leg + 6 ? IRON[5] : IRON[3];
+    } else if (fy === 0) col = IRON[0];
     else if (fy === 1) col = IRON[2];
-    else if (fy >= 25) col = fy === 25 ? IRON[4] : IRON[6];
+    else if (fy === 24) col = IRON[4];
     else if (fx < 2 || fx > fw - 2) col = fx < 2 ? IRON[2] : IRON[5];
     else if (fx === 3 || fy === 3) col = IRON[2];
     else if (fx === fw - 3 || fy === 23) col = IRON[5];
@@ -403,12 +468,28 @@ export function machine(): MachineArt {
     if (Math.abs(x - c) < 15 || Math.abs(x - 33) < 6 || Math.abs(x - 87) < 6 || (x > 96 && y < front.y0 + 20)) continue;
     r.set(x, y, IRON[1]); r.set(x + 1, y + 1, IRON[5]);
   }
-  // Feet at its corners.
-  for (const x0 of [CAB.x0 + 2, CAB.x1 - 9]) for (let x = x0; x < x0 + 8; x++) r.set(x, front.y1, x < x0 + 3 ? IRON[3] : IRON[5]);
-  // A vent grille in the front's west half.
-  for (let k = 0; k < 4; k++) for (let x = 10; x < 24; x++) { r.set(x, front.y0 + 8 + 3 * k, DARK[3]); r.set(x, front.y0 + 9 + 3 * k, IRON[2]); }
+  // The firebox door: an iron plate in a frame lit on its top and west, hinged on its west, a brass latch on its east,
+  // and a grate of slots dark until the fire behind them is drawn.
+  const fb = MACHINE.firebox;
+  for (let y = fb.y0; y <= fb.y1; y++) for (let x = fb.x0; x <= fb.x1; x++) {
+    const slot = GRATE.some(k => y - fb.y0 === k || y - fb.y0 === k + 1) && x >= fb.x0 + 3 && x <= fb.x1 - 3;
+    r.set(x, y, slot ? DARK[3] : y === fb.y0 || x === fb.x0 ? IRON[1] : y === fb.y1 || x === fb.x1 ? IRON[5] : IRON[2]);
+  }
+  for (const y of [fb.y0 + 2, fb.y1 - 3]) for (let k = 0; k < 2; k++) { r.set(fb.x0 - 1, y + k, IRON[1]); r.set(fb.x0 - 2, y + k, IRON[4]); }
+  for (let y = fb.y0 + 6; y <= fb.y0 + 8; y++) for (let x = fb.x1 - 1; x <= fb.x1 + 1; x++) r.set(x, y, at(GOLD, (x < fb.x1 ? 1 : x > fb.x1 ? 3 : 2) + (y === fb.y0 + 8 ? 1 : 0)));
   // The lever's slot.
   for (let y = front.y0 + 4; y < front.y0 + 20; y++) for (let x = 101; x < 108; x++) r.set(x, y, x === 101 || y === front.y0 + 4 ? DARK[2] : x === 107 ? IRON[2] : DARK[3]);
+  // A schematic taped beside it: a box, a wire to a coil, notes, its lower corner curling off the plate.
+  const sheet = { x0: 91, x1: 99, y0: front.y0 + 3, y1: front.y0 + 18 };
+  for (let y = sheet.y0; y <= sheet.y1; y++) for (let x = sheet.x0; x <= sheet.x1; x++) r.set(x, y, MARBLE[3]);
+  for (let x = 93; x <= 97; x++) for (const y of [sheet.y0 + 2, sheet.y0 + 5]) r.set(x, y, IRON[4]);
+  for (let y = sheet.y0 + 2; y <= sheet.y0 + 5; y++) { r.set(93, y, IRON[4]); r.set(97, y, IRON[4]); }
+  for (let y = sheet.y0 + 6; y <= sheet.y0 + 8; y++) r.set(95, y, IRON[4]);
+  for (let x = 92; x <= 98; x++) r.set(x, sheet.y0 + 9 + (x % 2), IRON[4]);
+  for (const [x0, x1, y] of [[92, 94, sheet.y0 + 12], [96, 98, sheet.y0 + 12], [92, 96, sheet.y0 + 14]]) for (let x = x0; x <= x1; x++) r.set(x, y, IRON[5]);
+  for (const x of [sheet.x0, sheet.x0 + 1, sheet.x1 - 1, sheet.x1]) r.set(x, sheet.y0, MARBLE[0]);
+  r.set(sheet.x1, sheet.y1, IRON[3]);
+  for (const [x, y] of [[sheet.x1 - 1, sheet.y1], [sheet.x1 - 1, sheet.y1 - 1], [sheet.x1, sheet.y1 - 1]]) r.set(x, y, MARBLE[5]);
 
   // The gauge: a brass bezel round a cream face, red to the west of the top and green to the east.
   const g0 = gauge.x - (gauge.d - 1) / 2, gy0 = gauge.y - (gauge.d - 1) / 2;
@@ -426,19 +507,76 @@ export function machine(): MachineArt {
   // The lamps' brass rims (their glass is drawn lit or dark over them).
   for (const l of MACHINE.lamps) disc(r, l.x - 3, l.y - 3, 7, (x, y, u, v) => (discEdge(7, x, y) ? at(GOLD, 2 + (u + v) * 0.9) : DARK[2]));
 
-  // ------------------------------------------------ on top: the gear plate and the flue
-  // A riveted plate stood at the top's back, west of the vat, carrying the gears.
-  for (let y = 30; y < top.y0 + 14; y++) for (let x = 0; x < 40; x++) {
-    const edge = x === 0 || x === 39 || y === 30;
-    const cut = x > 32 && y < 46;
-    if (cut) continue;
-    r.set(x, y, edge ? (x === 0 || y === 30 ? IRON[1] : IRON[4]) : (y >= top.y0 + 10 ? IRON[4] : IRON[3]));
+  // ------------------------------------------------ the boiler, west of the vat, carrying the gears
+  const bw = bo.x1 - bo.x0 + 1;
+  /** A drum's tone across it, lit from the west: a pale band a third of the way in, darkening east. */
+  const drum = (x: number, base: number) => {
+    const u = (x - bo.x0 + 0.5) / bw;
+    return at(IRON, base + (u < 0.1 ? 1 : u < 0.35 ? 0 : u < 0.65 ? 1 : u < 0.88 ? 2 : 3));
+  };
+  // The stack out of the dome's crown: sooty iron under a flared cap, its mouth dark.
+  const fx = flue.x, fy = flue.y;
+  for (let y = fy + 5; y < bo.dome + 4; y++) for (let x = fx - 3; x <= fx + 3; x++) r.set(x, y, at(IRON, [2, 1, 1, 2, 3, 4, 5][x - fx + 3] + (y < fy + 9 ? 2 : 0)));
+  for (let x = fx - 3; x <= fx + 3; x++) { r.set(x, fy - 1, IRON[2]); r.set(x, fy + 4, IRON[4]); }
+  for (const [y, half] of [[fy, 4], [fy + 1, 5]]) for (let x = fx - half; x <= fx + half; x++) r.set(x, y, Math.abs(x - fx) < half ? DARK[3] : x < fx ? IRON[1] : IRON[3]);
+  for (let x = fx - 5; x <= fx + 5; x++) r.set(x, fy + 2, x < fx ? IRON[1] : IRON[2]);
+  for (let x = fx - 4; x <= fx + 4; x++) r.set(x, fy + 3, x < fx - 2 ? IRON[2] : x > fx + 2 ? IRON[4] : IRON[3]);
+  // A copper coil wound round its foot: each turn a stair rising east across its front, its underside shadowed.
+  for (let k = 0; k < 4; k++) for (let x = fx - 4; x <= fx + 4; x++) {
+    const y = bo.dome - 16 + 4 * k + Math.floor((fx + 4 - x) / 3);
+    r.set(x, y, at(BRONZE, x < fx - 2 ? 1 : x < fx + 1 ? 0 : x < fx + 3 ? 2 : 3));
+    r.set(x, y + 1, at(BRONZE, x < fx ? 3 : 4));
   }
-  // The flue, a copper pipe up from behind the plate, its cap.
-  for (let y = flue.y + 3; y < 30; y++) for (let x = flue.x - 3; x <= flue.x + 3; x++) r.set(x, y, at(BRONZE, x < flue.x - 1 ? 1 : x < flue.x + 2 ? 2 : 4) );
-  for (let x = flue.x - 5; x <= flue.x + 5; x++) { r.set(x, flue.y, x < flue.x ? BRONZE[1] : BRONZE[3]); r.set(x, flue.y + 1, BRONZE[2]); r.set(x, flue.y + 2, BRONZE[4]); }
-  for (let x = flue.x - 2; x <= flue.x + 2; x++) r.set(x, flue.y - 1, DARK[3]);
-  // Axles for the gears: brass bosses, drawn under them.
+  // The dome, its rows an ellipse's so it rounds evenly; paler on top, which faces the light.
+  const domeRows = ellipseRows(bw, 2 * (bo.y0 - bo.dome));
+  for (let y = bo.dome; y < bo.y0; y++) {
+    const k = (bw - domeRows[y - bo.dome]) / 2;
+    for (let x = bo.x0 + k; x <= bo.x1 - k; x++) r.set(x, y, drum(x, y < bo.dome + 3 ? 0 : 1));
+  }
+  // The shell: lap seams (a dark lip over a lit edge) with rivets close along them, rust run from some; a flange at
+  // its foot.
+  const seams = [bo.y0, 64, 98];
+  for (let y = bo.y0; y <= bo.y1; y++) for (let x = bo.x0 - 2; x <= bo.x1 + 2; x++) {
+    const foot = bo.y1 - y;
+    if (foot <= 4) { r.set(x, y, foot === 4 ? drum(x, 0) : foot === 0 ? IRON[6] : drum(x, 2)); continue; }
+    if (x < bo.x0 || x > bo.x1) continue;
+    const seam = seams.find(s => y === s || y === s + 1);
+    r.set(x, y, seam === undefined ? drum(x, 1) : drum(x, y === seam ? 3 : 0));
+  }
+  // (Not along the dome's joint, where the dial would cut the row into stubs.)
+  for (const s of seams.slice(1)) for (let x = bo.x0 + 2; x < bo.x1 - 1; x += 2) {
+    r.set(x, s + 3, IRON[0]); r.set(x + 1, s + 4, IRON[5]);
+    if (s > bo.y0 && hash(x, s, 41) < 0.12) for (let y = s + 5; y < s + 8 + Math.floor(hash(x, s, 42) * 5); y++) r.set(x + 1, y, TERRA[4]);
+  }
+  // A whistle on the dome's shoulder: a brass bell over a slotted pipe.
+  const wx = MACHINE.whistle.x, wy = MACHINE.whistle.y;
+  for (let y = wy + 1; y <= wy + 8; y++) for (let x = wx - 2; x <= wx + 2; x++) {
+    const bell = y <= wy + 2;
+    if (!bell && Math.abs(x - wx) > 1) continue;
+    r.set(x, y, y === wy + 4 ? DARK[2] : at(GOLD, (x < wx ? 2 : x === wx ? 3 : 4) - (y === wy + 1 ? 1 : 0)));
+  }
+  // A collar on the crown, where the hose down the wall plugs in.
+  for (let x = 21; x <= 26; x++) { r.set(x, bo.dome - 2, x < 24 ? IRON[1] : IRON[2]); r.set(x, bo.dome - 1, x < 24 ? IRON[3] : IRON[4]); }
+  // The governor's pedestal (the governor turns on it).
+  const gx = MACHINE.governor.x, gy = MACHINE.governor.y;
+  for (let y = gy + 1; y <= gy + 3; y++) for (let x = gx - 2; x <= gx + 2; x++) r.set(x, y, y === gy + 1 ? GOLD[1] : at(GOLD, x < gx ? 2 : x === gx ? 3 : 4));
+  // The pressure dial: a brass rim round a cream face, red toward its stop (its needle drawn apart).
+  disc(r, dial.x - (dial.d - 1) / 2, dial.y - (dial.d - 1) / 2, dial.d, (x, y, u, v) => {
+    if (discEdge(dial.d, x, y)) return at(GOLD, 1.5 + (u + v) * 1.1);
+    const a = Math.atan2(u, -v);
+    if (Math.hypot(u, v) * (dial.d / 2) > dial.d / 2 - 2.4 && a > GAUGE_SWING * 0.4 && a < GAUGE_SWING + 0.1) return TERRA[2];
+    return v > 0.5 ? MARBLE[3] : MARBLE[1];
+  });
+  // The sight glass: a column of glass between brass fittings, dark behind (its water is drawn apart).
+  for (let y = sight.y0 - 2; y <= sight.y1 + 2; y++) for (let x = sight.x0 - 2; x <= sight.x1 + 2; x++) {
+    const end = y < sight.y0 ? y - sight.y0 + 2 : y > sight.y1 ? y - sight.y1 - 1 : -1;
+    if (end >= 0) { r.set(x, y, at(GOLD, (end ? 3 : 1) + (x > sight.x1 ? 1 : 0))); continue; }
+    if (x < sight.x0 - 1 || x > sight.x1 + 1) continue;
+    r.set(x, y, x < sight.x0 ? GLASS.rim : x > sight.x1 ? GLASS.shade : DARK[2]);
+  }
+  // A pipe from the boiler into the vat, flanged at both ends.
+  for (let x = bo.x1 + 1; x < vat.x0; x++) for (let k = 0; k < 3; k++) r.set(x, FEED_Y + k, BRONZE[[1, 2, 4][k]]);
+  for (const x of [bo.x1 + 1, vat.x0 - 1]) for (let y = FEED_Y - 1; y <= FEED_Y + 3; y++) r.set(x, y, y === FEED_Y - 1 ? BRONZE[1] : y === FEED_Y + 3 ? BRONZE[4] : BRONZE[3]);
 
   // ------------------------------------------------ the vat
   // Copper caps either end of the glass, lit on the west, the top domed; the glass's inside dark behind the liquid.
@@ -470,11 +608,15 @@ export function machine(): MachineArt {
     for (let x = e.x - 1; x <= e.x + 2; x++) for (let y = e.y - 2; y <= e.y; y++) r.set(x, y, x < e.x + 1 ? GOLD[1] : GOLD[3]);
   }
 
-  // ------------------------------------------------ the piston's cylinder
-  for (let y = piston.y0; y <= piston.y1; y++) for (let x = piston.x - 6; x <= piston.x + 6; x++) {
-    const u = x - piston.x;
-    const band = y === piston.y0 || y === piston.y0 + 1 || y === piston.y1 - 1;
-    r.set(x, y, band ? at(BRONZE, u < -3 ? 1 : u < 2 ? 2 : 4) : at(IRON, u < -4 ? 1 : u < 0 ? 2 : u < 4 ? 3 : 4));
+  // ------------------------------------------------ the piston's cylinder: bronze bands either end, cooling fins
+  // between them standing out of the bore's casing.
+  for (let y = piston.y0; y <= piston.y1; y++) {
+    const band = y <= piston.y0 + 1 || y >= piston.y1 - 1, fin = !band && (y - piston.y0) % 3 === 0, half = band || fin ? 7 : 5;
+    for (let x = piston.x - half; x <= piston.x + half; x++) {
+      const u = x - piston.x;
+      r.set(x, y, band ? at(BRONZE, (u < -3 ? 1 : u < 2 ? 2 : 4) + (y === piston.y1 ? 1 : 0))
+        : at(IRON, (u < -4 ? 1 : u < 0 ? 2 : u < 4 ? 3 : 4) + (fin ? -1 : 1)));
+    }
   }
   for (let x = piston.x - 2; x <= piston.x + 2; x++) r.set(x, piston.y0, DARK[2]);
 
@@ -529,7 +671,46 @@ export function machine(): MachineArt {
   }
   for (const [x, y] of tube) r.set(x, y, GLASS.empty, EMPTY_ALPHA);
 
-  // ------------------------------------------------ the vat's glass, over its liquid
+  // ------------------------------------------------ along the top's front: the console, a pipe and its valve wheel
+  const con = { x0: 3, x1: 39, y0: 115, y1: 126 }, ly = MACHINE.console.y;
+  for (let y = con.y0; y <= con.y1; y++) for (let x = con.x0; x <= con.x1; x++)
+    r.set(x, y, y === con.y0 ? IRON[0] : y === con.y1 ? IRON[5] : x === con.x0 ? IRON[1] : x === con.x1 ? IRON[4] : IRON[2]);
+  for (const l of MACHINE.console.lamps) {
+    // A lamp in its bezel, dark until lit; a toggle under it.
+    for (let y = ly - 1; y <= ly + 2; y++) for (let x = l.x - 1; x <= l.x + 2; x++) r.set(x, y, IRON[5]);
+    for (let y = ly; y <= ly + 1; y++) for (let x = l.x; x <= l.x + 1; x++) r.set(x, y, DARK[1]);
+    for (let x = l.x; x <= l.x + 1; x++) { r.set(x, ly + 4, IRON[0]); r.set(x, ly + 5, DARK[2]); }
+  }
+  // A knob at its east end, its pointer lit.
+  disc(r, 34, ly - 1, 4, (_x, _y, u, v) => (u + v < 0 ? DARK[0] : DARK[2]));
+  for (const y of [ly - 1, ly]) r.set(35, y, IRON[1]);
+  for (let x = con.x1 + 1; x < jar.x - 7; x++) for (let k = 0; k < 3; k++) r.set(x, MAIN_Y + k, BRONZE[[1, 2, 4][k]]);
+  for (const x of [con.x1 + 1, c - 9, c + 9, jar.x - 8]) for (let y = MAIN_Y - 1; y <= MAIN_Y + 3; y++) r.set(x, y, y === MAIN_Y - 1 ? BRONZE[1] : y === MAIN_Y + 3 ? BRONZE[4] : BRONZE[3]);
+  // The valve wheel over the pipe's middle, on a stem: a red rim and four spokes, open between them.
+  for (let x = c - 1; x <= c + 1; x++) r.set(x, MAIN_Y - 1, IRON[3]);
+  disc(r, c - 3, MAIN_Y - 8, 7, (x, y, u, v) => (discEdge(7, x, y) ? at(TERRA, 1.5 + (u + v) * 0.9) : x === 3 || y === 3 ? TERRA[3] : -1));
+
+  // ------------------------------------------------ the bell jar, east: an orb on a brass post under a glass dome
+  const jx = jar.x, jf = jar.foot, JW = 13, jTop = jf - 21, jDome = ellipseRows(JW, 8);
+  for (let y = jf - 3; y <= jf; y++) for (let x = jx - 7; x <= jx + 7; x++)
+    r.set(x, y, y === jf - 3 ? WOOD[1] : y === jf ? WOOD[5] : x === jx - 7 ? WOOD[2] : x === jx + 7 ? WOOD[5] : WOOD[3]);
+  const jHalf = (k: number) => (k < 4 ? (jDome[k] - 1) / 2 : (JW - 1) / 2);
+  for (let y = jTop; y < jf - 3; y++) {
+    const k = y - jTop, half = jHalf(k);
+    for (let x = jx - half; x <= jx + half; x++) {
+      const edge = Math.abs(x - jx) === half || k === 0 || Math.abs(x - jx) > jHalf(k - 1);
+      r.set(x, y, edge ? (x <= jx ? GLASS.rim : GLASS.shade) : GLASS.empty, edge ? 255 : EMPTY_ALPHA);
+    }
+  }
+  for (let x = jx - 1; x <= jx + 1; x++) r.set(x, jTop - 1, x > jx ? GLASS.shade : GLASS.rim);
+  r.set(jx, jTop - 2, GLASS.rim);
+  // Inside: a brass post on a foot, the orb on it (dim; lit apart).
+  const orb = jar.orb;
+  for (let y = orb.y + 3; y < jf - 4; y++) for (let x = jx - 1; x <= jx + 1; x++) r.set(x, y, GOLD[x < jx ? 1 : x > jx ? 4 : 2]);
+  for (let x = jx - 3; x <= jx + 3; x++) r.set(x, jf - 4, at(GOLD, x < jx ? 2 : 3));
+  disc(r, orb.x - (orb.d - 1) / 2, orb.y - (orb.d - 1) / 2, orb.d, (_x, _y, u, v) => at(VIOLET, 2.4 - (u + v) * 0.7));
+
+  // ------------------------------------------------ the glass over its contents
   const vatFront = new Raster(w, h);
   for (let y = vat.y0; y <= vat.y1; y++) {
     vatFront.set(vat.x0 + 3, y, GLASS.spec, y % 9 === 4 ? 0 : 150);
@@ -539,8 +720,78 @@ export function machine(): MachineArt {
   // Grime on the glass, low down, and a crack across it to the east.
   for (let y = vat.y1 - 5; y <= vat.y1; y++) for (let x = vat.x0 + 1; x < vat.x1; x++) if (hash(x, y, 31) < 0.5 - (vat.y1 - y) * 0.08) vatFront.set(x, y, STONE[7], 120);
   for (let k = 0; k < 9; k++) vatFront.set(vat.x1 - 2 - k, vat.y0 + 14 + Math.round(k * 0.6 + Math.sin(k) * 0.6), GLASS.lit, 200);
+  // The jar's: a streak down its west side and over its shoulder, a fainter one east.
+  for (let y = jTop + 4; y < jf - 6; y++) { vatFront.set(jx - 4, y, GLASS.spec, 130); vatFront.set(jx + 4, y, GLASS.lit, 60); }
+  for (const x of [jx - 3, jx - 2]) vatFront.set(x, jTop + 2, GLASS.spec, 130);
   // The disc's edge rows hold no inside: drop the gaps they leave.
   return { body: r, vatFront, tube, flask: flaskInside.filter(row => row) };
+}
+
+/** The governor's frames: half turns (its two balls swap places each half), and spreads, from at rest to flung out. */
+export const GOVERNOR = { turns: 12, spreads: 6, w: 17, h: 21 };
+
+/**
+ * The governor, `[spread][turn]`: a spindle under a brass knob, two arms hung from its top with a brass ball on each,
+ * and the sleeve their links ride on, rising as the balls fly out. Drawn far to near, so the nearer ball and arm pass
+ * over the spindle and the farther behind it.
+ */
+export function governorFrames(): Raster[][] {
+  const { turns, spreads, w, h } = GOVERNOR, cx = (w - 1) / 2, py = 3, len = 7;
+  return Array.from({ length: spreads }, (_, si) => Array.from({ length: turns }, (_, ti) => {
+    const r = new Raster(w, h), s = si / (spreads - 1), th = 0.2 + 0.95 * s, phi = (ti / turns) * Math.PI;
+    const sleeve = Math.round(py + 13 - 4 * s);
+    // Toward the viewer is +sin: the far ball first.
+    const balls = [phi, phi + Math.PI].map(a => ({ x: cx + len * Math.sin(th) * Math.cos(a), y: py + len * Math.cos(th), near: Math.sin(a) }))
+      .sort((a, b) => a.near - b.near);
+    const arm = (b: { x: number; y: number; near: number }) => {
+      const far = b.near < 0 ? 1 : 0;
+      // From a pixel off the pivot, which the spindle covers.
+      const l = Math.hypot(b.x - cx, b.y - py);
+      line(r, cx + (b.x - cx) / l, py + (b.y - py) / l, b.x, b.y, IRON[2 * far]);
+      line(r, b.x > cx ? cx + 1 : cx - 1, sleeve, (cx + b.x) / 2, (py + b.y) / 2, IRON[2 + far]);
+      disc(r, Math.round(b.x - 1.5), Math.round(b.y - 1.5), 4, (_x, _y, u, v) => GOLD[(u + v < 0 ? 1 : 2) + far]);
+    };
+    arm(balls[0]);
+    for (let y = py - 1; y < h; y++) r.set(cx, y, IRON[1]);
+    for (let x = cx - 1; x <= cx + 1; x++) { r.set(x, 1, GOLD[2]); r.set(x, sleeve, GOLD[2]); r.set(x, sleeve + 1, GOLD[3]); }
+    r.set(cx, 0, GOLD[2]);
+    arm(balls[1]);
+    return r;
+  }));
+}
+
+/** The boiler dial's needle at `n` angles across the main gauge's swing: a dark line one pixel per step. */
+export function dialNeedles(n: number): Raster[] {
+  const d = MACHINE.dial.d, c = (d - 1) / 2, len = c - 1.6;
+  return Array.from({ length: n }, (_, k) => {
+    const a = -GAUGE_SWING + (2 * GAUGE_SWING * k) / (n - 1), r = new Raster(d, d);
+    line(r, c, c, c + Math.sin(a) * len, c - Math.cos(a) * len, DARK[3]);
+    return r;
+  });
+}
+
+/** A console lamp lit, 2 by 2, in its ramp: its top row the paler. */
+export function consoleLamp(ramp: 'amber' | 'green' | 'red'): Raster {
+  const [hi, lo] = ramp === 'amber' ? [AMBER[5], AMBER[4]] : ramp === 'green' ? [GREEN[5], GREEN[4]] : [TERRA[0], TERRA[1]];
+  const r = new Raster(2, 2);
+  for (let x = 0; x < 2; x++) { r.set(x, 0, hi); r.set(x, 1, lo); }
+  return r;
+}
+
+/** The fire behind the firebox grate, the door's size: amber in the slots, hotter low down where the coals are. */
+export function fireGrate(): Raster {
+  const fb = MACHINE.firebox, r = new Raster(fb.x1 - fb.x0 + 1, fb.y1 - fb.y0 + 1);
+  GRATE.forEach((k, i) => {
+    for (let x = 3; x <= r.w - 4; x++) for (const dy of [0, 1]) r.set(x, k + dy, i === GRATE.length - 1 && dy ? AMBER[5] : AMBER[dy ? 4 : 3]);
+  });
+  return r;
+}
+
+/** The jar's orb lit: a violet ball, palest to its upper west. */
+export function orbLit(): Raster {
+  const d = MACHINE.jar.orb.d, r = new Raster(d, d);
+  disc(r, 0, 0, d, (_x, _y, u, v) => at(VIOLET, 4.6 - Math.max(0, u + v) * 1.2));
+  return r;
 }
 
 /** How far the gauge's needle swings either side of straight up, radians: 50% is straight up. */
@@ -572,38 +823,78 @@ export function gaugeAngle(rate: number): number {
   return Math.max(-1, Math.min(1, t)) * GAUGE_SWING;
 }
 
-/** A gear `d` across with `teeth` (a multiple of 4), turned `turn` of a tooth: brass, a hub and four holes. */
-export function gearFrames(d: number, teeth: number, n: number, ramp: number[]): Raster[] {
-  teeth = ringCount(teeth);
-  const c = (d - 1) / 2, outer = d / 2 - 0.25, root = outer - 2.5, pitch = (2 * Math.PI) / teeth;
-  return Array.from({ length: n }, (_, k) => {
-    const turn = (k / n) * pitch, r = new Raster(d, d);
-    const inside = (x: number, y: number) => {
-      let hits = 0;
-      // Four samples a pixel, so a tooth's flanks fall on whole pixels as its shape turns.
-      for (const [sx, sy] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {
-        const px = x + sx - 0.5 - c, py = y + sy - 0.5 - c, rr = Math.hypot(px, py), a = Math.atan2(py, px) - turn;
-        const f = (((a / pitch) % 1) + 1) % 1, tooth = Math.abs(f - 0.5) < 0.24;
-        // Four holes through the web on big gears, turning with it.
-        const hole = d > 24 && [0, 1, 2, 3].some(j => {
-          const ha = turn + Math.PI / 4 + (j * Math.PI) / 2;
-          return Math.hypot(px - Math.cos(ha) * c * 0.5, py - Math.sin(ha) * c * 0.5) < c * 0.17;
-        });
-        if (rr <= (tooth ? outer : root) && rr > 1.6 && !hole) hits++;
-      }
-      return hits >= 2;
+/**
+ * A gear of a meshing pair turning through one period of its symmetry (a tooth, or with holes the teeth between two
+ * holes), `n` frames a tooth: brass lit from the upper west, a hub, a groove inside the teeth, and its holes.
+ * Frame k is turned k / n of a tooth from the gear's phase, its way, so the period loops without a seam. Each hole is
+ * one stamp placed on whole pixels, so it keeps its shape at every angle.
+ */
+export function gearFrames(g: Gear, n: number, ramp: number[]): Raster[] {
+  const { d, r: R, teeth } = g, c = (d - 1) / 2, pitch = (2 * Math.PI) / teeth, arc = R * pitch;
+  const outer = R + ADDENDUM, root = R - DEDENDUM, period = g.holes ? teeth / g.holes : 1;
+  // The holes ring the web between the hub and the groove.
+  const rh = (root + 2) / 2, groove = root - 1.2;
+  return Array.from({ length: n * period }, (_, k) => {
+    const turn = g.phase + (g.dir * k * pitch) / n, r = new Raster(d, d);
+    /** Within the gear's outline at (px, py) from the axle: the web, or a tooth (tapered, a gap's middle at 0). */
+    const body = (px: number, py: number) => {
+      const rr = Math.hypot(px, py);
+      if (rr <= root) return true;
+      if (rr > outer) return false;
+      const f = ((((Math.atan2(py, px) - turn) / pitch) % 1) + 1) % 1;
+      return Math.abs(f - 0.5) * pitch * rr < arc / 4 - BACKLASH / 2 - (rr - R) * FLANK;
     };
+    const solid = new Uint8Array(d * d);
+    for (let y = 0; y < d; y++) for (let x = 0; x < d; x++) {
+      // Covered by half its area, on a 4 by 4 grid, so flanks fall on whole pixels evenly as the shape turns.
+      let hits = 0;
+      for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) hits += +body(x + (i + 0.5) / 4 - 0.5 - c, y + (j + 0.5) / 4 - 0.5 - c);
+      solid[y * d + x] = +(hits >= 8);
+    }
+    // No spurs: a pixel held by one neighbour (a tooth's tip caught by a corner) goes.
+    const held = (x: number, y: number) => +(solid[y * d + x - 1] === 1) + +(solid[y * d + x + 1] === 1) + +(y > 0 && solid[(y - 1) * d + x] === 1) + +(y < d - 1 && solid[(y + 1) * d + x] === 1);
+    for (let y = 0; y < d; y++) for (let x = 0; x < d; x++) if (solid[y * d + x] && held(x, y) < 2) solid[y * d + x] = 0;
+    // The holes: a round stamp 5 across, on the pixel nearest each hole's middle.
+    for (let j = 0; j < g.holes; j++) {
+      const ha = turn + (Math.PI / g.holes) * (1 + 2 * j);
+      const hx = c + Math.round(rh * Math.cos(ha)), hy = c + Math.round(rh * Math.sin(ha));
+      for (let v = -2; v <= 2; v++) for (let u = -2; u <= 2; u++) if (Math.abs(u) + Math.abs(v) < 4) solid[(hy + v) * d + hx + u] = 0;
+    }
+    const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < d && y < d && solid[y * d + x] === 1;
+    const edge = (x: number, y: number) => inside(x, y) && !(inside(x - 1, y) && inside(x + 1, y) && inside(x, y - 1) && inside(x, y + 1));
+    const tones = new Int8Array(d * d).fill(-1);
     for (let y = 0; y < d; y++) for (let x = 0; x < d; x++) {
       if (!inside(x, y)) continue;
-      const px = x - c, py = y - c, rr = Math.hypot(px, py);
-      const edge = !(inside(x - 1, y) && inside(x + 1, y) && inside(x, y - 1) && inside(x, y + 1));
-      // Lit from the upper west: the rim by its facing, the web flat, a groove ring.
-      const facing = rr > 0 ? (-px - py) / (rr * Math.SQRT2) : 0;
-      const tone = edge ? (facing > 0.2 ? 1 : facing < -0.3 ? 4 : 3) : Math.abs(rr - root + 1.2) < 0.6 ? 3 : Math.abs(rr - 3.2) < 0.6 ? 1 : 2;
-      r.set(x, y, at(ramp, tone));
+      const rr = Math.hypot(x - c, y - c);
+      if (!edge(x, y)) {
+        tones[y * d + x] = Math.abs(rr - groove) < 0.6 ? 3 : Math.abs(rr - 3.2) < 0.6 ? 1 : 2;
+        continue;
+      }
+      // An edge lit by how it faces the upper west, its facing taken from the open pixels round it: rim, teeth and
+      // holes alike, whatever the angle.
+      let nx = 0, ny = 0;
+      for (let v = -2; v <= 2; v++) for (let u = -2; u <= 2; u++) if ((u || v) && !inside(x + u, y + v)) { nx += u / (u * u + v * v); ny += v / (u * u + v * v); }
+      const facing = (-nx - ny) / (Math.hypot(nx, ny) * Math.SQRT2 || 1);
+      tones[y * d + x] = facing > 0.2 ? 1 : facing < -0.3 ? 4 : 3;
     }
-    // The hub's pin.
-    r.set(Math.floor(c), Math.floor(c), DARK[3]);
+    for (let y = 0; y < d; y++) for (let x = 0; x < d; x++) {
+      let t = tones[y * d + x];
+      if (t < 0) continue;
+      // A lone pixel of its tone on the rim (where the light turns, or a tooth's corner) takes its neighbours' along it.
+      if (edge(x, y)) {
+        const near: number[] = [], along: number[] = [];
+        for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) {
+          if (!(u || v) || !inside(x + u, y + v)) continue;
+          near.push(tones[(y + v) * d + x + u]);
+          if (edge(x + u, y + v)) along.push(tones[(y + v) * d + x + u]);
+        }
+        const from = along.length ? along : near, count = (k: number) => from.filter(n => n === k).length;
+        if (!near.includes(t)) t = [1, 3, 4].reduce((best, k) => (count(k) > count(best) ? k : best), from[0] ?? t);
+      }
+      r.set(x, y, at(ramp, t));
+    }
+    // The axle in its bore.
+    for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) r.set(c + u, c + v, u || v ? DARK[2] : DARK[4]);
     return r;
   });
 }

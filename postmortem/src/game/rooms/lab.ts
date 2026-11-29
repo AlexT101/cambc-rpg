@@ -6,8 +6,8 @@ import { clamp, hash, valueNoise } from '../noise';
 import { canvasTexture, Raster } from '../pixelart';
 import { Tile, World, type Entity } from '../world';
 import {
-  AMBER, arc, barrel, crate, GAUGE_SWING, gaugeAngle, GEM, gearFrames, GREEN, hangingLamp, lampBulb, leverFrames, machine, MACHINE, needleFrames,
-  pistonRod, teslaCoil, VIOLET, carboy, gasCylinder, type Glowing,
+  AMBER, arc, barrel, consoleLamp, crate, dialNeedles, fireGrate, GAUGE_SWING, gaugeAngle, GEM, gearFrames, GOVERNOR, governorFrames, GREEN,
+  hangingLamp, lampBulb, leverFrames, machine, MACHINE, needleFrames, orbLit, pistonRod, teslaCoil, VIOLET, carboy, gasCylinder, type Glowing,
 } from './apparatus';
 import { BRONZE, DARK, GOLD } from './amphitheatre';
 import type { RoomContext, RoomScene } from './index';
@@ -22,7 +22,7 @@ import { middle, placeX } from './props';
  * gems' essence boils in its vat and runs down a coiled tube into a flask, the gauge's needle swings to the result)
  * and then shows one change we tested, with the win rate it scored: a clean finish for a change that won, a sputter
  * and a puff of smoke for one that didn't. Always dark: the light map (`night.ts`) takes its light from hanging
- * lamps, the vat, the glowing liquids in the glassware and a Tesla coil's sparks.
+ * lamps, the vat, the glowing liquids in the glassware, a Tesla coil's sparks, and the machine's fire, orb and lamps.
  */
 
 /** World pixels an art pixel. */
@@ -30,6 +30,8 @@ const PX = B / P;
 
 /** Seconds the machine runs before it shows its result, and settles after. */
 const RUN = 1.9, SETTLE = 1.2;
+/** Frames a tooth of the gears turns through. */
+const GEAR_FRAMES = 12;
 /** The machine's foot (its body's bottom row) on the screen, and its body's top-left there, art pixels. */
 const FOOT = 197, MX0 = placeX(CW / 2, MACHINE.w) - middle(MACHINE.w), MY0 = FOOT - (MACHINE.h - 1);
 /** The coil's foot, art pixels. */
@@ -41,6 +43,8 @@ const COIL = { x: 262, foot: 171 };
  */
 interface Light { x: number; gy: number; z: number; power: number; half: number; reach: number; color: number[] }
 const WARM = FIRE_DEEP.map((v, k) => (v + FIRE_HOT[k]) / 2), PINK = [1, 0.5, 0.92], DAY = [0.86, 0.92, 1], SPARK = [0.75, 0.8, 1];
+/** The essence gone bad in a dud, by the same steps as `GEM`: a dull, sooty mauve. */
+const MURK = [0x1d151d, 0x2b1f29, 0x3e2c37, 0x523b45, 0x6c5258];
 /** The lab's ambient at full share: a cold, dim slate. */
 const AMBIENT = [0.2, 0.22, 0.29];
 /** The hanging lamps: where each hangs (its bulb's ground point and height), and whether it's the one going bad. */
@@ -235,9 +239,13 @@ export function buildLab(ctx: RoomContext): RoomScene {
   sorted.addChild(bubbleLayer);
   part(m.vatFront.texture(), 0, 0, 0, 0, 3);
   const gears = MACHINE.gears.map((g, k) => {
-    const frames = gearFrames(g.d, g.teeth, 12, k ? GOLD : BRONZE).map(r => r.texture());
-    const s = part(frames[0], (g.d - 1) / 2, (g.d - 1) / 2, g.x, g.y, 4);
-    return { s, frames, teeth: g.teeth, dir: k ? -1 : 1 };
+    const rasters = gearFrames(g, GEAR_FRAMES, k ? GOLD : BRONZE), c = (g.d - 1) / 2;
+    // Lit as the body it stands on, where it overhangs the boiler too (else the wall's light falls on it there).
+    const reach = new Raster(g.d, g.d);
+    for (const r of rasters) for (let y = 0; y < g.d; y++) for (let x = 0; x < g.d; x++) if (r.get(x, y) >= 0) reach.set(x, y, 0);
+    standUp(room, reach, MX0 + g.x - c, MY0 + g.y - c, FOOT);
+    const frames = rasters.map(r => r.texture());
+    return { s: part(frames[0], c, c, g.x, g.y, 4), frames };
   });
   const rod = part(pistonRod(18).texture(), 4, 0, MACHINE.piston.x, MACHINE.piston.y0 - 4, 0.5);
   const needles = needleFrames(61).map(r => r.texture()), g = MACHINE.gauge;
@@ -250,6 +258,24 @@ export function buildLab(ctx: RoomContext): RoomScene {
     on.alpha = 0;
     return { l, on, level: 0 };
   });
+  // The boiler's governor turning on its dome, its dial's needle, the water in its sight glass; the console's lamps;
+  // the orb in the bell jar; the fire behind the firebox grate.
+  const govFrames = governorFrames().map(row => row.map(r => r.texture()));
+  const governor = part(govFrames[0][0], (GOVERNOR.w - 1) / 2, GOVERNOR.h - 1, MACHINE.governor.x, MACHINE.governor.y, 4);
+  const dv = MACHINE.dial, dialTex = dialNeedles(31).map(r => r.texture());
+  const dial = part(dialTex[0], (dv.d - 1) / 2, (dv.d - 1) / 2, dv.x, dv.y, 4);
+  const sv = MACHINE.sight, sight = new Painted(sv.x1 - sv.x0 + 1, sv.y1 - sv.y0 + 1);
+  part(sight.texture, 0, 0, sv.x0, sv.y0, 1);
+  const consoleLamps = MACHINE.console.lamps.map(l => {
+    const t = consoleLamp(l.ramp).texture(), s = part(t, 0, 0, l.x, MACHINE.console.y, 4);
+    s.alpha = 0;
+    return { l, t, s, level: 0 };
+  });
+  const jo = MACHINE.jar.orb, orbTex = orbLit().texture();
+  // Under the jar's glass.
+  const orb = part(orbTex, (jo.d - 1) / 2, (jo.d - 1) / 2, jo.x, jo.y, 2);
+  const fb = MACHINE.firebox, grateTex = fireGrate().texture();
+  const grate = part(grateTex, 0, 0, fb.x0, fb.y0, 1);
 
   // ------------------------------------------------ light
   const lights: Light[] = [];
@@ -307,6 +333,26 @@ export function buildLab(ctx: RoomContext): RoomScene {
   coilPool.pool.tint = 0xb8c4ff;
   coilPool.pool.position.set(COIL.x, COIL.foot - 10);
   coilPool.pool.alpha = 0;
+  /** A part of the machine lighting itself over the dark, with a pool of its light `dy` under it. */
+  const selfLit = (t: Texture, ax: number, ay: number, x: number, y: number, pool: Texture, tint: number, dy: number) => {
+    const l = night.lamp(pool, t);
+    l.core!.anchor.set(ax / t.width, ay / t.height);
+    l.core!.position.set(MX0 + x, MY0 + y);
+    l.pool.tint = tint;
+    l.pool.position.set(MX0 + x, MY0 + y + dy);
+    return { pool: l.pool, core: l.core! };
+  };
+  const lampPool = glowTexture(6, 4, 3, 1.4);
+  // The governor stands up in the dark above the light's reach: lit a little by its own colour, so it reads.
+  const govLight = selfLit(govFrames[0][0], (GOVERNOR.w - 1) / 2, GOVERNOR.h - 1, MACHINE.governor.x, MACHINE.governor.y, lampPool, 0, 0);
+  govLight.core.alpha = 0.4; govLight.pool.alpha = 0;
+  const consoleLights = consoleLamps.map(c =>
+    selfLit(c.t, 0, 0, c.l.x, MACHINE.console.y, lampPool, c.l.ramp === 'amber' ? 0xffb347 : c.l.ramp === 'green' ? 0x9cff8a : 0xff6a4a, 2));
+  const orbLight = selfLit(orbTex, (jo.d - 1) / 2, (jo.d - 1) / 2, jo.x, jo.y, glowTexture(14, 10, 4, 1.4), 0xa3b0ff, 4);
+  const sightLight = selfLit(sight.texture, 0, 0, sv.x0, sv.y0, glowTexture(6, 14, 3, 1.4), 0x9cff8a, 14);
+  const fireLight = selfLit(grateTex, 0, 0, fb.x0, fb.y0, glowTexture(Math.round(1.4 * P), Math.round(0.8 * P), 5, 1.4), 0xff9040, 0);
+  // The fire's light falls on the deck before the door.
+  fireLight.pool.position.set(MX0 + (fb.x0 + fb.x1 + 1) / 2, FOOT + 6);
   const burst = night.lamp(glowTexture(Math.round(3.4 * P), Math.round(2.4 * P), 6, 1.6));
   burst.pool.position.set(Math.round(vatX), FOOT - 30);
   burst.pool.alpha = 0;
@@ -348,7 +394,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
   const bubbles: { s: Sprite; x: number; y: number; vy: number; phase: number }[] = [];
   const sparks: { s: Sprite; x: number; y: number; vx: number; vy: number; age: number; life: number }[] = [];
   const smokeFrames = [0, 1, 2, 3].map(r => atlases.sprite('effects', 'smoke', r));
-  const puffs: { s: Sprite; x: number; y: number; vx: number; vy: number; age: number; life: number; grow: number }[] = [];
+  const puffs: { s: Sprite; x: number; y: number; vx: number; vy: number; age: number; life: number; grow: number; size: number; alpha: number }[] = [];
   const arcs: { s: Sprite; light: { pool: Sprite; core: Sprite | null }; age: number; life: number }[] = [];
   const arcGlow = glowTexture(16, 12, 4, 1.4);
   const spark = (x: number, y: number, n: number, speed: number, colour = 0xfff1c4) => {
@@ -361,13 +407,20 @@ export function buildLab(ctx: RoomContext): RoomScene {
       sparks.push({ s, x, y, vx: Math.cos(a) * speed * (0.4 + Math.random()), vy: Math.sin(a) * speed * (0.5 + Math.random()), age: 0, life: 0.35 + Math.random() * 0.4 });
     }
   };
-  const puff = (x: number, y: number, n: number, dark: boolean) => {
+  /** Puffs of smoke: black from a dud, white for a success, a faint wisp from the stack, steam from the whistle. */
+  const puff = (x: number, y: number, n: number, kind: 'dark' | 'white' | 'wisp' | 'steam') => {
+    const steam = kind === 'steam', wisp = kind === 'wisp';
     for (let k = 0; k < n; k++) {
       const f = smokeFrames[k % smokeFrames.length], s = new Sprite(f.texture);
       s.anchor.set(0.5);
-      s.tint = dark ? 0x3a3640 : 0xd8d4e0;
+      s.tint = kind === 'dark' ? 0x3a3640 : wisp ? 0x8c8896 : steam ? 0xeef0f6 : 0xd8d4e0;
       night.effects.addChild(s);
-      puffs.push({ s, x: x + (Math.random() - 0.5) * 6, y, vx: (Math.random() - 0.5) * 8, vy: -14 - Math.random() * 14, age: -k * 0.06, life: 1.1 + Math.random() * 0.6, grow: dark ? 1.2 : 0.8 });
+      puffs.push({
+        s, x: x + (Math.random() - 0.5) * (steam ? 2 : 6), y, vx: steam ? -10 - Math.random() * 10 : (Math.random() - 0.5) * 8,
+        vy: wisp ? -7 - Math.random() * 5 : -14 - Math.random() * 14, age: -k * 0.06,
+        life: steam ? 0.45 + Math.random() * 0.25 : wisp ? 2 + Math.random() * 0.8 : 1.1 + Math.random() * 0.6,
+        grow: kind === 'dark' ? 1.2 : steam ? 0.5 : 0.8, size: steam ? 0.4 : wisp ? 0.5 : 0.7, alpha: wisp ? 0.3 : steam ? 0.6 : 0.85,
+      });
     }
   };
   /** An arc between two art points, lit over the dark for its short life. */
@@ -386,10 +439,13 @@ export function buildLab(ctx: RoomContext): RoomScene {
   // ------------------------------------------------ running it
   const bag = new ChangeBag();
   let run: { at: number; change: Change; pass: boolean; shown: boolean; banged: boolean; puffed: boolean } | null = null;
-  let settleAt = -1;
+  let settleAt = -1, settledPass = true;
   /** Turned so far (in teeth of the big gear), how fast now; the piston's phase; the needle's angle and speed. */
   let turned = 0, phase = 0, needleA = -GAUGE_SWING, needleV = 0, lastLevel = -1, lastFront = -2, lastFill = -2, lastMurk = -1;
   let nextArc = 2, nextSpark = 3, nextBubble = 0;
+  /** The governor's turn (in half turns) and spread; the dial's needle and its speed; the sight glass's bubbles. */
+  let govTurn = 0, govSpread = 0, dialA = -GAUGE_SWING, dialV = 0, nextSteam = 0, nextWisp = 1, nextSightBubble = 0, lastSight = '';
+  const sightBubbles: { x: number; y: number; vy: number }[] = [];
 
   /** Repaints the liquid: the vat filled to `level` rows, the tube up to `front` (0 to 1) from `tail`, the flask `fill` full. */
   const paintLiquid = (level: number, tail: number, front: number, fill: number, murk: number) => {
@@ -404,8 +460,10 @@ export function buildLab(ctx: RoomContext): RoomScene {
     const n = m.tube.length, a = Math.floor(tail * n), b = Math.floor(front * n);
     for (let k = a; k < b; k++) { const [x, y] = m.tube[k]; liquid.set(x, y, k > b - 3 ? GEM[5] : GEM[4]); }
     const rows = m.flask.length, filled = Math.round(fill * (rows - 9));
-    const ramp = murk > 0.5 ? [GEM[0], GEM[1], DARK[0], GEM[1], GEM[2]] : GEM;
-    for (let k = 0; k < filled; k++) for (const [x, y] of m.flask[k]) liquid.set(x, y, k === filled - 1 ? ramp[4] : ramp[x < MACHINE.flask.x - 2 ? 3 : 2]);
+    // Shaded the same way clear or murky (lit on the west, its surface palest); a dud clouds it through in a dither.
+    for (let k = 0; k < filled; k++) for (const [x, y] of m.flask[k]) {
+      liquid.set(x, y, (murk > bayer(x, y) ? MURK : GEM)[k === filled - 1 ? 4 : x < MACHINE.flask.x - 2 ? 3 : 2]);
+    }
     liquid.flush();
   };
 
@@ -431,13 +489,13 @@ export function buildLab(ctx: RoomContext): RoomScene {
       return true;
     },
     dismissed() {
-      if (run?.shown) { settleAt = ctx.time(); run = null; }
+      if (run?.shown) { settleAt = ctx.time(); settledPass = run.pass; run = null; }
     },
     focus() {
       // The view leans toward the machine while it works, and eases back once it settles.
       const t = ctx.time();
       const w = run ? smooth((t - run.at) / 0.6) : settleAt >= 0 ? 1 - smooth((t - settleAt) / SETTLE) : 0;
-      return w > 0 ? { x: (MX0 + MACHINE.c) * PX, y: (MY0 + 70) * PX, weight: 0.4 * w } : null;
+      return w > 0 ? { x: (MX0 + MACHINE.c) * PX, y: (MY0 + MACHINE.top.y0 - 2) * PX, weight: 0.4 * w } : null;
     },
     update({ dt, time, view }) {
       const u = run ? time - run.at : Infinity, s = settleAt >= 0 ? time - settleAt : Infinity;
@@ -449,14 +507,13 @@ export function buildLab(ctx: RoomContext): RoomScene {
         if (!pass) work *= 1 - smooth((u - 1.15) / 0.12) * 0.85 + (u > 1.15 && u < 1.5 ? 0.35 * Math.max(0, Math.sin(u * 47)) : 0);
       }
 
-      // Gears and the piston.
-      turned += dt * work * 1.6 * gears[0].teeth;
+      // Gears and the piston: the gears creep round at rest, as the governor turns.
+      // At most a turn a second, a fifth of a tooth a frame at 60 Hz: much faster and the teeth seem to run backward.
+      turned += dt * (0.05 + work * 0.95) * MACHINE.gears[0].teeth;
       phase += dt * (0.4 + work * 3.4) * Math.PI * 2 * (work > 0.01 ? 1 : 0);
-      gears.forEach((gr, k) => {
-        const teeth = k ? turned * (gears[0].teeth / gr.teeth) * gr.teeth / gears[0].teeth : turned;
-        const f = ((Math.floor(teeth * 12 * gr.dir) % 12) + 12) % 12;
-        gr.s.texture = gr.frames[f];
-      });
+      // Both advance the same teeth, so they stay meshed; each one's frames run its own way.
+      const frame = Math.floor(turned * GEAR_FRAMES);
+      for (const gr of gears) gr.s.texture = gr.frames[frame % gr.frames.length];
       const stroke = Math.round((0.5 - 0.5 * Math.cos(phase)) * 10 * Math.max(work, 0));
       rod.position.y = (MY0 + MACHINE.piston.y0 - 4 - stroke) * PX;
 
@@ -483,16 +540,18 @@ export function buildLab(ctx: RoomContext): RoomScene {
         front = easeOut((u - 0.3) / 0.75);
         fill = smooth((u - 0.85) / 0.75);
         drop = smooth((u - 0.3) / 1);
-        murk = !pass && u > 1.3 ? 1 : 0;
+        // Clouding from the bang on.
+        murk = pass ? 0 : smooth((u - 1.15) / 0.35);
       } else if (settleAt >= 0) {
         const e = smooth(s / SETTLE);
-        tail = e; front = 1; fill = 1 - e; drop = 1 - e;
+        tail = e; front = 1; fill = 1 - e; drop = 1 - e; murk = settledPass ? 0 : 1;
         if (s > SETTLE) { front = 0; tail = 0; }
       }
       const level = MACHINE.vat.level + Math.round(drop * 7);
       const fq = Math.round(front * 60), tq = Math.round(tail * 60), flq = Math.round(fill * 30);
-      if (level !== lastLevel || fq !== lastFront || flq !== lastFill || tq * 100 + murk !== lastMurk) {
-        lastLevel = level; lastFront = fq; lastFill = flq; lastMurk = tq * 100 + murk;
+      const mq = tq * 100 + Math.round(murk * 16);
+      if (level !== lastLevel || fq !== lastFront || flq !== lastFill || mq !== lastMurk) {
+        lastLevel = level; lastFront = fq; lastFill = flq; lastMurk = mq;
         paintLiquid(level, tail, front, fill, murk);
       }
       liquidSprite.visible = true;
@@ -532,19 +591,81 @@ export function buildLab(ctx: RoomContext): RoomScene {
         bulbPools[n].core!.alpha = b.level;
       });
 
+      // The boiler: its governor turning slowly at rest, its balls flung out as the machine works; its dial's needle
+      // quivering low, then climbing into the red; the water in its sight glass bobbing, and boiling while it works.
+      govTurn += dt * (0.6 + work * 5);
+      govSpread += (work - govSpread) * Math.min(1, dt * 2.5);
+      governor.texture = govLight.core.texture = govFrames[Math.round(clamp(govSpread, 0, 1) * (GOVERNOR.spreads - 1))][Math.floor(govTurn * GOVERNOR.turns) % GOVERNOR.turns];
+      const pressure = 0.3 + 0.68 * work + 0.025 * Math.sin(time * 9.1) * (1 + valueNoise(time * 2.3, 8, 5));
+      dialV += ((pressure * 2 - 1) * GAUGE_SWING - dialA) * 60 * dt - dialV * 8 * dt;
+      dialA = clamp(dialA + dialV * dt, -GAUGE_SWING, GAUGE_SWING);
+      dial.texture = dialTex[Math.round(((dialA + GAUGE_SWING) / (2 * GAUGE_SWING)) * (dialTex.length - 1))];
+      const rows = sv.y1 - sv.y0 + 1;
+      const surface = Math.round(6 + Math.sin(time * 1.3) * 0.8 + valueNoise(time * 0.7, 4, 9) * 1.5 - work * 2 + Math.sin(time * 21) * work);
+      nextSightBubble -= dt * (1.2 + work * 14);
+      while (nextSightBubble <= 0) { nextSightBubble += 1; sightBubbles.push({ x: Math.floor(Math.random() * 3), y: rows - 1, vy: 7 + Math.random() * 6 }); }
+      for (let i = sightBubbles.length - 1; i >= 0; i--) {
+        const b = sightBubbles[i];
+        b.y -= b.vy * dt * (1 + work * 1.5);
+        if (b.y <= surface + 1) sightBubbles.splice(i, 1);
+      }
+      const sightKey = surface + ':' + sightBubbles.map(b => b.x + ',' + Math.round(b.y)).join(';');
+      if (sightKey !== lastSight) {
+        lastSight = sightKey;
+        sight.clear();
+        for (let y = surface; y < rows; y++) for (let x = 0; x < 3; x++) sight.set(x, y, y === surface ? GREEN[5] : GREEN[[4, 3, 2][x]]);
+        for (const b of sightBubbles) sight.set(b.x, Math.round(b.y), GREEN[5]);
+        sight.flush();
+      }
+      sightLight.pool.alpha = 0.25 + 0.1 * work;
+
+      // The console's lamps: at rest the green one breathes and the red one blinks now and then; while it works they
+      // chase along the row, then all hold for a success and stutter for a dud.
+      consoleLamps.forEach((c, k) => {
+        let want = 0;
+        if (run && u < 1.45) want = work > 0.15 && Math.floor(u * 9) % 4 === k ? 1 : 0.1;
+        else if (run) want = pass ? 1 : Math.sin(u * 31 + k * 2.3) > 0.3 ? 0.8 : 0;
+        else if (k === 1) want = 0.2 + 0.7 * smooth(0.5 + 0.5 * Math.sin(time * 1.6));
+        else if (k === 3) want = valueNoise(time * 0.8, k, 17) > 0.72 ? 0.9 : 0;
+        c.level += (want - c.level) * Math.min(1, dt * 14);
+        c.s.alpha = consoleLights[k].core.alpha = c.level;
+        consoleLights[k].pool.alpha = 0.3 * c.level;
+      });
+
+      // The orb pulses at rest, and crackles while the machine works, arcs leaping from it to the glass.
+      const glow = clamp(0.45 + 0.18 * Math.sin(time * 2.1) + 0.12 * valueNoise(time * 4, 6, 3) + (run ? 0.5 * work * (0.6 + 0.4 * Math.sin(time * 37)) : 0), 0, 1);
+      orb.alpha = orbLight.core.alpha = glow;
+      orbLight.pool.alpha = 0.35 * glow;
+      if (run && work > 0.3 && Math.random() < dt * 12 * work) {
+        const a = Math.random() * Math.PI * 2, jx = MX0 + MACHINE.jar.x;
+        zap(MX0 + jo.x, MY0 + jo.y, Math.round(jx + Math.cos(a) * 5), Math.round(MY0 + jo.y + clamp(Math.sin(a) * 7, -5, 8)), 0.05 + Math.random() * 0.04, 1.2);
+      }
+
+      // The fire behind the grate flickers, roars while it works, and flares at a dud's bang.
+      const bang = run && !pass ? 0.7 * Math.exp(-Math.max(0, u - 1.2) * 6) * smooth((u - 1.15) / 0.05) : 0;
+      const fire = clamp(0.45 * flicker(time * 0.9, 31) + 0.45 * work + bang, 0, 1);
+      grate.alpha = fireLight.core.alpha = fire;
+      fireLight.pool.alpha = 0.3 * fire;
+
+      // Steam from the whistle while it works hardest; a wisp from the stack now and then, oftener while it works.
+      nextSteam -= dt;
+      if (run && work > 0.55 && nextSteam <= 0) { nextSteam = 0.08 + Math.random() * 0.08; puff(MX0 + MACHINE.whistle.x, MY0 + MACHINE.whistle.y, 1, 'steam'); }
+      nextWisp -= dt * (1 + work * 6);
+      if (nextWisp <= 0) { nextWisp = 2.2 + Math.random() * 2.5; puff(MX0 + MACHINE.flue.x, MY0 + MACHINE.flue.y - 2, 1, 'wisp'); }
+
       // The end of a run: a clean flash and a breath of steam for a success; a bang, sparks and black smoke for a dud.
       if (run && !run.banged && u >= (pass ? 1.55 : 1.2)) {
         run.banged = true;
         const fx = MX0 + MACHINE.flue.x, fy = MY0 + MACHINE.flue.y - 2;
-        if (pass) puff(fx, fy, 3, false);
+        if (pass) puff(fx, fy, 3, 'white');
         else {
-          puff(fx, fy, 7, true);
-          puff(MX0 + 17, MY0 + MACHINE.front.y0 + 14, 3, true);
+          puff(fx, fy, 7, 'dark');
+          puff(MX0 + (fb.x0 + fb.x1 + 1) / 2, MY0 + fb.y0 + 6, 3, 'dark');
           spark(MX0 + MACHINE.electrodes[0].x + 8, MY0 + MACHINE.electrodes[0].y, 14, 70);
           ctx.shake(0.07);
         }
       }
-      if (run && !pass && !run.puffed && u >= 1.6) { run.puffed = true; puff(MX0 + MACHINE.flue.x, MY0 + MACHINE.flue.y - 2, 3, true); }
+      if (run && !pass && !run.puffed && u >= 1.6) { run.puffed = true; puff(MX0 + MACHINE.flue.x, MY0 + MACHINE.flue.y - 2, 3, 'dark'); }
       const flash = run ? (pass ? Math.exp(-Math.max(0, u - 1.55) * 4) * smooth((u - 1.45) / 0.1) : 0.6 * Math.exp(-Math.max(0, u - 1.2) * 9) * smooth((u - 1.15) / 0.05)) : 0;
       burst.pool.alpha = 0.5 * flash;
       burst.pool.tint = pass ? 0xffd0f4 : 0xffb070;
@@ -609,8 +730,8 @@ export function buildLab(ctx: RoomContext): RoomScene {
         const t = p.age / p.life;
         p.x += p.vx * dt; p.y += p.vy * dt; p.vy *= 1 - dt * 0.8;
         p.s.position.set(Math.round(p.x) * PX, Math.round(p.y) * PX);
-        p.s.scale.set((B / 40) * (0.7 + t * p.grow));
-        p.s.alpha = 0.85 * (1 - smooth(t)) * smooth(t / 0.15);
+        p.s.scale.set((B / 40) * (p.size + t * p.grow));
+        p.s.alpha = p.alpha * (1 - smooth(t)) * smooth(t / 0.15);
       }
 
       // The fighters' shadows run from the lamps.

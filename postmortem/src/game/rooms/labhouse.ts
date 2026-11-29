@@ -4,7 +4,7 @@ import { glowTexture } from '../fx/pixel';
 import { hash, valueNoise } from '../noise';
 import { Raster } from '../pixelart';
 import type { Entity } from '../world';
-import { BRONZE, DARK, GROUND_SHADOW, SLATE, STONE, TERRA } from './amphitheatre';
+import { BRONZE, DARK, GROUND_SHADOW, SLATE, STONE } from './amphitheatre';
 import { arc, GEM, GREEN, IRON } from './apparatus';
 import { WOOD } from './chamber';
 
@@ -12,8 +12,9 @@ import { WOOD } from './chamber';
  * The lab's house outdoors, at the characters' 40 art pixels a tile, painted as solids in the islands' projection and
  * lit by their sun (west, south, above) with cast shadows, as the keep and the museum's front are: a run-down stone
  * hall under a steep slate roof with slates missing and moss on it, a round tower at its west end under a copper
- * cone of slate with a lightning rod that crackles, a riveted tank at its east end with a glowing sight glass, a crooked brick
- * chimney, one window lit pink from inside and one boarded up, and the door ajar.
+ * cone of slate with a lightning rod that crackles, a riveted tank at its east end with a glowing sight glass, a slim flue
+ * turret rising behind the roof (fumes seeping green through its vent under a small slate cone), one window lit pink
+ * from inside and one boarded up, and the door ajar.
  */
 export const HOUSE = { P: 40, w: 160, d: 120, oy: 96, shadowW: 270, shadowOy: 200 };
 
@@ -21,7 +22,12 @@ export const HOUSE = { P: 40, w: 160, d: 120, oy: 96, shadowW: 270, shadowOy: 20
 const TOWER = { x: 30, y: 72, r: 21, h: 86, cone: 38, eave: 24 };
 const HALL = { x0: 44, x1: 136, y0: 48, y1: 102, h: 40, ridge: 75, rise: 30 };
 const TANK = { x: 146, y: 94, r: 10, h: 40, cap: 6 };
-const CHIMNEY = { x0: 108, x1: 118, y0: 62, y1: 70, h: 92 };
+/**
+ * The flue turret behind the hall: its axis, radius and wall height; over the wall a vent (a sill, openings, then the
+ * cone's eave over them: in the projection an eave hides the rows under it as far as it overhangs, so the vent is
+ * taller than it shows), and its cone's rise and radius at the eaves. Only its top clears the roof.
+ */
+const TURRET = { x: 112, y: 36, r: 8, h: 50, vent: 8, cone: 16, eave: 9 };
 const BARREL = { x: 60, y: 109, r: 5, h: 12 };
 const DOOR = { x: 90, half: 8, spring: 21 };
 /** The hall's two windows: the west one lit, the east one boarded. Their middles, sill and arch. */
@@ -43,19 +49,23 @@ interface HouseArt {
   body: Raster; shadow: Raster;
   /** Lit openings, for their light on the ground: middle and colour, in the body's pixels. */
   windows: { x: number; y: number; colour: number }[];
-  /** The rod's ball and the chimney's mouth, in the body's pixels. */
-  rod: { x: number; y: number }; chimney: { x: number; y: number };
+  /** The rod's ball and the turret's vent (its east side, where the fumes leave), in the body's pixels. */
+  rod: { x: number; y: number }; vent: { x: number; y: number };
 }
 
-const Part = { None: 0, Base: 1, Hall: 2, Roof: 3, Tower: 4, Cone: 5, Chimney: 6, Tank: 7, Cap: 8, Step: 9, Barrel: 10 } as const;
+const Part = { None: 0, Base: 1, Hall: 2, Roof: 3, Tower: 4, Cone: 5, Turret: 6, Tank: 7, Cap: 8, Step: 9, Barrel: 10, Vent: 11, TurretCone: 12 } as const;
+
+/** A round tower's cone: its axis, its walls' top (`h`, where the cone's eave starts 2 under), rise and eave radius. */
+interface Spire { x: number; y: number; h: number; cone: number; eave: number }
+const SPIRE: Spire = TOWER, TURRET_SPIRE: Spire = { ...TURRET, h: TURRET.h + TURRET.vent };
 
 export function paintHouse(flat = false): HouseArt {
   const { w: FW, d: FD, oy: OY } = HOUSE;
   const inDisc = (x: number, gy: number, c: { x: number; y: number; r: number }) => (x + 0.5 - c.x) ** 2 + (gy + 0.5 - c.y) ** 2 < c.r * c.r;
   /** The roof's height over a ground row: from its eaves, overhanging the walls by 3, up to its ridge. */
   const roofZ = (gy: number) => HALL.h - 2 + HALL.rise * (1 - Math.abs(gy + 0.5 - HALL.ridge) / (HALL.ridge - HALL.y0 + 3));
-  /** The chimney leans east a pixel every 14 up, above the roof: it has settled. */
-  const lean = (z: number) => Math.floor(Math.max(0, z - 70) / 14);
+  const inCone = (x: number, gy: number, z: number, c: Spire) =>
+    z >= c.h - 2 && z < c.h + c.cone && inDisc(x, gy, { ...c, r: c.eave * (1 - Math.max(0, z - c.h + 0.5) / c.cone) });
   const doorway = (x: number, z: number) => {
     const d = Math.abs(x + 0.5 - DOOR.x);
     return d <= DOOR.half && z >= 3 && (z < DOOR.spring || (z - DOOR.spring + 0.5) ** 2 + d ** 2 <= DOOR.half ** 2);
@@ -63,15 +73,16 @@ export function paintHouse(flat = false): HouseArt {
   const solid = (x: number, gy: number, z: number): number => {
     if (x < 0 || x >= FW || gy < 0 || gy >= FD || z < 0) return Part.None;
     if (inDisc(x, gy, TOWER) && z < TOWER.h - 2) return Part.Tower;
-    if (z >= TOWER.h - 2 && z < TOWER.h + TOWER.cone && inDisc(x, gy, { ...TOWER, r: TOWER.eave * (1 - Math.max(0, z - TOWER.h + 0.5) / TOWER.cone) })) return Part.Cone;
+    if (inCone(x, gy, z, SPIRE)) return Part.Cone;
+    if (inDisc(x, gy, TURRET) && z < TURRET.h) return Part.Turret;
+    if (z >= TURRET.h && z < TURRET.h + TURRET.vent && inDisc(x, gy, TURRET)) return Part.Vent;
+    if (inCone(x, gy, z, TURRET_SPIRE)) return Part.TurretCone;
     if (inDisc(x, gy, TANK)) {
       if (z < TANK.h) return Part.Tank;
       const k = (z - TANK.h + 0.5) / TANK.cap;
       if (k < 1 && ((x + 0.5 - TANK.x) ** 2 + (gy + 0.5 - TANK.y) ** 2) / TANK.r ** 2 + k * k < 1) return Part.Cap;
     }
     if (inDisc(x, gy, BARREL) && z < BARREL.h) return Part.Barrel;
-    const cx = x - lean(z);
-    if (cx >= CHIMNEY.x0 && cx < CHIMNEY.x1 && gy >= CHIMNEY.y0 && gy < CHIMNEY.y1 && z < CHIMNEY.h) return Part.Chimney;
     if (x >= HALL.x0 && x < HALL.x1 && gy >= HALL.y0 && gy < HALL.y1 && z < HALL.h) {
       // The doorway, cut 3 deep under a round arch.
       if (gy >= HALL.y1 - 3 && doorway(x, z)) return Part.None;
@@ -141,6 +152,21 @@ export function paintHouse(flat = false): HouseArt {
     return -1;
   };
 
+  /**
+   * A cone's slates, shaded by its facing (in pairs of columns, as the walls), its eave a dark lip; moss low on it, and
+   * if `gone`, a few slates missing. Nothing stands high enough to shade either cone but itself, which its facing already does.
+   */
+  const slates = (c: Spire, x: number, gy: number, z: number, seed: number, gone = true) => {
+    const dx = x + 0.5 - c.x, dy = gy + 0.5 - c.y, d = Math.hypot(dx, dy) || 1, len = Math.hypot(c.cone, c.eave);
+    const pair = (Math.floor((x - (c.x - c.eave)) / 2) * 2 + 1 + (c.x - c.eave) - c.x) / c.eave, nx = Math.max(-1, Math.min(1, pair));
+    const ny = Math.sqrt(1 - nx * nx), k = c.cone / len;
+    const s = shade([nx * k, ny * k, c.eave / len], false);
+    if (z < c.h) return step(SLATE, 4 + Math.min(1, s));
+    if (!flat && gone && Math.abs(dx / d) < 0.6 && hash(Math.floor(Math.atan2(dx, dy) * 6), Math.floor(z / 5), seed) < 0.08) return DARK[2];
+    if (!flat && z < c.h + 10 && valueNoise(x / 6, z / 4, seed + 1) > 0.66) return step(LEAF, 3 + s);
+    return step(SLATE, 2 + s);
+  };
+
   const colour = (part: number, x: number, gy: number, z: number, top: boolean): number => {
     switch (part) {
       case Part.Base: case Part.Step:
@@ -169,18 +195,27 @@ export function paintHouse(flat = false): HouseArt {
         const c = Math.abs(side) > 0.45 ? 0 : coursed(u + 40, z, 72);
         return step(STONE, 3 + s + c + grime(u, z, TOWER.h));
       }
-      case Part.Cone: {
-        // Slates shaded by the cone's facing (in pairs of columns, as the walls), its eave a dark lip; moss low on it,
-        // a few slates gone.
-        const dx = x + 0.5 - TOWER.x, dy = gy + 0.5 - TOWER.y, d = Math.hypot(dx, dy) || 1, len = Math.hypot(TOWER.cone, TOWER.eave);
-        const pair = (Math.floor((x - (TOWER.x - TOWER.eave)) / 2) * 2 + 1 + (TOWER.x - TOWER.eave) - TOWER.x) / TOWER.eave, nx = Math.max(-1, Math.min(1, pair));
-        const ny = Math.sqrt(1 - nx * nx), k = TOWER.cone / len;
-        // Nothing stands high enough to shade it but itself, which its facing already does.
-        const s = shade([nx * k, ny * k, TOWER.eave / len], false);
-        if (z < TOWER.h) return step(SLATE, 4 + Math.min(1, s));
-        if (!flat && Math.abs(dx / d) < 0.6 && hash(Math.floor(Math.atan2(dx, dy) * 6), Math.floor(z / 5), 85) < 0.08) return DARK[2];
-        if (!flat && z < TOWER.h + 10 && valueNoise(x / 6, z / 4, 86) > 0.66) return step(LEAF, 3 + s);
-        return step(SLATE, 2 + s);
+      case Part.Cone: return slates(SPIRE, x, gy, z, 85);
+      // Too small for a gap in its slates to read as one.
+      case Part.TurretCone: return slates(TURRET_SPIRE, x, gy, z, 87, false);
+      case Part.Turret: {
+        const { n, u, side } = round(x, gy, TURRET), s = shade(n, shadowed(x, gy, top ? z + 1 : z));
+        if (top) return step(STONE, 3 + s);
+        // Soot run down from the vent in streaks.
+        const soot = !flat && z > TURRET.h - 16 && valueNoise(u / 2, z / 14, 89) > 0.55 ? 1 : 0;
+        // Too narrow for blocks to read: its courses only, one tone all round, so their steps over the curve don't
+        // break them where the shading steps.
+        if (z % 6 === 5 && Math.abs(side) < 0.8) return STONE[6];
+        return step(STONE, 3 + s + soot);
+      }
+      case Part.Vent: {
+        // Louvres: iron slats over a sill, the gaps between them lit green by the fumes inside, brightest low and in
+        // the middle, dimmer toward the sides, which face away.
+        const { n } = round(x, gy, TURRET), s = shade(n, shadowed(x, gy, z)), k = z - TURRET.h, dx = Math.abs(x + 0.5 - TURRET.x);
+        // Its sides, turned edge-on, are its frame.
+        if (k % 2 === 0 || dx > 5) return step(IRON, (k ? 2 : 3) + s);
+        if (flat) return GREEN[3];
+        return GREEN[(k === 1 ? 4 : 3) - (dx < 3 ? 0 : 1)];
       }
       case Part.Roof: {
         // Slates in rows along the slope, staggered; a few gone, showing the dark under them and a lath; moss on the
@@ -203,18 +238,6 @@ export function paintHouse(flat = false): HouseArt {
         if (!flat && valueNoise(x / 9, gy / 5, 75) + (gy > HALL.y1 - 10 ? 0.22 : 0) > 0.86) return step(LEAF, 3 + s);
         const joint = (!top && gy % 3 === 0) || (x + (row % 2 ? 4 : 0)) % 8 === 0;
         return step(SLATE, 2 + s + (joint ? 1 : 0));
-      }
-      case Part.Chimney: {
-        const s = shade(top ? [0, 0, 1] : [0, 1, 0], shadowed(x, gy, top ? z + 1 : z));
-        // Its mouth: a rim of brick round the dark flue.
-        if (top) {
-          const cx = x - lean(z);
-          return cx === CHIMNEY.x0 || cx === CHIMNEY.x1 - 1 || gy === CHIMNEY.y0 || gy === CHIMNEY.y1 - 1 ? step(TERRA, 2 + s) : DARK[3];
-        }
-        // Brick, sooty at the top.
-        if (z > CHIMNEY.h - 5) return step(DARK, 0);
-        const course = Math.floor(z / 3), joint = z % 3 === 2 || (x - lean(z) + (course % 2 ? 3 : 0)) % 6 === 0;
-        return step(TERRA, 2 + s + (joint ? 2 : 0));
       }
       case Part.Tank: {
         // Riveted iron, hooped; rust weeping from the rivets; a sight glass of green on its south-west.
@@ -287,6 +310,9 @@ export function paintHouse(flat = false): HouseArt {
     if (Math.hypot(x + 0.5, y + 0.5) > ROD.ball) continue;
     body.set(rx + x, by + y, x + y < -2 ? BRONZE[0] : x + y < 1 ? BRONZE[1] : BRONZE[3]);
   }
+  // A finial on the turret's cone: an iron spike, lit on its west.
+  const tx = TURRET.x, tTop = OY + TURRET.y - (TURRET_SPIRE.h + TURRET.cone) + 1;
+  for (let k = 0; k < 5; k++) { body.set(tx - 1, tTop - k, IRON[1]); body.set(tx, tTop - k, IRON[3]); }
 
   const shadow = new Raster(HOUSE.shadowW, HOUSE.shadowOy + FD + 2);
   for (let sy = 0; sy < shadow.h; sy++) for (let x = 0; x < shadow.w; x++) {
@@ -302,11 +328,11 @@ export function paintHouse(flat = false): HouseArt {
       { x: DOOR.x + 4, y: OY + HALL.y1 + 8, colour: 0xff70dc },
     ],
     rod: { x: rx, y: by },
-    chimney: { x: (CHIMNEY.x0 + CHIMNEY.x1) / 2 + lean(CHIMNEY.h), y: OY + CHIMNEY.y0 - CHIMNEY.h - 1 },
+    vent: { x: TURRET.x + TURRET.r - 2, y: OY + TURRET.y + TURRET.r - 1 - (TURRET.h + 2) },
   };
 }
 
-let houseArt: { body: Texture; shadow: Texture; glow: Texture; puff: Texture; arcs: { t: Texture; x: number; y: number }[]; art: HouseArt } | undefined;
+let houseArt: { body: Texture; shadow: Texture; glow: Texture; puff: Texture; ventGlow: Texture; arcs: { t: Texture; x: number; y: number }[]; art: HouseArt } | undefined;
 
 /** A sprite of the building's art pixels, its anchor at texel (ax, ay). */
 function sprite(t: Texture, ax: number, ay: number): Sprite {
@@ -317,8 +343,8 @@ function sprite(t: Texture, ax: number, ay: number): Sprite {
 }
 
 /**
- * The lab's house on its footprint, its cast shadow, and its motion: smoke from the chimney, the pink windows'
- * light breathing on the ground, and now and then the rod crackling, arcs from its ball down to its coils and cone.
+ * The lab's house on its footprint, its cast shadow, and its motion: fumes from the turret's vent, its green glow and
+ * the pink windows' light breathing, and now and then the rod crackling, arcs from its ball down to its coils and cone.
  */
 export function labHouse(e: Entity): { body: Container; shadow: Container; update(time: number): void } {
   if (!houseArt) {
@@ -329,7 +355,7 @@ export function labHouse(e: Entity): { body: Container; shadow: Container; updat
       const w = Math.abs(dx) + 9, x0 = dx < 0 ? w - 5 : 4, r = arc(w, dy + 6, x0, 2, x0 + dx, dy + 2, 91 + k, 2);
       return { t: r.texture(), x: h.rod.x - x0, y: h.rod.y - 2 };
     });
-    houseArt = { body: h.body.texture(), shadow: h.shadow.texture(), glow: glowTexture(20, 9, 3, 1.4), puff: glowTexture(4, 3, 2, 1.2), arcs, art: h };
+    houseArt = { body: h.body.texture(), shadow: h.shadow.texture(), glow: glowTexture(20, 9, 3, 1.4), puff: glowTexture(4, 3, 2, 1.2), ventGlow: glowTexture(11, 5, 3, 1.4), arcs, art: h };
   }
   const a = houseArt, h = a.art, K = B / HOUSE.P, body = new Container(), shadow = new Container();
   body.addChild(sprite(a.body, 0, HOUSE.oy));
@@ -345,11 +371,19 @@ export function labHouse(e: Entity): { body: Container; shadow: Container; updat
     shadow.addChild(g);
     return g;
   });
-  // Smoke from the chimney: a few soft puffs rising and drifting east, each on the art grid.
+  // The vent's glow, breathing with the fumes.
+  const vent = new Sprite(a.ventGlow);
+  vent.anchor.set(0.5);
+  vent.scale.set(K);
+  vent.tint = 0x9cff8a;
+  vent.blendMode = 'add';
+  vent.position.set((TURRET.x - 0.5) * K, (h.vent.y + 0.5 - HOUSE.oy) * K);
+  body.addChild(vent);
+  // Fumes from the vent: a few soft puffs rising and drifting east, each on the art grid.
   const puffs = Array.from({ length: 5 }, (_, k) => {
     const s = new Sprite(a.puff);
     s.anchor.set(0.5);
-    s.tint = 0x8a8594;
+    s.tint = 0x8a9088;
     body.addChild(s);
     return { s, phase: k / 5 };
   });
@@ -375,11 +409,12 @@ export function labHouse(e: Entity): { body: Container; shadow: Container; updat
     update(time) {
       for (const p of puffs) {
         const t = (time * 0.22 + p.phase) % 1;
-        p.s.position.set(Math.round(h.chimney.x + t * 18 + Math.sin(t * 5 + p.phase * 9) * 2) * K, Math.round(h.chimney.y - HOUSE.oy - t * 40) * K);
+        p.s.position.set(Math.round(h.vent.x + t * 18 + Math.sin(t * 5 + p.phase * 9) * 2) * K, Math.round(h.vent.y - HOUSE.oy - t * 40) * K);
         p.s.scale.set(K * (0.7 + t * 1.3));
         p.s.alpha = 0.55 * Math.sin(Math.PI * t) ** 0.7;
       }
       for (const g of glows) g.alpha = 0.3 + 0.06 * Math.sin(time * 1.7) + 0.04 * valueNoise(time * 3, 1, 83);
+      vent.alpha = 0.3 + 0.15 * valueNoise(time * 0.9, 2, 88);
       // Now and then the rod crackles: a burst of flickering arcs, one at a time.
       const n = valueNoise(time * 0.6, 3, 77), live = n > 0.72;
       const which = live && Math.sin(time * 37) > -0.2 ? Math.floor(hash(Math.floor(time * 14), 0, 84) * arcs.length) : -1;
