@@ -68,9 +68,9 @@ const CATCH_AFTER = 0.6, CATCH_SWEEP = 1.8;
 const TROPHY_AFTER = 6.2;
 /** The trophy's plaque, read on inspecting it. */
 const TROPHY_LINES = [
-  'Pantheon. Champions of Cambridge Battlecode Autumn 2026.',
-  'Mite beat us 11–10 in the upper bracket. We met again in the grand final and won it 12–9, then the bracket reset 14–7.',
-  'Under the plaque, someone has scratched three words into the stone: prism best fih.',
+  'Pantheon: Champions of Cambridge Battlecode Autumn 2026.',
+  'Mite beat us 11–10 in the upper bracket. We met them again in the grand final and won 12–9, then 14–7 after the bracket reset.',
+  'Someone has scratched "prism best fih" into the stone.',
 ];
 
 const R = rings(ROOM);
@@ -531,7 +531,7 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
         prize.drop(time, () => {
           ctx.shake(0.16);
           scene.roar!();
-          e.label = 'Statue of Prism';
+          e.label = "Champions' Trophy";
           e.lines = TROPHY_LINES;
           ctx.refresh();
         });

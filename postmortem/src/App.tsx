@@ -13,9 +13,9 @@ import { ICON_SIZE, UI_SCALE } from './ui';
 const PORTRAITS: Record<string, { src: string; x: number; y: number; zoom: number }> = {
   Tavi: { src: '/assets/splash/tavi.png', x: 0.7, y: 0.3, zoom: 3.4 },
   Altar: { src: '/assets/splash/prism.png', x: 0.27, y: 0.2, zoom: 2.4 },
-  'Statue of Prism': { src: '/assets/splash/prism.png', x: 0.3, y: 0.24, zoom: 1.9 },
-  'Prism, in bronze': { src: '/assets/splash/prism.png', x: 0.3, y: 0.24, zoom: 1.9 },
-  'Vesper Vale, in bronze': { src: '/assets/splash/vesper_vale.png', x: 0.41, y: 0.26, zoom: 2.6 },
+  "Champions' Trophy": { src: '/assets/splash/prism.png', x: 0.3, y: 0.24, zoom: 1.9 },
+  'Prism Statue': { src: '/assets/splash/prism.png', x: 0.3, y: 0.24, zoom: 1.9 },
+  'Vesper Vale Statue': { src: '/assets/splash/vesper_vale.png', x: 0.41, y: 0.26, zoom: 2.6 },
   Willow: { src: '/assets/splash/willow.png', x: 0.52, y: 0.3, zoom: 3 },
 };
 const PORTRAIT_SIZE = 112 * UI_SCALE;
