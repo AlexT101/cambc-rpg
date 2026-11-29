@@ -1041,6 +1041,8 @@ export function chart(): Raster {
 
 /** The keep, at 40 art pixels a tile: its footprint, the rows above its ground origin, its shadow's canvas. */
 export const KEEP = { P: 40, w: 160, d: 120, oy: 150, shadowW: 240, shadowOy: 160 };
+/** The keep's tower: its west face, back and front rows and height, in art pixels; mirrored about the middle. */
+const TOWER = { x: 36, y0: 14, y1: 76, h: 72 };
 
 /**
  * A squat stone keep for the war room: a crenellated hall with a tower rising from its back, a studded door under a
@@ -1049,7 +1051,7 @@ export const KEEP = { P: 40, w: 160, d: 120, oy: 150, shadowW: 240, shadowOy: 16
  */
 export function paintKeep(flat = false): { body: Raster; shadow: Raster } {
   const { w: FW, d: FD, oy: OY } = KEEP, fm = new Mirror(FW / 2);
-  const HALL = { x: 12, y0: 30, y1: 100, h: 46 }, TOWER = { x: 52, y0: 14, y1: 64, h: 92 };
+  const HALL = { x: 12, y0: 30, y1: 100, h: 46 };
   const DOOR = { half: 9, spring: 26 }, SLITS = [30, 44];
   const Part = { None: 0, Base: 1, Hall: 2, Tower: 3, Step: 4 } as const;
   /** Merlons along a parapet: solid where `u` falls on a merlon (5 of every 8). */
@@ -1161,7 +1163,7 @@ export function warRoomBuilding(e: Entity): { body: Container; shadow: Container
   body.addChild(art(a.body, 0, KEEP.oy, KEEP.P));
   shadow.addChild(art(a.shadow, 0, KEEP.shadowOy, KEEP.P));
   // The pennant on a pole from the middle of the tower's roof (its own pole stands on this one).
-  const K = B / KEEP.P, base = { x: KEEP.w / 2 - 1, y: 39 - 92 };
+  const K = B / KEEP.P, base = { x: KEEP.w / 2 - 1, y: (TOWER.y0 + TOWER.y1) / 2 - TOWER.h };
   const pole = new Raster(1, 8);
   for (let y = 0; y < 8; y++) pole.set(0, y, GOLD[3]);
   const p = art(pole.texture(), 0, 7, KEEP.P), flag = art(a.flags[0], 0, 11, KEEP.P);
