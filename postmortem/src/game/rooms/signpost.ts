@@ -8,11 +8,11 @@ import { castShadow } from './mementos';
 import { middle, placeX } from './props';
 
 /**
- * The signpost beside the spawn: four planks on one post naming the keys nothing else on screen names. At the
+ * The signpost beside the spawn: planks on one post naming the keys nothing else on screen names. At the
  * characters' 40 art pixels a tile, so its pixels match the sprites beside it.
  */
 const P = 40;
-const LINES = ['KEYS', 'WASD to move', 'T to teleport', 'C for champs'];
+const LINES = ['KEYS', 'WASD to move', 'T to teleport', 'C for champs', 'E to interact'];
 
 /** Letters a pixel wide: caps 7 rows tall, lowercase 5 with ascenders from row 0 and descenders to row 8. [top row, rows] */
 const GLYPHS: Record<string, [number, string[]]> = {
@@ -30,8 +30,10 @@ const GLYPHS: Record<string, [number, string[]]> = {
   e: [2, ['.##.', '#..#', '####', '#...', '.###']],
   f: [0, ['..##', '.#..', '###.', '.#..', '.#..', '.#..', '.#..']],
   h: [0, ['#...', '#...', '###.', '#..#', '#..#', '#..#', '#..#']],
+  i: [0, ['#.', '..', '#.', '#.', '#.', '#.', '.#']],
   l: [0, ['#.', '#.', '#.', '#.', '#.', '#.', '.#']],
   m: [2, ['##.#.', '#.#.#', '#.#.#', '#.#.#', '#.#.#']],
+  n: [2, ['###.', '#..#', '#..#', '#..#', '#..#']],
   o: [2, ['.##.', '#..#', '#..#', '#..#', '.##.']],
   p: [2, ['###.', '#..#', '#..#', '#..#', '###.', '#...', '#...']],
   r: [2, ['#.##', '##..', '#...', '#...', '#...']],
@@ -94,11 +96,10 @@ export function signpost(): Raster {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (ink.has(x + dx + (y + dy) * w)) return true;
       return false;
     };
-    // Grain behind the text is softer, half a step, or a streak between words reads as an underscore.
-    const behind = (x: number, y: number) => x >= tx - 2 && x <= tx + t.w + 1 && y >= ty + t.top - 1 && y <= ty + t.bottom + 1;
+    // Half a step, not a whole one: a whole step's streak between words reads as an underscore.
     const soft = mixColor(WOOD[1], WOOD[2], 0.5);
     const face = (x: number, y: number) => inside(x, y) && !edgeOf(inside, x, y) && y > 1 && y < h - 2;
-    // Grain: broken streaks a step darker along the face's rows, kept a pixel off the letters so they stay crisp; a streak
+    // Grain: broken streaks half a step darker along the face's rows, kept a pixel off the letters so they stay crisp; a streak
     // shorter than 3 is a speck, not grain.
     const grain = new Uint8Array(w * h);
     for (let y = 0; y < h; y++) {
@@ -114,7 +115,7 @@ export function signpost(): Raster {
     }
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       if (!inside(x, y)) continue;
-      const c = edgeOf(inside, x, y) || ink.has(x + y * w) ? WOOD[6] : y === 1 ? WOOD[0] : y === h - 2 ? WOOD[3] : grain[y * w + x] ? (behind(x, y) ? soft : WOOD[2]) : WOOD[1];
+      const c = edgeOf(inside, x, y) || ink.has(x + y * w) ? WOOD[6] : y === 1 ? WOOD[0] : y === h - 2 ? WOOD[3] : grain[y * w + x] ? soft : WOOD[1];
       out.set(x0 + x, y0 + y, c);
     }
   });
