@@ -3,6 +3,10 @@ import { channelPixels } from './combat/visuals';
 import { asymmetry, doubles, orphans, pieces, type Raster } from './pixelart';
 import { BLUE, MARBLE, NATURAL, paintAmphitheatre, rings, TERRA } from './rooms/amphitheatre';
 import { BUILDING, BUILDING_STYLE, ROOM, ROOM_STYLE } from './rooms/coliseum';
+import {
+  bench, cloche, column, cushion, desk, FACADE, frame, hourglassFrames, P as GALLERY_P, paintFacade, paintGallery, planter, plinth, rope,
+  stanchion, W as GALLERY_W,
+} from './rooms/gallery';
 import { banner, brazier, canopy, flameFrames, pennantFrames, statue, tablet, torch } from './rooms/props';
 
 /**
@@ -58,6 +62,25 @@ export function auditArt(atlases: Atlases): Piece[] {
   frames('torch flame', flameFrames(8, 90, 7, 10));
   frames('pennant', pennantFrames(10, TERRA));
   for (const hero of ['prism', 'varg']) prop(`statue ${hero}`, statue(atlases.sprite('characters', hero, 0), 0.7).raster, false);
+
+  // The museum: its rooms' plan mirrored about the nave, its front about the door, and its furniture.
+  const museum = image(paintGallery().base), museumFlat = image(paintGallery(true).base), mSpots = orphans(museum, (x, y) => made(x, y, colourOf(museum, x, y)));
+  out.push({ name: 'museum', image: museum, spots: mSpots, checks: { orphans: mSpots.length, 'plan asymmetry': asymmetry(museumFlat, (GALLERY_W / 2) * GALLERY_P, { shape: true, region: made }) } });
+  const front = paintFacade().body.image(), fSpots = orphans(front);
+  out.push({ name: 'museum front', image: front, spots: fSpots, checks: { orphans: fSpots.length, asymmetry: asymmetry(paintFacade(true).body.image(), FACADE.w / 2, { shape: true }) } });
+  prop('plinth', plinth(23, 11, 16).raster);
+  prop('low plinth', plinth(27, 13, 8).raster);
+  prop('cloche', cloche());
+  prop('cushion', cushion());
+  frames('hourglass', hourglassFrames());
+  prop('desk', desk());
+  prop('bench', bench());
+  prop('planter', planter(1));
+  prop('stanchion', stanchion());
+  prop('rope', rope(41, 3));
+  prop('column', column(40));
+  prop('frame', frame(20, 20));
+  prop('museum tablet', tablet('MUSEUM'));
 
   const ring = channelPixels(0.4), img = new ImageData(ring.w, ring.h);
   for (const [px, c] of [...ring.dim.map(p => [p, 0x555555] as const), ...ring.lit.map(p => [p, 0xffffff] as const)]) {

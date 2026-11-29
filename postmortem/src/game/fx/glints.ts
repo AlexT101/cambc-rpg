@@ -9,7 +9,7 @@ const SPX = B / 40;
 const SHINY: Record<string, number> = { 'gem-cluster': 0xffc4f0, 'gold-cluster': 0xfff0b0, altar: 0xe8d4ff, monolith: 0xcfe0ff };
 
 /** A glint's frames, grown and shrunk: a point, a small cross, a long four-point star. */
-function glintFrames(tint: number): Texture[] {
+export function glintFrames(tint: number): Texture[] {
   const point = pixelTexture(7, 7, img => setPixel(img, 3, 3, 0xffffff));
   const small = pixelTexture(7, 7, img => {
     setPixel(img, 3, 3, 0xffffff);
@@ -25,7 +25,7 @@ function glintFrames(tint: number): Texture[] {
 }
 
 /** Opaque pixels in the top two thirds of a frame, where light catches a crystal's facets. */
-function facets(frame: Frame): [number, number][] {
+export function facets(frame: Frame): [number, number][] {
   const src = frame.texture.source, f = frame.texture.frame;
   const c = document.createElement('canvas');
   c.width = f.width;

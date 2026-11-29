@@ -50,7 +50,7 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 | URL option | Effect |
 | --- | --- |
 | `?at=x,y` | Start tile (see [The world](#the-world)). |
-| `?room=coliseum` | Start in a room, at its door (see [Rooms](#rooms)). |
+| `?room=coliseum` | Start in a room, at its door (see [Rooms](#rooms)): `coliseum`, `museum`. |
 | `?fog=0` | Fog off. |
 | `?boss=0` | No boss outdoors (Fish's crew). |
 | `?seed=N` | World seed. |
@@ -90,6 +90,7 @@ Code: `world.ts`.
 | --- | --- | --- |
 | Start islet, by Tavi (for now the default start is below the coliseum's door: `TEST_START` in `Game.ts`) | meadow | 90,115 |
 | The coliseum's door | meadow | 118,68 |
+| The museum's door, in the meadow south of the altar | meadow | 80,87 |
 | The chasm's south rim, at the fallen bridge | meadow | 118,76 |
 | The causeway's head | meadow | 117,53 |
 | The grove's clearing; the altar | meadow | 70,54; 79,71 |
@@ -117,6 +118,14 @@ The islands and each room are separate levels, each with its own `World`, layers
 - **Trophy** (`rooms/trophy.ts`): once Mite is beaten, a gold cast of Prism (on the floor's art grid, the sprite's shading and inner lines carried into the gold) on a stone plinth drops onto the floor's middle when the victory banner clears, its shadow gathering first and the camera framing it, then a thud and a ring of dust. A shine runs over the gold now and then. Its plaque is read with E.
 - **Exit:** a passage south through the stands, under an arch, leads back out.
 - **Spectators:** the roster's people, a fifth of seats empty, no two of a kind side by side or one behind the other. The near stands' front row stays clear in front of the floor; the rows behind it fill either side of the passage. They breathe, hop now and then, cheer arrivals and casts, and do a wave every 15 s or so.
+
+**The museum** (`rooms/museum.ts`; `rooms/gallery.ts` paints it), entered from a 5x3 temple front in the meadow south of the altar.
+
+- **Building:** at the characters' 40 px a tile, as the coliseum's: a travertine hall with arched windows, a lead roof behind a balustrade and a glazed lantern over the exhibits, fronted by a marble portico of four columns on steps, `MUSEUM` on its blue frieze and the gem in its pediment, the doorway lamplit. Each screen pixel is cast as a ray into the solids, lit by the islands' sun, with its shadow on the ground. It rises a tile above its footprint, so only the row behind it is hidden.
+- **Plan:** a foyer (Willow sitting on the desk, a bench, potted trees, two paintings), a pillared doorway north into the hall, a runner up the nave to a dais. Painted as the coliseum is, at 25 px a tile, symmetric about the nave: thin walls with panelled dados, pilasters and a blue field, the doorway's wall drawn over whoever walks under it.
+- **Exhibits:** eight on two rows of plinths in the hall, and three on the dais behind ropes either side of the runner (the altar, floating, between Prism and Vesper Vale recast in bronze, by their tones' ranks so the two match). Each is the game's own art, under glass for items, with a plaque read with E; Willow introduces them. Their lines are our season's measured results, sourced in `research/`.
+- **Light:** three shafts of daylight from above, flickering slowly with dust turning in them; glow pools under the gems, gold and altar; glints on the crystals.
+- **Exit:** the foyer's south door.
 
 ## Controls
 

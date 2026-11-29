@@ -2,6 +2,7 @@ import type { Container, Filter, Renderer } from 'pixi.js';
 import type { Atlases, Frame } from '../atlas';
 import type { Entity, World } from '../world';
 import { buildColiseum, coliseumBuilding, coliseumWorld } from './coliseum';
+import { buildMuseum, museumBuilding, museumWorld } from './museum';
 
 export interface Point { x: number; y: number }
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -65,9 +66,11 @@ export interface RoomScene {
  */
 export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): RoomScene }> = {
   coliseum: { world: coliseumWorld, build: buildColiseum },
+  museum: { world: museumWorld, build: buildMuseum },
 };
 
 /** Buildings drawn in place of a character sprite, by `Entity.sprite`: a body sorted with the sprites and a ground shadow. */
 export const BUILDINGS: Record<string, (e: Entity) => { body: Container; shadow: Container; update?(time: number): void }> = {
   coliseum: coliseumBuilding,
+  museum: museumBuilding,
 };

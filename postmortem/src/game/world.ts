@@ -440,6 +440,8 @@ function heartland(w: World, r: Island, seed: number) {
   place('golem-sprite', C.x - 4, C.y - 16);
   camp('gem-cluster', r.x0 + 79, r.y0 + 51, [[0, 0], [1, 0], [0, 1]]);
   camp('gold-cluster', r.x0 + 84, r.y0 + 14, [[0, 0], [0, 1]]);
+  // The museum, in the open meadow south of the altar, its door facing the path up from the start.
+  building(w, 'museum', r.x0 + 24, r.y0 + 46, 5, 3, { label: 'Museum', door: 'museum' });
 
   // The start: an islet on a short neck below the south coast.
   const S = at(36, 75);
