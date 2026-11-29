@@ -21,7 +21,7 @@ import { THEMES } from './themes';
 import { createFx, parseFx, type FxLayers, type FxModule, type FxUnit, type MoveKind } from './fx';
 import { generateWorld, type Entity, type Portal, type World } from './world';
 import { Iris } from './iris';
-import { BUILDINGS, ROOMS, type RoomScene } from './rooms';
+import { BUILDINGS, ROOMS, type MinigameFrame, type Rect, type RoomScene } from './rooms';
 import type { CaveScene } from './rooms/cave';
 import { FISH_PLAQUE, fishMemento, type Memento } from './rooms/mementos';
 import { BattleCats } from './combat/battlecats';
@@ -245,7 +245,7 @@ export class Game {
   private engaged = false;
   /** How far the camera has eased toward the minigame's framing (0 to 1), and the framing last asked for. */
   private frameT = 0;
-  private framing: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  private framing: MinigameFrame | null = null;
   private arenas = new Map<Level, Arena>();
   /** Rooms whose boss has had its reveal: a retry skips it. */
   private revealed = new Set<string>();
@@ -1023,13 +1023,17 @@ export class Game {
     this.frameT = clamp(this.frameT + (frame ? dt : -dt) / FRAME_GLIDE, 0, 1);
     const f = this.framing, e = this.frameT * this.frameT * (3 - 2 * this.frameT);
     if (f && e > 0) {
-      let fit = Math.min(width / (f.x1 - f.x0), height / (f.y1 - f.y0));
-      // Whole screen pixels to an art pixel where there are two or more, so the minigame's pixels come out even.
+      const fits = (r: Rect) => Math.min(width / (r.x1 - r.x0), height / (r.y1 - r.y0));
+      // A screen that shows all of `fill` at two or more screen pixels an art pixel frames it exactly, rather than
+      // closing in on `show`; a smaller one frames `show`, at whole screen pixels to an art pixel where there are two
+      // or more, so the minigame's pixels come out even.
+      const whole = (fits(f.fill) * B) / ART_RES >= 2, r = whole ? f.fill : f.show;
+      let fit = fits(r);
       const art = (fit * B) / ART_RES;
-      if (art >= 2) fit = (Math.floor(art) * ART_RES) / B;
+      if (!whole && art >= 2) fit = (Math.floor(art) * ART_RES) / B;
       scale = Math.exp(lerp(Math.log(scale), Math.log(fit), e));
-      cx = lerp(cx, (f.x0 + f.x1) / 2, e);
-      cy = lerp(cy, (f.y0 + f.y1) / 2, e);
+      cx = lerp(cx, (r.x0 + r.x1) / 2, e);
+      cy = lerp(cy, (r.y0 + r.y1) / 2, e);
     }
     this.camera.scale.set(scale);
     this.kick *= Math.exp(-dt * 12);

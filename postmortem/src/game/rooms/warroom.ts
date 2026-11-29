@@ -8,9 +8,9 @@ import { Mirror, Raster } from '../pixelart';
 import { THEMES } from '../themes';
 import { Tile, World, type Entity } from '../world';
 import { BLUE, BRONZE, DARK, GOLD, STONE, TERRA } from './amphitheatre';
-import { MURAL, P, PLAN, paintChamber, rackCell, STATUE_ROW, STATUE_STEP, TORCH_X, W, H, WOOD } from './chamber';
+import { MURAL, P, PLAN, paintChamber, rackCell, STATUE_ROW, STATUE_STEP, TORCH_X, W, H, WALL_H, WOOD } from './chamber';
 import { plinth } from './gallery';
-import type { Rect, RoomContext, RoomScene } from './index';
+import type { MinigameFrame, RoomContext, RoomScene } from './index';
 import { beamTexture, bronzed, castShadow } from './museum';
 import { banner, flameFrames, middle, pennantFrames, placeX, statue, torch } from './props';
 import { CHAMPIONS, Drafter, type DraftResult } from '../table/draft';
@@ -61,8 +61,13 @@ const STAND = { x0: PLAN.stand.x0, y0: PLAN.stand.y0 - PLAN.stand.h, w: PLAN.sta
 const RACK_FACE = PLAN.rack.y1 - 1;
 /** The plinths' feet, on screen (the dais's top is 4 above the floor). */
 const PLINTH_FOOT = STATUE_ROW - 4;
-/** What the camera frames at the table: the chart over the statues down to the table's front edge, world pixels (450 rows, all a 900-pixel screen shows at 2 a pixel). */
-const FRAME: Rect = { x0: 0, y0: (MURAL.y0 - 4) * PX, x1: W * P * PX, y1: (MURAL.y0 + 446) * PX };
+/** What the camera frames at the table, world pixels. */
+const FRAME: MinigameFrame = {
+  /** The chart over the statues down to the table's front edge (450 rows, all a 900-pixel screen shows at 2 a pixel). */
+  show:{ x0: 0, y0: (MURAL.y0 - 4) * PX, x1: W * P * PX, y1: (MURAL.y0 + 446) * PX },
+  /** The back wall's top down to the player at the rug's front edge. */
+  fill: { x0: 0, y0: (PLAN.wall.y0 - WALL_H) * PX, x1: W * P * PX, y1: (PLAN.rug.y1 + 5) * PX },
+};
 
 export function warRoomWorld(): World {
   const w = new World(W, H);

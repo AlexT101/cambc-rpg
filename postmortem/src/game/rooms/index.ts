@@ -77,9 +77,12 @@ export interface RoomScene {
   pointer?(kind: 'down' | 'move' | 'up', x: number, y: number, button: number, buttons: number): void;
   /** Step back from the minigame. */
   leave?(): void;
-  /** At the minigame: what the camera frames, world pixels. */
-  frame?(): Rect | null;
+  /** At the minigame: what the camera frames. */
+  frame?(): MinigameFrame | null;
 }
+
+/** A minigame's framing, world pixels: what must show, and what a screen large enough frames instead. */
+export interface MinigameFrame { show: Rect; fill: Rect }
 
 /**
  * Rooms: levels of their own, each a world with no land link to any other, reached through a door on an entity

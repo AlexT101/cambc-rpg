@@ -21,8 +21,10 @@ export const WOOD = [0xe2b67e, 0xc4925b, 0x9c6c40, 0x77502f, 0x573821, 0x3b2518,
 /** The table's baize, where the map lies. */
 export const BAIZE = [0x2f4337, 0x24352b, 0x1b2821, 0x131c18];
 
-/** Wall height, the cut-away south wall's, the dais's step, art pixels. */
-const WALL_H = 75, LOW_H = 12, DAIS_H = 4;
+/** Wall height, art pixels. */
+export const WALL_H = 75;
+/** The cut-away south wall's height and the dais's step, art pixels. */
+const LOW_H = 12, DAIS_H = 4;
 
 /**
  * Where things stand, art pixels in ground coordinates (y as on the floor; a top at height z draws z higher).
