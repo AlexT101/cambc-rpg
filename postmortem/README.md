@@ -166,7 +166,7 @@ The islands and each room are separate levels, each with its own `World`, layers
 | Space, Tab, Click | Advance dialogue. |
 | C | Champion select. |
 | T | Teleport (see [Teleport](#teleport)). |
-| F | Fog. |
+| F | Testing: fog off and on. |
 | P | Testing: freezes bosses (their clock, moves, attacks and warnings); hits still land, and a knockout resolves once unfrozen. |
 | + / − | Zoom, 0.4× to 1.6×. |
 
@@ -276,6 +276,14 @@ Code: `src/game/fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and `
 | `frames` | Pixel-art UI panels. |
 | `deep` | Far islets in the void. Opt-in. |
 | `title` | Opening card. Opt-in. |
+
+## Before release
+
+Strip the dev features from the released game:
+
+- **Keys:** F (fog off and on) and P (freezes bosses), in `Game.ts`'s key handler.
+- **URL options** that skip or change play: `?at=`, `?room=`, `?fog=0`, `?boss=0`, `?seed=`, `?theme=`, `?rebake`, `?res=`.
+- **`window.game`**, set in `Game.ts` for `shot.mjs`'s `eval:`. Keep it only in dev builds (`import.meta.env.DEV`) so screenshots still work.
 
 ## Development notes
 
