@@ -44,8 +44,8 @@ const SPRITES: Record<string, string> = {
 /** The tray's pieces, west to east, and what each is called. */
 const PIECES: (Piece | 'clear')[] = ['wall', 'hole', 'bush', 'altar', 'wolf', 'elk', 'golem', 'gem_cluster', 'gold_cluster', 'monolith', 'spawn', 'erase', 'clear'];
 const PIECE_NAMES: Record<string, string> = {
-  wall: 'Wall', hole: 'Hole', bush: 'Bush', altar: 'Altar', wolf: 'Wolf camp', elk: 'Elk', golem: 'Golem', gem_cluster: 'Gem cluster',
-  gold_cluster: 'Gold cluster', monolith: 'Monolith', spawn: 'Our spawn: theirs mirrors it', erase: 'Eraser (or right-click)', clear: 'A clean sheet',
+  wall: 'Wall', hole: 'Hole', bush: 'Bush', altar: 'Altar', wolf: 'Wolf', elk: 'Elk', golem: 'Golem', gem_cluster: 'Gem cluster',
+  gold_cluster: 'Gold cluster', monolith: 'Monolith', spawn: 'Our spawn', erase: 'Eraser', clear: 'Clear map',
 };
 
 /** Where things are on screen, art pixels (the table's top is `PLAN.table.h` above its ground). */
@@ -78,7 +78,7 @@ export function warRoomWorld(): World {
   w.exits.push({ x0: 11, y0: 23, width: 3, height: 1 });
   w.add({ sprite: 'map-table', x: 6, y: 6, w: 13, h: 14, label: 'Map table' });
   // After the table, so the dais's prompt wins where both are in reach.
-  w.add({ sprite: 'dais', x: 6, y: 4, w: 13, h: 1, label: 'The draft', lines: ['The draft is still being worked out.'] });
+  w.add({ sprite: 'dais', x: 6, y: 4, w: 13, h: 1, label: 'The draft', lines: ['Drafting…'] });
   w.add({ sprite: 'map-rack', x: 1, y: 11, w: 4, h: 2 });
   w.add({ sprite: 'stand', x: 20, y: 11, w: 4, h: 2 });
   w.add({ sprite: 'stella', x: 21, y: 14, label: 'Stellar', lines: STELLAR_LINES });
@@ -86,11 +86,11 @@ export function warRoomWorld(): World {
 }
 
 const STELLAR_LINES = [
-  'Build a map on the table and our bot drafts on it: the statues along the wall are its picks, in the order it makes them.',
-  "It is our bot's own draft, run here just as it runs in a game. Its model was fitted on about a million self-play games with random drafts.",
-  'It reads 92 features of the map: how far apart the spawns are, where the gems and gold lie, how open the ground is, the altars, the dashes.',
-  'It never looks at the other team\'s picks. On a symmetric map both sides draft the same team.',
-  'Prism makes nine teams in ten. Take away her gems and watch her step down.',
+  'Build a map on the table and our bot will draft for it. The statues by the wall are its picks, in order.',
+  "This is the same draft code our bot ran in its matches. Its model was trained on about a million self-play games with random drafts.",
+  'It looks at 92 features of the map, like how far apart the spawns are, where the gems and gold are, and how open the ground is.',
+  'It ignores the other team\'s picks, so on a symmetric map both sides draft the same team.',
+  'Prism makes it into nine teams out of ten. Take the gems off the map and see what happens.',
 ];
 
 // ---------------------------------------------------------------- small art
@@ -679,14 +679,14 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       else text = PIECE_NAMES[PIECES[next]];
     } else if (rackAt(ax, ay) >= 0) {
       const i = rackAt(ax, ay), p = PRESETS[i];
-      text = i === presetIndex ? `${p.name}: lay it out again as it was` : `${p.name}, from the grand finals`;
+      text = i === presetIndex ? `Reset ${p.name}` : `${p.name} (Finals Map)`;
     } else if (plateAt(ax, ay)) {
       const [ri, i] = plateAt(ax, ay)!;
-      text = ri === 0 ? `${SYMMETRIES[i][0].toUpperCase()}${SYMMETRIES[i].slice(1)} symmetry` : ri === 1 ? `A ${SIZES[i][0]} by ${SIZES[i][1]} map` : `${3 + i} picks a team`;
+      text = ri === 0 ? `${SYMMETRIES[i][0].toUpperCase()}${SYMMETRIES[i].slice(1)} symmetry` : ri === 1 ? `${SIZES[i][0]}x${SIZES[i][1]} map` : `${3 + i} picks`;
     } else {
       const k = statueAt(ax, ay);
       if (k >= 0 && why[k]) text = `${k + 1}. ${why[k].line}`;
-      else if (k >= 0 && draft?.fallback) text = 'The spawns are not joined: the draft falls back on a fixed team.';
+      else if (k >= 0 && draft?.fallback) text = 'The spawns aren\'t connected, so the draft uses its fixed backup team.';
     }
     if (next !== hoverToken) { hoverToken = next; placeTokens(); }
     ctx.hint(text);

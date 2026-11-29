@@ -430,7 +430,7 @@ function heartland(w: World, r: Island, seed: number) {
 
   place('altar', ax, ay, {
     label: 'Altar',
-    lines: ['Gems only count once you tribute them here.', 'Carry them a little longer and Prism grows stronger. Get caught carrying them, and they are gone.'],
+    lines: ['Gems only count once you tribute them here.', 'But the longer Prism carries them, the stronger she gets. Just don\'t die holding them.'],
   });
   camp('gem-cluster', G.x, G.y, [[0, 0], [1, 0]]);
   camp('gold-cluster', ax - 13, ay + 6, [[0, 0], [1, 0]]);
@@ -460,7 +460,7 @@ function heartland(w: World, r: Island, seed: number) {
   scrub({ x0: S.x - 14, y0: isletTop, width: 29, height: 16 }, seed + 23, 0.2, 0.6, (x, y) => Math.max(Math.abs(x - P.x), Math.abs(y - P.y)) < 4 || Math.abs(x - S.x) < 2);
   place('tavi', P.x + 3, P.y - 1, {
     flip: true, label: 'Tavi',
-    lines: ['Welcome to the islands, champion.', "Walk with WASD or the arrow keys. Up ahead you'll find plenty of gold and gems, but be wary of monsters and bosses as well."],
+    lines: ['Welcome to the islands, champion.', "Walk with WASD or the arrow keys. There's gold and gems up ahead, but watch out for monsters and bosses."],
   });
 }
 

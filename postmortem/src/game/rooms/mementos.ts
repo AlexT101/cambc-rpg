@@ -24,23 +24,23 @@ import { middle, placeX } from './props';
  * reverse-engineered 2026-11-12). Fish's placing (third) is the team's own account; the repo does not record it.
  */
 export const FISH_PLAQUE = {
-  label: 'Intercontinental Fish, in bronze',
+  label: 'Intercontinental Fish Monument',
   lines: [
-    'Intercontinental Fish. Third at Cambridge Battlecode Autumn 2026.',
-    'On 6 November they led the ladder, rated 2722, with 2,406 wins to 732 losses.',
-    'Two fish, one pick: Cassi & Issac, in 97% of their ranked games we sampled.',
-    'They fought as a pack. The round before their first hit, 1.65 of their champions stood within four tiles of the target. Ours: 0.83.',
-    'And they fed their Vesper Vale. Where she died even once, we won 76.3% of games. Where she lived, 44.8%.',
+    'Intercontinental Fish: 3rd place at Cambridge Battlecode Autumn 2026.',
+    'On 6 November they were top of the ladder, rated 2722, with 2,406 wins and 732 losses.',
+    'They played Cassi & Issac in 97% of the ranked games we sampled.',
+    'They fought as a group. Just before their first hit, an average of 1.65 of their champions were within four tiles of the target. Ours: 0.83.',
+    'They also fed their Vesper Vale. When she died even once, we won 76.3% of games. When she didn\'t, 44.8%.',
   ],
 };
 
 export const CAT_PLAQUE = {
-  label: 'BattleCats, in black stone',
+  label: 'BattleCats Monument',
   lines: [
-    'BattleCats. Their Prism kept every gem it was given, 476 a game, and went to the altar only once its bag could win outright.',
-    'That bank took a median 57 turns, from round 702, with one escort. Against us it finished 19% of the time; against everyone else, half.',
-    'Their draft was a fixed table for each map and side: 99.4% of their ranked games repeated it.',
-    'Against us they won 29.5% of 2,100 games. In those wins we died 10.3 times a game, and their gem-fed Prism was the main killer.',
+    'BattleCats\' Prism kept every gem the team gave her, 476 a game, and only went to the altar once she had enough to win outright.',
+    'That tribute took a median of 57 turns, starting around round 702, with one escort. Against us it finished 19% of the time. Against everyone else, half the time.',
+    'Their draft was a fixed table for each map and side, used in 99.4% of their ranked games.',
+    'They won 29.5% of 2,100 games against us. In those wins we died 10.3 times a game, mostly to their Prism.',
   ],
 };
 

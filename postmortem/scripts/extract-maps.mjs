@@ -17,7 +17,7 @@ export const PRESETS = [
   { map: '06minefield', name: 'Minefield' },
   { map: '06marshland', name: 'Marshland' },
   { map: '06pinball', name: 'Pinball' },
-  { map: '06pinball', name: 'Pinball in gold', gold: true },
+  { map: '06pinball', name: 'Gold Pinball', gold: true },
   { map: '06dominoes', name: 'Dominoes' },
   { map: '06spiderweb', name: 'Spiderweb' },
   { map: '06crystal-cave', name: 'Crystal Cave' },

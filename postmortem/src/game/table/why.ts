@@ -58,7 +58,7 @@ export interface Reason {
 export function reasons(r: DraftResult): Reason[] {
   return r.team.map((c, pick) => {
     const name = CHAMPION_NAMES[CHAMPIONS[c]];
-    if (r.fallback) return { champion: c, name, pick, line: `${name}: the map's spawns are not joined, so the draft falls back on its fixed team.` };
+    if (r.fallback) return { champion: c, name, pick, line: `${name}: the spawns aren't connected, so the draft uses its fixed backup team.` };
     const NC = CHAMPIONS.length, zOf = (f: string) => zFor(r, f), credit = credits(r, c);
     const said = telling(r, credit, 1);
     const words = said.map(([f]) => SAYS[f][zOf(f) > 0 ? 0 : 1]);
@@ -66,11 +66,11 @@ export function reasons(r: DraftResult): Reason[] {
     const mate = r.team.filter(d => d !== c).sort((a, b) => r.syn[c][b] - r.syn[c][a])[0];
     const pairs = mate !== undefined && r.syn[c][mate] > 0 && r.syn[c][mate] >= (said[0]?.[1] ?? 0) / 2;
     const parts: string[] = [];
-    if (strength > (said[0]?.[1] ?? 0)) parts.push('strong on most maps');
-    if (words.length) parts.push(`${parts.length ? 'and here ' : ''}${words.join(' and ')}`);
-    if (pairs) parts.push(`${parts.length ? 'and it ' : 'it '}pairs with ${CHAMPION_NAMES[CHAMPIONS[mate]]}`);
-    if (!parts.length) parts.push('the best fit left for the team');
-    return { champion: c, name, pick, line: `${name}: ${parts.join(', ')}.` };
+    if (strength > (said[0]?.[1] ?? 0)) parts.push('Strong on most maps.');
+    if (words.length) parts.push(`Likes ${words.join(' and ')}.`);
+    if (pairs) parts.push(`Pairs well with ${CHAMPION_NAMES[CHAMPIONS[mate]]}.`);
+    if (!parts.length) parts.push('Best fit for the rest of the team.');
+    return { champion: c, name, pick, line: `${name}: ${parts.join(' ')}` };
   });
 }
 
@@ -106,6 +106,6 @@ export function withoutPrism(r: DraftResult): string | null {
   const prism = CHAMPIONS.indexOf('prism');
   if (r.fallback || r.team.includes(prism)) return null;
   const said = telling(r, credits(r, prism), -1);
-  if (!said.length) return 'No Prism: the rest make the better team here.';
+  if (!said.length) return 'No Prism: the others make a better team here.';
   return `No Prism: ${said.map(([f]) => SAYS[f][zFor(r, f) > 0 ? 0 : 1]).join(' and ')}.`;
 }

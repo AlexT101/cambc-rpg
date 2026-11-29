@@ -42,102 +42,102 @@ const EXHIBITS: Exhibit[] = [
     x: 7, y: 14, label: 'Gem cluster', show: { kind: 'sprite', name: 'gem-cluster' },
     lines: [
       'Prism gains 1.5 Focus for every gem she carries, and her spells scale with Focus. So we stopped tributing her gems.',
-      'Allies hand her their captures, and she carries the team\'s bag until it wins outright. That one change won 56.8% of 40,960 games against the bot before it.',
-      'In half our games she ends up holding the winning bag: a median of 542 gems, a tribute of about 57 turns.',
-      'Capping the bag lost 9 to 22 points. But games where she never died we won 92.9%, and games where she did, 60.4%.',
+      'Allies give her their camp captures, and she carries the team\'s gems until there are enough to win outright. That one change won 56.8% of 40,960 games against our previous bot.',
+      'In half our games she ends up holding the winning bag: a median of 542 gems, which takes about 57 turns to tribute.',
+      'Capping her bag lost 9 to 22 points. Losing it still hurts, though: we won 92.9% of games where she never died, and 60.4% where she did.',
     ],
   },
   {
     x: 13, y: 14, label: 'Gold cluster', show: { kind: 'sprite', name: 'gold-cluster' },
     lines: [
-      'Early on, 16 of the 18 top teams were buying Treasure emblems. We never had, and almost all their extra gold came from it.',
-      'So we built an emblem lab: self-play games with emblem choices varied at random. Its second round played 800,000 games and rewrote 42% of our choices.',
-      'Our Prism buys Health shards before anything else: a Focus shard gives her 8 Focus, about five gems\' worth, and she has the gems.',
+      'Early on, 16 of the top 18 teams were buying Treasure emblems. We weren\'t, and that\'s where almost all their extra gold came from.',
+      'So we built an emblem lab that plays our bot against itself with random emblem choices. Its second run played 800,000 games and changed 42% of our choices.',
+      'Our Prism buys Health shards first. A Focus shard only gives her 8 Focus, about five gems\' worth, and she already has the gems.',
       'Greed never paid for itself. Making it our sixth emblem lost 8.5 points.',
     ],
   },
   {
     x: 3, y: 14, label: 'Hourglass', show: { kind: 'hourglass' },
     lines: [
-      'Every turn gets 100,000 fuel. Run out, and the rest of that turn is lost.',
-      'A fifth of our Prism\'s deaths came from her own turns running short of fuel.',
-      'Turns that started a goal with under 4,000 fuel left ran out 98% of the time, so we stopped starting them.',
-      'Our escape planner looks five turns ahead on a 15 by 15 window. At 43,000 fuel a plan it won 33.9% of games; the same plans at 10,000 won 51.9%.',
+      'Every turn gets 100,000 fuel. Run out and you lose the rest of the turn.',
+      'A fifth of our Prism\'s deaths came from her turns running out of fuel.',
+      'Starting a new goal with under 4,000 fuel left ran out 98% of the time, so we stopped doing it.',
+      'Our escape planner looks five turns ahead in a 15x15 area. With 43,000 fuel per plan it won 33.9% of games. With 10,000, it won 51.9%.',
     ],
   },
   {
     x: 17, y: 14, label: 'Ward', show: { kind: 'item', row: 7, column: 0 },
     lines: [
-      'Our draft plans the wards: one tile for each camp group and altar, chosen before the first round is played.',
-      'With the plan, a champion placed 28 wards a game instead of 18, and deaths we never saw coming fell by a quarter.',
-      'Hit by something we cannot see, we ward the bush that hides at least a quarter of the places it could be standing.',
+      'Our draft plans our wards before the game starts: one tile for each camp group and altar.',
+      'With the plan, each champion placed 28 wards a game instead of 18, and surprise deaths fell by a quarter.',
+      'When something we can\'t see hits us, we ward the bush covering at least a quarter of the spots it could be standing in.',
     ],
   },
   {
     x: 3, y: 10, label: 'Ghost', show: { kind: 'ghost' },
     lines: [
-      'Our first rule against dying: never step onto a tile we would have to flee at once. Deaths fell by about 29%.',
-      'Hiding in a bush is not hiding if an enemy ward you cannot see is in it. Counting that ended 196 deaths we had traced.',
-      'A fight where our champion falls before any of theirs counts as lost now. Deaths went from 5.41 a game to 4.93.',
-      'And yet every extra bit of caution around our Prism lost. The farming she gave up cost more than the deaths she avoided.',
+      'Our first rule for staying alive: never step onto a tile we\'d have to run from right away. Deaths fell by about 29%.',
+      'A bush won\'t hide you if there\'s an enemy ward in it you can\'t see. Accounting for that prevented 196 deaths we\'d traced.',
+      'We now count a fight as lost if our champion falls before any of theirs. Deaths went from 5.41 a game to 4.93.',
+      'But making our Prism any more careful always lost. The farming she gave up cost more than the deaths she avoided.',
     ],
   },
   {
     x: 7, y: 10, label: 'Monolith', show: { kind: 'sprite', name: 'monolith', low: true },
     lines: [
       '200 gems and 20,000 health. On maps with one, the top teams captured it in more than half their games. We managed 17%.',
-      'Now we siege a Monolith only when the team can clear it within 20 rounds. Our captures went from 121 to 208.',
-      'One our spawn can reach, we hit from the spawn, healing at every turn\'s end. One test map fell in about 660 rounds instead of 1,400.',
+      'Now we only attack a Monolith when the team can clear it within 20 rounds. Our captures went from 121 to 208.',
+      'If one is in reach of our spawn, we attack it from there and heal at the end of every turn. On one test map it fell in about 660 rounds instead of 1,400.',
     ],
   },
   {
     x: 13, y: 10, label: 'Teleport crystal', show: { kind: 'item', row: 7, column: 2 },
     lines: [
-      'On a test map with every altar behind a moat of holes, our champions once stood still from round 150. It ended 0 to 0.',
-      'Now a bag no walk can bank buys a crystal first. That map ends in a 1,000-gem win at round 1,506.',
-      'Mite hopped walls with crystals 5 to 12 times a game. Our own shortcut versions never beat walking.',
+      'On a test map with every altar walled off by holes, our champions once stood still from round 150 on. The game ended 0 to 0.',
+      'Now, when no altar can be reached on foot, we buy a crystal first. That map now ends in a 1,000-gem win at round 1,506.',
+      'Mite used crystals to hop walls 5 to 12 times a game. Our own crystal shortcuts never beat walking.',
     ],
   },
   {
     x: 17, y: 10, label: 'Altar lock', show: { kind: 'item', row: 7, column: 1 },
     lines: [
-      'Ten gold, carried one at a time. We buy one on every trip to the shop.',
-      'Locally, locks looked worthless: never buying one scored 51%. Live, dropping our early locks cost about 2.7 points, and 6.6 on one-altar maps.',
-      'A lock timed to land just before an enemy channel ended fired 53 times live. They broke it in a median of 13 rounds and banked again.',
+      'Costs 10 gold, and you can carry one at a time. We buy one on every trip to the shop.',
+      'In local tests, locks looked useless: never buying one scored 51%. On the live ladder, dropping our early locks cost about 2.7 points, and 6.6 on one-altar maps.',
+      'We timed locks to land just before an enemy\'s tribute finished. It happened 53 times live, and they broke the lock in a median of 13 rounds and banked anyway.',
     ],
   },
   {
-    x: 6, y: 5, label: 'Prism, in bronze', show: { kind: 'statue', name: 'prism' },
+    x: 6, y: 5, label: 'Prism Statue', show: { kind: 'statue', name: 'prism' },
     lines: [
       'Our draft picked her in 90% of three-pick teams, 94% of four-pick teams and 95% of five.',
-      'The draft is a model fitted on about a million self-play games with random drafts, on 92 features of the map and the picks.',
-      'Refitting it on our current bot\'s own games was worth about 3 points. Stale data cost more than missing features.',
+      'Our draft is a model trained on about a million self-play games with random drafts. It looks at 92 features of the map and the picks.',
+      'Retraining it on our current bot\'s games was worth about 3 points. Old data hurt more than missing features.',
     ],
   },
   {
     x: 10, y: 5, label: 'Altar', show: { kind: 'altar' },
     lines: [
-      'We never banked small bags. Under 25 gems a champion farms on, and our tributes grew from about 20 gems to about 40.',
-      'From Mite we copied the feint: begin a tribute at the end of every turn beside an altar, for free, and cancel it next turn if need be.',
-      'When an enemy starts a winning tribute, rushing in to stun it got 63% of our runners killed within 25 rounds. Now we go only when the stun is due.',
+      'We never bank small bags: under 25 gems, a champion keeps farming. Our tributes grew from about 20 gems to about 40.',
+      'We copied a feint from Mite: next to an altar, start a tribute at the end of every turn, since it\'s free, and cancel it next turn if needed.',
+      'When an enemy started a winning tribute, rushing in to stun it got 63% of our runners killed within 25 rounds. Now we wait and arrive just in time to stop it.',
     ],
   },
   {
-    x: 14, y: 5, label: 'Vesper Vale, in bronze', show: { kind: 'statue', name: 'xayah' },
+    x: 14, y: 5, label: 'Vesper Vale Statue', show: { kind: 'statue', name: 'xayah' },
     lines: [
-      'The champion we feared most. Intercontinental Fish fed theirs the gold until she killed Prisms carrying hundreds of gems.',
-      'At the kill she had a median 465 Strength and 6,200 health. Our Prism had 2,300.',
+      'The champion we feared most. Intercontinental Fish fed theirs gold until she could kill Prisms carrying hundreds of gems.',
+      'When she got those kills, she had a median of 465 Strength and 6,200 health. Our Prism had 2,300.',
       'In games where Fish\'s Vesper died even once, we won 76.3%.',
-      'Mite drafted her 86% of the time and gave her more than half its gold.',
+      'Mite drafted her 86% of the time and gave her more than half their gold.',
     ],
   },
 ];
 
 const CURATOR_LINES = [
-  'Welcome to the museum. Every piece here is something our bot learned this season, and every number on the plaques was measured.',
-  'We judged changes on 20,000 games and more. At a thousand, the noise is bigger than most gains.',
-  'To get there we built our own runner for the engine: 4.7 times the games an hour, with replays identical to the real one.',
-  'Over the season we shipped more than 500 numbered changes. These are a few.',
+  'Welcome to the museum! Each exhibit is something our bot learned this season, and every number on the plaques was measured in real games.',
+  'We tested changes on 20,000 games or more. At a thousand, the noise is bigger than most gains.',
+  'To make that possible, we built our own game runner. It plays 4.7 times as many games an hour, with replays identical to the official engine\'s.',
+  'We shipped over 500 changes this season. Here are a few of them.',
 ];
 
 /** Where the camp icons hang as paintings (atlas cells), west to east on the north wall, then the foyer's. */
