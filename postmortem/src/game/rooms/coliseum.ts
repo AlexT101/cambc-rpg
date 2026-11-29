@@ -245,9 +245,8 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
   const aisleStep = (ROOM_STYLE.aisles * Math.PI) / 180;
   const seat = (sprite: string, s: number, th: number, z: number, vip = false) => {
     const p = at(s, th, z), frame = atlases.sprite('characters', sprite, 0), body = new Body(sprite, frame);
-    const south = Math.sin(th) > 0.05;
-    // Seen from behind across the near stands: backlit, so darker.
-    if (south) for (const c of body.children) (c as Sprite).tint = 0x8a8592;
+    // The same test as the front layer's stone (v > 0): any fan on that side must draw over it.
+    const south = Math.sin(th) > 0;
     const x = snap(p.x) * B, y = snap(p.y) * B;
     // Facing the floor.
     body.scale.set((Math.cos(th) > 0.2 ? -1 : Math.cos(th) < -0.2 ? 1 : rand() < 0.5 ? 1 : -1) * (B / 40), B / 40);

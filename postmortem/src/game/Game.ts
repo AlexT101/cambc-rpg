@@ -32,7 +32,7 @@ const VOID_COLOR = 0x0d0e12;
 /** Tiles visible top to bottom at zoom 1: well inside the 17-tile sight square. */
 const VIEW_TILES = 11;
 /** Sight is a circle, closer than the game's 17-tile square, so the fog shows on screen. */
-const SIGHT_RADIUS = 6.5;
+const SIGHT_RADIUS = 7.5;
 const STEP_MS = 200;
 /** Seconds per breath for creatures standing still. */
 const BREATH_PERIOD = 3.2;
