@@ -325,17 +325,37 @@ export function paintCave(plan: Plan): CaveArt {
     }
     return best;
   };
+  // The floor's albedo follows its use, in half steps (a checker of two tones) and one whole step at most: trodden
+  // earth paler along the way from the tunnel to the altar and out to the clusters, dry and pale under the shaft,
+  // damp and dark only under the walls and round the pools. The light map does the rest.
+  const wayTo = plan.gems.concat(plan.gold).map(c => ({ x: (c.x + 0.5) * P, y: (c.y + 0.5) * P }));
+  const branchDist = (x: number, y: number) => {
+    let d = Infinity;
+    for (const [n, c] of wayTo.entries()) {
+      // From the main way, bowed through a point off the straight line, so the ways don't radiate like spokes.
+      const mx = 20.5 * P, my = Math.max(14.5 * P, Math.min(25 * P, c.y)), bow = (hash(n, 3, SEED + 20) - 0.5) * 0.6;
+      const bx = (mx + c.x) / 2 - (c.y - my) * bow, by = (my + c.y) / 2 + (c.x - mx) * bow;
+      d = Math.min(d, segDist(x, y, mx, my, bx, by), segDist(x, y, bx, by, c.x, c.y));
+    }
+    return d;
+  };
+  const shaftX0 = (plan.shaft.x + 0.5) * P, shaftY0 = (plan.shaft.y + 0.5) * P;
   const floorLabels = new Int32Array(AW * AH).fill(-1);
   for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) {
     if (!isFloor(px, sy)) continue;
-    const edge = distOutside(floor, px, sy) + (fbm(px / 9, sy / 7, SEED + 12, 2) - 0.5) * 6;
-    // Fields: damp hollows a step down, dry rises a step up, each several tiles across, their rims dithered.
-    const field = fbm(px / 70, sy / 50, SEED + 11, 2), odd = (px + sy) & 1;
-    let k = 4 + (field < 0.33 - 0.03 * odd ? -1 : field > 0.69 + 0.03 * odd && edge > 14 ? 1 : 0);
+    // Ragged at two scales, so no outline is a smooth blob.
+    const rag = (fbm(px / 8, sy / 6, SEED + 11, 2) - 0.5) * 10 + (fbm(px / 3, sy / 2.5, SEED + 19, 1) - 0.5) * 4;
+    const edge = distOutside(floor, px, sy) + rag * 0.7, odd = (px + sy) & 1;
+    const way = pathDist(px, sy) + rag, branch = branchDist(px, sy) + rag * 1.2;
+    const dry = Math.hypot(px - shaftX0, (sy - shaftY0) * 1.3) + rag * 1.6;
+    // Pale: 2 a whole step, 1 a half step, 0 none.
+    const pale = way < 6 || dry < 34 ? 2 : way < 14 || branch < 5 || dry < 62 ? 1 : 0;
+    let k = pale === 2 || (pale === 1 && odd) ? 5 : 4;
     const pool = poolAt(px, sy);
-    if (pool < 1.6) k = Math.min(k, pool < 1.25 ? 2 : 3);
-    k -= edge < 3 ? 2 : edge < 9 ? 1 : 0;
-    floorLabels[sy * AW + px] = Math.max(1, k);
+    if (pool < 1.6) k = pool < 1.25 ? 2 : 3;
+    else if (edge < 3) k = 2;
+    else if (edge < 8 || (edge < 12 && odd)) k = 3;
+    floorLabels[sy * AW + px] = k;
   }
   despeckle(floorLabels, AW, AH, 40);
   for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) {
@@ -457,17 +477,6 @@ export function paintCave(plan: Plan): CaveArt {
     }
   }
 
-  // Despeckle the floor: no lone pixel of any colour survives the layers above.
-  {
-    const labels = new Int32Array(AW * AH).fill(-1);
-    for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) if (isFloor(px, sy)) labels[sy * AW + px] = out.get(px, sy);
-    despeckle(labels, AW, AH, 2);
-    for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) {
-      const c = labels[sy * AW + px];
-      if (c >= 0 && c !== out.get(px, sy)) out.set(px, sy, c);
-    }
-  }
-
   // ------------------------------------------------ roots and lichen
   // Roots hang down the back faces round where the roof is open, and lichen grows only where its daylight falls.
   const shaftX = (plan.shaft.x + 0.5) * P, shaftY = (plan.shaft.y + 0.5) * P;
@@ -502,6 +511,18 @@ export function paintCave(plan: Plan): CaveArt {
     if (n > 0.66 - 0.12 * (1 - near) && dist[gy * AW + px] < RISE + 4) {
       const k = ROCK.indexOf(out.get(px, sy));
       out.set(px, sy, LICHEN[Math.max(0, Math.min(2, k - 4))]);
+    }
+  }
+
+  // Despeckle floor and rock: no lone pixel of any colour survives the layers above. The veins come after, their
+  // glints being lone pixels on purpose.
+  {
+    const labels = new Int32Array(AW * AH).fill(-1);
+    for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) if (owner[sy * AW + px] >= 0) labels[sy * AW + px] = out.get(px, sy);
+    despeckle(labels, AW, AH, 2);
+    for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) {
+      const c = labels[sy * AW + px];
+      if (c >= 0 && c !== out.get(px, sy)) out.set(px, sy, c);
     }
   }
 
