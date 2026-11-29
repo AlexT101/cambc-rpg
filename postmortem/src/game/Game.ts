@@ -21,7 +21,7 @@ import { THEMES } from './themes';
 import { createFx, parseFx, type FxLayers, type FxModule, type FxUnit, type MoveKind } from './fx';
 import { generateWorld, Tile, type Entity, type Portal, type World } from './world';
 import { Iris } from './iris';
-import { Marker } from './marker';
+import { Marker, type MarkerDirection } from './marker';
 import { BUILDINGS, ROOMS, type MinigameFrame, type Rect, type RoomScene } from './rooms';
 import type { CaveScene } from './rooms/cave';
 import { FISH_PLAQUE, fishMemento, type Memento } from './rooms/mementos';
@@ -220,8 +220,11 @@ export class Game {
   private pauses = new Set<string>();
   private get paused() { return this.pauses.size > 0; }
   private prompt: Entity | null = null;
-  /** Arrows over what is worth pressing E on, each until the player first does, on whichever level it stands. */
-  private markers = new Map<Entity, Marker>();
+  /**
+   * Arrows over what is worth pressing E on, each until the player first does, and under ways through a room shows
+   * (keyed by the room's handle), on whichever level each stands.
+   */
+  private markers = new Map<object, Marker>();
   exportGround?: () => { key: string; url: string }[];
   private fogEnabled = true;
   private clouds!: TilingSprite;
@@ -706,6 +709,11 @@ export class Game {
       blocked: (x, y) => this.targets().some(t => t.tile.x === x && t.tile.y === y),
       shake: amount => { if (this.level === level) this.kick = Math.max(this.kick, amount); },
       refresh: () => { if (this.level === level) this.updatePrompt(); },
+      marker: (at, dir) => {
+        const key = {};
+        this.addMarker(key, level, at, dir);
+        return { dismiss: () => this.markers.get(key)?.dismiss(this.time) };
+      },
     });
     // Rooms paint their own bodies, so their markers hang over the footprint's top edge.
     for (const e of world.entities) if (e.marker) this.addMarker(e, level, { x: (e.x + (e.w ?? 1) / 2) * B, y: e.y * B });
@@ -713,8 +721,8 @@ export class Game {
     return level;
   }
 
-  private addMarker(e: Entity, level: Level, top: Point) {
-    const m = new Marker(top, this.markers.size * 0.37);
+  private addMarker(e: object, level: Level, at: Point, dir: MarkerDirection = 'down') {
+    const m = new Marker(at, this.markers.size * 0.37, dir);
     level.sorted.addChild(m.view);
     this.markers.set(e, m);
   }

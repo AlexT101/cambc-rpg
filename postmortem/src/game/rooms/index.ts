@@ -1,8 +1,10 @@
 import type { Container, Filter, Renderer } from 'pixi.js';
 import type { Atlases, Frame } from '../atlas';
+import type { MarkerDirection } from '../marker';
 import type { Entity, World } from '../world';
 import { buildCave, caveMouth, caveWorld } from './cave';
 import { buildColiseum, coliseumBuilding, coliseumWorld } from './coliseum';
+import { buildHall, hallWorld } from './hall';
 import { buildMuseum, museumBuilding, museumWorld } from './museum';
 import { signpostBuilding } from './signpost';
 import { buildWarRoom, warRoomBuilding, warRoomWorld } from './warroom';
@@ -36,6 +38,8 @@ export interface RoomContext {
   engage(on: boolean): void;
   /** Names what the pointer is over in the minigame, or null. */
   hint(text: string | null): void;
+  /** An arrow at a world point (`marker.ts`), until dismissed: pointing up from under a way through, say. */
+  marker(at: Point, dir: MarkerDirection): { dismiss(): void };
 }
 
 export interface RoomScene {
@@ -94,6 +98,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   museum: { world: museumWorld, build: buildMuseum },
   cave: { world: caveWorld, build: buildCave },
   warroom: { world: warRoomWorld, build: buildWarRoom },
+  hall: { world: hallWorld, build: buildHall },
 };
 
 /** Buildings drawn in place of a character sprite, by `Entity.sprite`: a body sorted with the sprites and a ground shadow. */

@@ -150,6 +150,11 @@ export interface Painted {
   night: HTMLCanvasElement;
   /** Per pixel, for lighting it from points on the ground: red, how much light it takes; green, its height in art pixels. */
   lit: ImageData;
+  /**
+   * The north gate's portcullis, apart from the base (which shows the dark opening behind it), and the opening's
+   * shape, both cropped to the opening, whose top-left is art pixel (x0, y0); null without a gate.
+   */
+  gate: { bars: HTMLCanvasElement; mask: HTMLCanvasElement; x0: number; y0: number } | null;
 }
 
 /**
@@ -574,12 +579,8 @@ export function paintAmphitheatre(g: Geometry, st: Style, flat = false): Painted
       // The north gate: a dark arch barred by a portcullis, framed in voussoirs.
       const w = (g.gate - 0.2) * P, spring = hp * 0.45, rise = hp * 0.42;
       const inside = (ww: number) => Math.abs(dx) < ww && (z < spring || ((z - spring) / (rise * (ww / w))) ** 2 + (dx / ww) ** 2 < 1);
-      if (inside(w)) {
-        const bar = mod(Math.round(dx), 5), rail = z % 6;
-        if (bar === 0 || rail === 4) return M(BRONZE, 3, { lit: false });
-        if (bar === 1) return M(BRONZE, 2, { lit: false });
-        return M(DARK, 1.5 + z / hp, { lit: false, dither: true, dx: Math.abs(dx) });
-      }
+      // The portcullis over it is painted apart (`gateBar`), so it can rise.
+      if (inside(w)) return M(DARK, 1.5 + z / hp, { lit: false, dither: true, dx: Math.abs(dx) });
       if (inside(w + 3)) return M(MARBLE, Math.abs(dx) < 1.5 && z > spring + rise ? 0 : voussoir(z, dx, spring, 15) ? 2 : 1);
     }
     if (t === 0) return M(MARBLE, 0);
@@ -600,6 +601,20 @@ export function paintAmphitheatre(g: Geometry, st: Style, flat = false): Painted
     if (z === top || (rim && o < 0)) return M(MARBLE, 3);
     if (z === bot || (rim && o > 0)) return M(MARBLE, 1);
     return M(MARBLE, 2);
+  };
+
+  /** Whether a podium face pixel (`z` up, `dx` columns from the axis) is in the north gate's opening. */
+  const gateOpening = (z: number, dx: number) => {
+    if (!g.gate) return false;
+    const w = (g.gate - 0.2) * P, spring = hp * 0.45, rise = hp * 0.42;
+    return Math.abs(dx) < w && (z < spring || ((z - spring) / rise) ** 2 + (dx / w) ** 2 < 1);
+  };
+  /** The portcullis barring the gate: bronze bars and rails, lit on their west, or clear between them. */
+  const gateBar = (z: number, dx: number): Mat | null => {
+    const bar = mod(Math.round(dx), 5), rail = z % 6;
+    if (bar === 0 || rail === 4) return M(BRONZE, 3, { lit: false });
+    if (bar === 1) return M(BRONZE, 2, { lit: false });
+    return null;
   };
 
   /** The gallery's inner face: an arcade under a dentilled cornice, statues' niches dark between the piers. */
@@ -768,6 +783,8 @@ export function paintAmphitheatre(g: Geometry, st: Style, flat = false): Painted
 
   // ---------------------------------------------------------------- shading
   const base = new ImageData(W, H), front = new ImageData(W, H), shadowImg = new ImageData(W, H), night = new ImageData(W, H), lit = new ImageData(W, H);
+  const gateBars = g.gate ? new ImageData(W, H) : null, gateMask = g.gate ? new ImageData(W, H) : null;
+  const gateBox = { x0: W, y0: H, x1: -1, y1: -1 };
   const put = (img: ImageData, j: number, c: number, a = 255) => {
     img.data[j * 4] = (c >> 16) & 255; img.data[j * 4 + 1] = (c >> 8) & 255; img.data[j * 4 + 2] = c & 255; img.data[j * 4 + 3] = a;
   };
@@ -842,6 +859,13 @@ export function paintAmphitheatre(g: Geometry, st: Style, flat = false): Painted
     if (b !== Band.Floor && m.ramp === MARBLE) m = { ...m, ramp: STONE };
     const c = colorOf(m, x, sy);
     put(base, j, c);
+    if (gateBars && gateMask && b === Band.Podium && !topPx[j] && z >= 0 && gateOpening(z, x + 0.5 - AX)) {
+      put(gateMask, j, 0xffffff);
+      const bar = gateBar(z, x + 0.5 - AX);
+      if (bar) put(gateBars, j, colorOf(bar, x, sy));
+      gateBox.x0 = Math.min(gateBox.x0, x); gateBox.x1 = Math.max(gateBox.x1, x);
+      gateBox.y0 = Math.min(gateBox.y0, sy); gateBox.y1 = Math.max(gateBox.y1, sy);
+    }
     if (!st.mini && b !== Band.Floor && p.v > 0) put(front, j, c);
   }
 
@@ -882,5 +906,13 @@ export function paintAmphitheatre(g: Geometry, st: Style, flat = false): Painted
     c.getContext('2d')!.putImageData(img, 0, 0);
     return c;
   };
-  return { base: canvas(base), front: canvas(front), shadow: canvas(shadowImg), bridge: canvas(bridge), night: canvas(night), lit };
+  /** The gate's layers cropped to its opening. */
+  const crop = (img: ImageData) => {
+    const c = document.createElement('canvas');
+    c.width = gateBox.x1 - gateBox.x0 + 1; c.height = gateBox.y1 - gateBox.y0 + 1;
+    c.getContext('2d')!.putImageData(img, -gateBox.x0, -gateBox.y0);
+    return c;
+  };
+  const gate = gateBars && gateMask && gateBox.x1 >= 0 ? { bars: crop(gateBars), mask: crop(gateMask), x0: gateBox.x0, y0: gateBox.y0 } : null;
+  return { base: canvas(base), front: canvas(front), shadow: canvas(shadowImg), bridge: canvas(bridge), night: canvas(night), lit, gate };
 }

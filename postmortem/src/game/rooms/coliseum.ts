@@ -1,12 +1,13 @@
-import { Container, Sprite, Texture } from 'pixi.js';
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { Body } from '../breath';
 import { B } from '../foliage';
 import { bayer, FOOT_OFFSET, footSize, footTexture, glowTexture } from '../fx/pixel';
 import { ART_RES } from '../landmask';
 import { hash, mixColor, rng, valueNoise } from '../noise';
-import { canvasTexture, type Raster } from '../pixelart';
+import { canvasTexture, Raster } from '../pixelart';
 import { Tile, World, type Entity } from '../world';
-import { BLUE, paintAmphitheatre, ringBays, rings, TERRA, type Geometry, type Style } from './amphitheatre';
+import { BLUE, GOLD, paintAmphitheatre, ringBays, rings, STONE, TERRA, type Geometry, type Style } from './amphitheatre';
+import { HALL_ENTRY } from './hall';
 import type { RoomContext, RoomScene } from './index';
 import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type Lamp, type LitBody } from './night';
 import { banner, brazier, canopy, flameFrames, middle, pennantFrames, placeX, statue, tablet, torch } from './props';
@@ -66,6 +67,14 @@ const RIM_TORCHES = [-140, -110, -68, -40, -6, 32, 54, 74, 106, 126, 148, -174];
 const CATCH_AFTER = 0.6, CATCH_SWEEP = 1.8;
 /** Seconds from the win to the trophy's drop: once the victory banner has cleared the view. */
 const TROPHY_AFTER = 6.2;
+/**
+ * The north gate, under the loge, opens onto the hall of banners once Mite is beaten: `after` seconds once the
+ * trophy has settled (the camera free of it), its portcullis rising for `rise` seconds. Its tiles: the row north of
+ * the floor's northmost, `width` wide about the axis.
+ */
+const GATE = { after: 0.5, rise: 1.9, width: 3 };
+/** Seconds the camera eases onto the gate, and back off it once it is open. */
+const GATE_LOOK = { in: 0.8, hold: 0.5, out: 1.3 };
 /** The trophy's plaque, read on inspecting it. */
 const TROPHY_LINES = [
   'Pantheon: Champions of Cambridge Battlecode Autumn 2026.',
@@ -417,6 +426,47 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
   };
   const snapPx = (v: number) => Math.round(v / (B / P)) * (B / P);
 
+  // ------------------------------------------------ the north gate
+  // Its portcullis and the light beyond it, over the painted opening and clipped to it; shut until Mite is beaten.
+  const gateArt = art.gate!, px = B / P;
+  const gateLayer = new Container(), gateMask = new Graphics();
+  {
+    const m = gateArt.mask.getContext('2d')!.getImageData(0, 0, gateArt.mask.width, gateArt.mask.height);
+    for (let y = 0; y < m.height; y++) for (let x = 0; x < m.width; x++) {
+      if (!m.data[(y * m.width + x) * 4 + 3] || (x > 0 && m.data[(y * m.width + x - 1) * 4 + 3])) continue;
+      let run = 1;
+      while (x + run < m.width && m.data[(y * m.width + x + run) * 4 + 3]) run++;
+      gateMask.rect((gateArt.x0 + x) * px, (gateArt.y0 + y) * px, run * px, px);
+    }
+    gateMask.fill(0xffffff);
+  }
+  ground.addChild(gateLayer, gateMask);
+  gateLayer.mask = gateMask;
+  // The hall's torchlight at the far end of the passage under the stands: a small arch, warm, faint at first.
+  const beyond = artSprite(passageLight().texture(), 0, 0);
+  const gateW = gateArt.mask.width, gateH = gateArt.mask.height;
+  beyond.position.set((gateArt.x0 + Math.floor((gateW - 13) / 2)) * px, (gateArt.y0 + gateH - 13) * px);
+  beyond.alpha = 0;
+  const bars = artSprite(canvasTexture(gateArt.bars), 0, 0);
+  bars.position.set(gateArt.x0 * px, gateArt.y0 * px);
+  gateLayer.addChild(beyond, bars);
+  // The light spilling out of it onto the floor in front, once open.
+  const spill = new Sprite(glowTexture(30, 12, 4, 1.5));
+  spill.anchor.set(0.5);
+  spill.scale.set(px);
+  spill.tint = 0xffb45a;
+  spill.blendMode = 'add';
+  spill.alpha = 0;
+  const gateFoot = { x: ROOM.cx * B, y: (gateArt.y0 + gateH) * px };
+  spill.position.set(gateFoot.x + px / 2, gateFoot.y + 6 * px);
+  ground.addChild(spill);
+  let gateRow = 0;
+  while (!ctx.world.walkable(Math.floor(ROOM.cx), gateRow + 1)) gateRow++;
+  const gateX0 = Math.floor(ROOM.cx) - (GATE.width >> 1);
+  /** When the gate starts to rise (-1 until the trophy has settled), and whether it has finished. */
+  let gateAt = -1, gateOpen = false, gateArrow: { dismiss(): void } | null = null;
+  const grit: { s: Sprite; x: number; y: number; vy: number; until: number }[] = [];
+
   // ------------------------------------------------ the trophy
   const centre = { x: Math.floor(ROOM.cx), y: Math.floor(ROOM.cy) };
   const prize = trophy(atlases, sorted, shadows, centre, { x: ROOM.cx * B, y: (centre.y + 0.72) * B });
@@ -434,7 +484,7 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       margin: 3 * B,
       bounds: { x0: 0, y0: 0.4 * B, x1: ROOM.width * B, y1: (ROOM.height - 0.5) * B },
     },
-    update({ dt, time, view }) {
+    update({ dt, time, view, player }) {
       // The wave: a band of the crowd on its feet sweeping round the stands.
       if (time > waveAt + WAVE_LAP) waveAt = time + WAVE_EVERY * (0.7 + 0.6 * hash(Math.floor(time), 3, 1));
       const wave = time >= waveAt ? ((time - waveAt) / WAVE_LAP) * 2 * Math.PI - Math.PI : NaN;
@@ -535,6 +585,7 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
         });
       }
       prize.update(time, dt);
+      updateGate(time, dt, player);
     },
     cheer() { if (cheerAt < 0) cheerAt = ctx.time(); },
     // A boss keeps to the floor, out of the passage.
@@ -563,10 +614,84 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       }
     },
     trophy() { if (trophyAt < 0) trophyAt = ctx.time() + TROPHY_AFTER; },
-    focus: () => prize.framing(ctx.time()),
+    focus: () => prize.framing(ctx.time()) ?? gateFocus(ctx.time()),
   };
+
+  /** The camera on the gate from when the trophy lets it go, through the rise, and back. */
+  function gateFocus(time: number) {
+    if (gateAt < 0) return null;
+    const s = time - (gateAt - GATE.after), end = GATE.after + GATE.rise + GATE_LOOK.hold;
+    if (s < 0 || s > end + GATE_LOOK.out) return null;
+    const weight = s < end ? smooth(s / GATE_LOOK.in) : 1 - smooth((s - end) / GATE_LOOK.out);
+    return { x: gateFoot.x, y: gateFoot.y + B * 0.2, weight: 0.8 * weight };
+  }
+
+  /**
+   * Once the trophy has settled the portcullis rises, eased, its bars sliding up into the masonry with grit falling
+   * from the arch, the hall's light warming beyond; then the passage opens (an exit to the hall) under an arrow
+   * that fades once the player goes through.
+   */
+  function updateGate(time: number, dt: number, player: { x: number; y: number }) {
+    // Through the gate: its arrow has done its work.
+    if (gateArrow && Math.round(player.y / B - 0.72) <= gateRow) { gateArrow.dismiss(); gateArrow = null; }
+    for (let i = grit.length - 1; i >= 0; i--) {
+      const g = grit[i];
+      g.vy += 9 * B * dt;
+      g.y += g.vy * dt;
+      g.s.position.set(g.x, Math.round(g.y / px) * px);
+      if (g.y >= g.until) { g.s.destroy(); grit.splice(i, 1); }
+    }
+    if (gateAt < 0 && prize.settledAt() >= 0) gateAt = prize.settledAt() + GATE.after;
+    if (gateAt < 0 || time < gateAt) return;
+    const t = Math.min(1, (time - gateAt) / GATE.rise), e = smooth(t);
+    if (!gateOpen) {
+      bars.position.y = (gateArt.y0 - e * (gateH + 1)) * px;
+      beyond.alpha = 0.35 + 0.65 * e;
+      spill.alpha = 0.22 * e;
+      // Grit shaken loose from the arch as the bars grind up.
+      if (t < 0.85 && Math.random() < dt * 22) {
+        const s = new Sprite(Texture.WHITE);
+        s.setSize(px, px);
+        s.tint = Math.random() < 0.5 ? STONE[3] : STONE[5];
+        const x = (gateArt.x0 + 2 + Math.floor(Math.random() * (gateW - 4))) * px;
+        sparks.addChild(s);
+        grit.push({ s, x, y: (gateArt.y0 + 1) * px, vy: 0, until: gateFoot.y + Math.random() * 3 * px });
+      }
+      if (time - dt < gateAt) { ctx.shake(0.05); scene.roar!(); }
+      if (t < 1) return;
+      gateOpen = true;
+      bars.visible = false;
+      ctx.shake(0.07);
+      for (let x = gateX0; x < gateX0 + GATE.width; x++) ctx.world.set(x, gateRow, Tile.Ground);
+      ctx.world.exits.push({ x0: gateX0, y0: gateRow, width: GATE.width, height: 1, to: HALL_ENTRY });
+      gateArrow = ctx.marker(gateFoot, 'up');
+    }
+    // The light beyond breathes with its fires.
+    beyond.alpha = 0.85 + 0.15 * flicker(time, 77);
+    spill.alpha = 0.2 * flicker(time, 77);
+  }
+
   console.debug(`coliseum painted in ${Math.round(performance.now() - t0)} ms`);
   return scene;
+}
+
+const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+
+/**
+ * The far end of the passage under the stands, seen through the open gate: a small round-headed doorway 13 art
+ * pixels across, lit warm by the hall's fires, brightest at its foot.
+ */
+function passageLight() {
+  const r = new Raster(13, 13), w = 6.5;
+  for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) {
+    const dx = x + 0.5 - w, top = 6;
+    const inside = Math.abs(dx) < 5 && (y >= top || (top - y) ** 2 + dx * dx < 25);
+    if (!inside) continue;
+    // Banded from its foot up, dithered at each seam.
+    const v = (y / 12) * 3 + bayer(x, y) - 0.5;
+    r.set(x, y, v > 2.2 ? GOLD[1] : v > 1.2 ? GOLD[2] : GOLD[3]);
+  }
+  return r;
 }
 
 // ---------------------------------------------------------------- the building outside

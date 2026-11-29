@@ -1,7 +1,7 @@
 import type { Atlases } from './atlas';
 import { channelPixels } from './combat/visuals';
 import { asymmetry, doubles, orphans, pieces, Raster } from './pixelart';
-import { BLUE, MARBLE, NATURAL, paintAmphitheatre, rings, TERRA } from './rooms/amphitheatre';
+import { BLUE, BRONZE, MARBLE, NATURAL, paintAmphitheatre, rings, TERRA } from './rooms/amphitheatre';
 import { BUILDING, BUILDING_STYLE, ROOM, ROOM_STYLE } from './rooms/coliseum';
 import {
   bench, cloche, column, cushion, desk, FACADE, frame, hourglassFrames, P as GALLERY_P, paintFacade, paintGallery, planter, plinth, rope,
@@ -14,6 +14,11 @@ import { signpost } from './rooms/signpost';
 import { paintChamber, P as WAR_P, W as WAR_W } from './rooms/chamber';
 import { chart, KEEP, paintKeep, pieceArt, plate, scrollEnd, tag } from './rooms/warroom';
 import { icon } from './table/icons';
+import { TEAMS } from './hall/teams';
+import { bannerCloth, bannerRod, crossRod } from './rooms/banners';
+import { plinth as hallPlinth, standingBrazier } from './rooms/hall';
+import { AX as HALL_AX, paintHall } from './rooms/hallart';
+import { markerArt } from './marker';
 
 /**
  * The art we paint in code, rendered and checked against the rules in `pixelart.ts`: `scripts/art.mjs` runs it in
@@ -120,6 +125,18 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('small stalagmite', stalagmite(13, 18, 300), false);
   prop('rubble', rubble(90), false);
   prop('cave mouth', paintMouth().body, false);
+
+  // The hall of banners: its plan mirrored about the nave; every team's banner, symmetric in form (light, divisions
+  // and some charges have a handedness); its rods and furniture.
+  const hall = image(paintHall().base), hSpots = orphans(hall);
+  out.push({ name: 'hall', image: hall, spots: hSpots, checks: { orphans: hSpots.length, 'plan asymmetry': asymmetry(image(paintHall(true).base), HALL_AX, { shape: true }) } });
+  for (const t of TEAMS) prop(`banner ${t.name}`, bannerCloth(t));
+  prop('banner rod', bannerRod(TEAMS[1], 40, false), false);
+  prop('cross rod', crossRod(65));
+  prop('hall plinth', hallPlinth(40, BRONZE));
+  prop('standing brazier', standingBrazier(26));
+  prop('marker', markerArt('down'));
+  prop('marker up', markerArt('up'));
 
   // The mementos.
   prop('fish statue', fishStatue().carving.raster());
