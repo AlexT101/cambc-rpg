@@ -68,3 +68,10 @@
 .tc-rule i { width: 132px; height: 2px; background: var(--gold-dim); box-shadow: 0 2px 0 #0b0c10; }
 .tc-rule b { width: 10px; height: 10px; background: var(--gold); transform: rotate(45deg); box-shadow: 0 0 0 2px #1a1710, 0 0 0 4px var(--gold-dim); }
 .tc-sub { font-size: 24px; color: var(--ink); opacity: 0.86; }
+
+/* The fight pit's panels and buttons, framed as the rest. */
+.fx-frames .pit-card, .fx-frames .pit-result, .fx-frames .pit-watch, .fx-frames .pit-bet, .fx-frames .pit-next {
+  border: 6px solid transparent; border-image: var(--fx-frame) 6 / 6px; border-radius: 0;
+  background-clip: padding-box; box-shadow: none; image-rendering: pixelated;
+}
+.fx-frames .pit-bet.focused, .fx-frames .pit-next.focused { border-image: var(--fx-frame-lit) 6 / 6px; outline: 2px solid currentColor; outline-offset: 2px; }

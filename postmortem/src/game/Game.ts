@@ -23,6 +23,7 @@ import { generateWorld, Tile, type Entity, type Portal, type World } from './wor
 import { Iris } from './iris';
 import { Marker } from './marker';
 import { BUILDINGS, ROOMS, type MinigameFrame, type Rect, type RoomScene } from './rooms';
+import type { ArenaPanel } from './arena/types';
 import type { CaveScene } from './rooms/cave';
 import { FISH_PLAQUE, fishMemento, type Memento } from './rooms/mementos';
 import { BattleCats } from './combat/battlecats';
@@ -116,6 +117,8 @@ export interface GameCallbacks {
   onEngaged?(on: boolean): void;
   /** A name for what the pointer is over in a minigame, or null. */
   onHint?(text: string | null): void;
+  /** The fight pit's panel over the game (its card, fight or result), or null. */
+  onPanel?(panel: ArenaPanel | null): void;
   /** Called when the champion's abilities or a cooldown's step change. */
   onAbilities(abilities: AbilityState[]): void;
   /** Called when a monster kills the champion; the game waits, paused, for `respawn`. */
@@ -476,6 +479,9 @@ export class Game {
   private get visible() { return this.level.visible; }
   private get fog() { return this.outdoor.fog!; }
 
+  /** A choice in a room's panel over the game: the fight pit's bet, its next fight, or leaving it. */
+  roomAct(action: string) { this.level.room?.act?.(action); }
+
   setPaused(paused: boolean, reason: string) {
     if (paused) this.pauses.add(reason);
     else this.pauses.delete(reason);
@@ -696,6 +702,7 @@ export class Game {
         if (!on) this.callbacks.onHint?.(null);
       },
       hint: text => { if (this.level === level && this.engaged) this.callbacks.onHint?.(text); },
+      panel: p => { if (this.level === level || !p) this.callbacks.onPanel?.(p); },
       bodies: () => {
         const mine = this.level === level ? this.champions() : [];
         return [...level.units.filter(u => !u.dead && (u.entity || mine.includes(u))), ...mine.filter(u => !level.units.includes(u))].map(u => ({

@@ -1,6 +1,6 @@
 /**
  * Testing features: the F (fog) and P (freeze bosses) keys, the URL options that skip or change play (`?at=`,
- * `?room=`, `?fog=0`, `?boss=0`, `?seed=`, `?theme=`, `?rebake`, `?res=`), and `window.game`, which `shot.mjs`,
+ * `?room=`, `?fight=`, `?fog=0`, `?boss=0`, `?seed=`, `?theme=`, `?rebake`, `?res=`), and `window.game`, which `shot.mjs`,
  * `bake.mjs` and `art.mjs` drive. On in the dev server, off in a build: replace with `true` or `false` to override.
  */
 export const DEV: boolean = import.meta.env.DEV;

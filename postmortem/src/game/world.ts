@@ -525,6 +525,17 @@ function mesa(w: World, r: Island, seed: number) {
   camp('gold-cluster', r.x0 + 38, r.y0 + 38, [[0, 0], [1, 0], [0, 1]]);
   // The cave's mouth, north of the court, its back to the north shore.
   building(w, 'cave', r.x0 + 31, r.y0 + 9, 3, 2, { label: 'Cave', door: 'cave' });
+  // A cellar stair down to the fight pit, in a bay of the hall between four standing pillars, nearest its middle: off
+  // every path, found only by poking round the ruins. Placed last, so nothing laid out before it moves.
+  let bay: { x: number; y: number; d: number } | null = null;
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 4; i++) {
+    const x = H.x + 3 * i + 1, y = H.y + 3 * j + 1;
+    const pillars = [[-1, -1], [2, -1], [-1, 2], [2, 2]].every(([dx, dy]) => w.isWall(x + dx, y + dy));
+    const open = [[0, 0], [1, 0], [0, 1], [1, 1], [1, 2]].every(([dx, dy]) => w.at(x + dx, y + dy) === Tile.Ground && w.entityAt(x + dx, y + dy) < 0);
+    const d = Math.hypot(i - 1.5, j - 1);
+    if (pillars && open && (!bay || d < bay.d)) bay = { x, y, d };
+  }
+  if (bay) w.add({ sprite: 'arena', x: bay.x, y: bay.y, w: 2, h: 2, label: 'Cellar', door: 'arena' });
 }
 
 /**

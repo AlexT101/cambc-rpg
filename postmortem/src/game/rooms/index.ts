@@ -1,6 +1,8 @@
 import type { Container, Filter, Renderer } from 'pixi.js';
+import type { ArenaPanel } from '../arena/types';
 import type { Atlases, Frame } from '../atlas';
 import type { Entity, World } from '../world';
+import { arenaHatch, arenaWorld, buildArena } from './arena';
 import { buildCave, caveMouth, caveWorld } from './cave';
 import { buildColiseum, coliseumBuilding, coliseumWorld } from './coliseum';
 import { buildMuseum, museumBuilding, museumWorld } from './museum';
@@ -36,6 +38,8 @@ export interface RoomContext {
   engage(on: boolean): void;
   /** Names what the pointer is over in the minigame, or null. */
   hint(text: string | null): void;
+  /** Shows the fight pit's card, fight or result over the game, or none. */
+  panel(p: ArenaPanel | null): void;
 }
 
 export interface RoomScene {
@@ -80,6 +84,8 @@ export interface RoomScene {
   leave?(): void;
   /** At the minigame: what the camera frames. */
   frame?(): MinigameFrame | null;
+  /** At the minigame: a choice made in its panel over the game (a side backed, the next fight, leaving). */
+  act?(action: string): void;
 }
 
 /** A minigame's framing, world pixels: what must show, and what a screen large enough frames instead. */
@@ -94,6 +100,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   museum: { world: museumWorld, build: buildMuseum },
   cave: { world: caveWorld, build: buildCave },
   warroom: { world: warRoomWorld, build: buildWarRoom },
+  arena: { world: arenaWorld, build: buildArena },
 };
 
 /** Buildings drawn in place of a character sprite, by `Entity.sprite`: a body sorted with the sprites and a ground shadow. */
@@ -103,4 +110,5 @@ export const BUILDINGS: Record<string, (e: Entity) => { body: Container; shadow:
   cave: caveMouth,
   warroom: warRoomBuilding,
   signpost: signpostBuilding,
+  arena: arenaHatch,
 };

@@ -11,6 +11,7 @@ import { cavePlan, paintCave, paintMouth, rubble, stalagmite } from './rooms/cav
 import { catStatue, fishStatue } from './rooms/mementos';
 import { banner, brazier, canopy, flameFrames, pennantFrames, statue, tablet, torch } from './rooms/props';
 import { signpost } from './rooms/signpost';
+import { barrel, crate, hatchArt, lantern, paintPit, slateBoard, spotHousing } from './rooms/pit';
 import { paintChamber, P as WAR_P, W as WAR_W } from './rooms/chamber';
 import { chart, KEEP, paintKeep, pieceArt, plate, scrollEnd, tag } from './rooms/warroom';
 import { icon } from './table/icons';
@@ -126,6 +127,18 @@ export function auditArt(atlases: Atlases): Piece[] {
   // The cat's form is symmetric; its tail, curled round one side, is not.
   prop('cat statue', catStatue(false).carving.raster());
   prop('cat statue tail', catStatue().carving.raster(), false);
+
+  // The fight pit: its painted floor and walls, the fences standing on them, its props, and the hatch outside.
+  const pitArt = paintPit(), pit = image(pitArt.base), pSpots = orphans(pit);
+  out.push({ name: 'fight pit', image: pit, spots: pSpots, checks: { orphans: pSpots.length } });
+  pitArt.uprights.slice(0, 1).concat(pitArt.uprights.slice(-1)).forEach((u, n) => prop(n ? 'pit barrier' : 'pit fence', u.raster, false));
+  prop('pit crate', crate(46, 9, 15, 3), false);
+  prop('pit barrel', barrel(15, 20), false);
+  prop('pit lantern', lantern(4));
+  prop('spot housing', spotHousing(16, 0).raster);
+  prop('spot housing tipped', spotHousing(26, 1).raster, false);
+  prop('slate', slateBoard(40, 26, 9), false);
+  prop('cellar hatch', hatchArt().body, false);
 
   const ring = channelPixels(0.4), img = new ImageData(ring.w, ring.h);
   for (const [px, c] of [...ring.dim.map(p => [p, 0x555555] as const), ...ring.lit.map(p => [p, 0xffffff] as const)]) {

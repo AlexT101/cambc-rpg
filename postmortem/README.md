@@ -52,7 +52,8 @@ URL options (all but `?fx=` and `?ui=` are dev features; see [Dev features](#dev
 | URL option | Effect |
 | --- | --- |
 | `?at=x,y` | Start tile (see [The world](#the-world)). |
-| `?room=coliseum` | Start in a room, at its door (see [Rooms](#rooms)): `coliseum`, `museum`, `cave`, `warroom`. |
+| `?room=coliseum` | Start in a room, at its door (see [Rooms](#rooms)): `coliseum`, `museum`, `cave`, `warroom`, `arena`. |
+| `?fight=ID` | In the fight pit, deal this fight first (ids in `arena/moments.json`). |
 | `?fog=0` | Fog off. |
 | `?boss=0` | No boss outdoors (Fish's crew). |
 | `?seed=N` | World seed. |
@@ -73,7 +74,7 @@ URL options (all but `?fx=` and `?ui=` are dev features; see [Dev features](#dev
 | `wait:MS`, `shot` | Wait; shot now. |
 | `eval:<js>` | Print the result. |
 
-`window.game` is exposed for `eval:` in dev builds, private fields included: `game.level.room.night(true)` (or `night(true, true)`, at once) and `game.level.room.trophy()` in the coliseum or the cave (its memento), `game.fishMemento(); game.prize.at = game.time` outdoors (Fish's, at once), `game.level.room.lights(false)` in the cave (its art unlit, as painted), `game.revealed.add('coliseum')` to skip its reveal, `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`, `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile, walkable or not), `game.teleport('fish')` (a teleport without the menu; ids in `TELEPORTS`, `teleport.ts`). A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`. For fights: `game.level.boss` (its `state`, `ready` cooldowns; BattleCats' `bag`, `banking`, `mining`), `game.hitFoe(u, damage, stun)` on a boss body's unit (`u.foe`), `game.hurtBody(game.player, 5, u.foe)` (kills), `game.wake(u)` for a camp.
+`window.game` is exposed for `eval:` in dev builds, private fields included: `game.level.room.night(true)` (or `night(true, true)`, at once) and `game.level.room.trophy()` in the coliseum or the cave (its memento), `game.fishMemento(); game.prize.at = game.time` outdoors (Fish's, at once), `game.level.room.lights(false)` in the cave (its art unlit, as painted), `game.revealed.add('coliseum')` to skip its reveal, `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`, `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile, walkable or not), `game.teleport('fish')` (a teleport without the menu; ids in `TELEPORTS`, `teleport.ts`). A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`. For fights: `game.level.boss` (its `state`, `ready` cooldowns; BattleCats' `bag`, `banking`, `mining`), `game.hitFoe(u, damage, stun)` on a boss body's unit (`u.foe`), `game.hurtBody(game.player, 5, u.foe)` (kills), `game.wake(u)` for a camp. In the fight pit: `game.level.room.use(game.level.world.entities[0])` opens the book from anywhere, `game.roomAct('blue')` (or `'red'`, `'next'`, `'leave'`) acts on it.
 
 ## The world
 
@@ -99,6 +100,7 @@ Code: `world.ts`.
 | The grove's clearing; the altar | meadow | 70,54; 79,71 |
 | East mesa, the court's south gate | barren | 178,68 |
 | The cave's mouth, on the mesa's north shore | barren | 182,52 |
+| The fight pit's cellar hatch, in the mesa's ruined hall | barren | 162,54 |
 | North glacier | snow | 74,8 (crevasse), 109,19 (watchtower), 139,12 (floe) |
 | West crescent | autumn | 24,40 (north), 24,90 (elk pen), 22,66 (by Fish's crew) |
 | Shoals, the lighthouse | slate | 196,112 |
@@ -110,7 +112,7 @@ A wolf camp just over the start's neck sits at (100,86), (101,86) and (100,87): 
 
 Code: `rooms/`, `iris.ts`, `Game.ts`.
 
-The islands and each room are separate levels, each with its own `World`, layers, units and sight; only the one the player is in is shown and updated. A room has no land link to anything. An entity's `door` names the room it opens into (E within a tile of its footprint), and stepping onto one of the room's `World.exits` leads back out of that door, or to the exit's own `to`. Changing level closes a pixel-stepped iris on the player, swaps levels while the view is dark (a room is built then, on first entry), and opens it again on the far side. Rooms have no fog, and all but the cave are lit throughout; in the cave sight is shadowcast as outdoors, so its pillars and rubble block targeting. Their camera holds over the room's middle but keeps the player clear of the view's edges. In a room only the `grade` effect runs. Outdoors, each building's shadow on the ground is traced along a shorter, more upright ray than the sun that lights its faces, and drawn lighter (`GROUND_SHADOW`, `rooms/amphitheatre.ts`), halfway to the signpost's and Fish's memento's (`SOFT_SHADOW`).
+The islands and each room are separate levels, each with its own `World`, layers, units and sight; only the one the player is in is shown and updated. A room has no land link to anything. An entity's `door` names the room it opens into (E within a tile of its footprint), and stepping onto one of the room's `World.exits` leads back out of that door, or to the exit's own `to`. Changing level closes a pixel-stepped iris on the player, swaps levels while the view is dark (a room is built then, on first entry), and opens it again on the far side. Rooms have no fog, and all but the cave and the fight pit are lit throughout; in the cave sight is shadowcast as outdoors, so its pillars and rubble block targeting. Their camera holds over the room's middle but keeps the player clear of the view's edges. In a room only the `grade` effect runs. Outdoors, each building's shadow on the ground is traced along a shorter, more upright ray than the sun that lights its faces, and drawn lighter (`GROUND_SHADOW`, `rooms/amphitheatre.ts`), halfway to the signpost's and Fish's memento's (`SOFT_SHADOW`).
 
 **The coliseum** (`rooms/coliseum.ts`), entered from the 3x3 coliseum on the heartland's inner isle. `rooms/amphitheatre.ts` paints both at their own scales: the room on the ground's 25 px a tile, the building on the characters' 40.
 
@@ -156,6 +158,17 @@ The islands and each room are separate levels, each with its own `World`, layers
 - **Verified:** `node scripts/verify-draft.mjs [--edited N] [--generated N] [--split N] [--seed S]` plays the bot through the draft only in the engine (`cambc run-batch --rounds 0 --release`, on a copy of our bot it makes under `bots/`) on every grand-finals map, mapgen maps, maps edited as the table edits them (random strokes of every piece, every size, symmetry and pick count) and maps split by walls (the fallback), reads both sides' picks from the replays and compares. On 289 maps (63 finals, 36 mapgen, 150 edited, 40 split; 35 of them on the fallback tables, one with Tavi), all 289 agree on both sides: 578 of 578 drafts, 2,460 of 2,460 picks, in order.
 - **Exit:** the door south, down the runner.
 
+**The fight pit** (`rooms/arena.ts`; `rooms/pit.ts` paints it; the fights in `arena/`), where fights from our tournament games are replayed for a crowd that bets on them, entered down a cellar stair from a hatch in the mesa's ruined hall.
+
+- **Hatch:** at the characters' 40 px a tile, flat on the ground between the hall's pillars: a stone kerb round a stairwell going down north, a warm glow breathing up from below, its iron grate thrown back flat to the east. Nothing stands up from it, so it is easy to walk past.
+- **Plan:** a heightfield at the ground's 25 px a tile, drawn as the coliseum is (column by column from the front, a height of z drawn z higher): the pit's floor sunk a tile below a walkway round its rim, behind battered walls of rough fieldstone (leaning back as they rise, wider down the sides, where only the batter shows the drop), and shallow tiers (rising a quarter of their tread) stepping up from the walkway on three sides, against a brick back wall with three bricked-up arches. Its rings are square, so the stands meet on a mitre at the corners. Toward the near side the side stands are cut off, their section showing with a lit edge under each tread, and the near wall is cut low, so nothing stands between the near rail and the fight. Chain link on the rim's lip on three sides, a low barrier and pipe rail on the near one. The walkable tiles are wherever the walkway's top shows (`walkway`), and the crowd sits along the treads (`seats`).
+- **Set:** each fight's map window (16x11 tiles) is built on the pit's floor in the visualiser's look (`arena/stage.ts`: its ground bake, cliffs, walls, foliage, camps and altars), drained toward grey so the fighters read over it, inside a riveted iron frame.
+- **Light:** always dark, through the night light map (`rooms/night.ts`) in a cool slate ambient: lanterns on poles and wall hooks, and three spots hung over the pit throwing squarish pools on the set, with banded beams and dust over the dark. Between fights the spots go down while the set is struck and the next put up; the first set takes a few seconds to bake.
+- **The book:** Vendetta keeps it at a crate counter by the east rail, a slate beside her chalked with the session's bets. E at the counter eases the view out over the pit (`RoomScene.frame`) and shows the fight card (`arena-ui.tsx`): each side's fighters beside the pit (champion, health, Strength, Focus, gems carried, emblems, spells and their cooldowns) and a bet under each. A/D or the arrows choose, E, Enter or Space bets, Escape steps back. The fight plays, then the result: the bet won or lost, the winner, a summary, the stage, opponent and map, and the bets won so far. Walking away mid-fight calls it off and hands the stake back.
+- **Playback** (`arena/bout.ts`): a round every 0.6 s (0.28 s when nothing happens), each fighter's actions in turn across it, settling to the extract's state at its end. Steps hop tile to tile; attacks and casts play the champions' own effects (`abilities.ts`) and the camps' attacks; hits flash and shake the struck, stuns orbit, shields bubble, a kill sinks the body in dust and sends its gems to the killer. Health bars in team colours, no damage numbers. The crowd cheers a bet, and a roar runs out from the pit at a kill and at the result.
+- **Fights:** `arena/moments.json`, extracted from our tournament replays by `scripts/arena/` (see `arena/MOMENTS.md`), typed in `arena/types.ts`; `arena/placeholder.json` stands in if it is missing. A shuffled deck deals each once before any repeats (`arena/data.ts`).
+- **Exit:** the stair at the near wall's west end.
+
 ## Controls
 
 | Key | Does |
@@ -186,9 +199,9 @@ At the war room's table:
 
 Code: `teleport.ts`, `Game.ts` (`teleport`, `destination`, `updateBeaming`), `App.tsx` (`TeleportMenu`), `styles.css`.
 
-T opens a column of places under two headings set between rules, each place boxed as a champion card's name: Explore (Spawn, Museum, War Room) and Boss Fights (Mite, Intercontinental Fish, BattleCats). W/S or the arrows move, E, Enter, Space or a click goes, and T, Escape or a click outside closes; the world waits behind it. It opens from any level, the war room's table included, but not over dialogue, a reveal or the death screen, or while changing level.
+T opens a column of places under two headings set between rules, each place boxed as a champion card's name: Explore (Spawn, Museum, War Room, Fight Pit) and Boss Fights (Mite, Intercontinental Fish, BattleCats). W/S or the arrows move, E, Enter, Space or a click goes, and T, Escape or a click outside closes; the world waits behind it. It opens from any level, the war room's table included, but not over dialogue, a reveal or the death screen, or while changing level.
 
-- **Places,** all outdoors: Spawn on the spawn's middle tile; Museum, War Room, Mite (the coliseum) and BattleCats (the cave) on the tile in front of the door (`World.doorstep`), where walking out of it lands; Intercontinental Fish on the shortest walk in from the spawn, at the tile nearest the crew from which every tile within two still leaves it asleep (`fishApproach`; 21,64), facing the clearing, so arriving doesn't wake it and three steps on do.
+- **Places,** all outdoors: Spawn on the spawn's middle tile; Museum, War Room, Fight Pit (its hatch), Mite (the coliseum) and BattleCats (the cave) on the tile in front of the door (`World.doorstep`), where walking out of it lands; Intercontinental Fish on the shortest walk in from the spawn, at the tile nearest the crew from which every tile within two still leaves it asleep (`fishApproach`; 21,64), facing the clearing, so arriving doesn't wake it and three steps on do.
 - **The beam** (`Beam`), after the visualiser's recall, which lifts a champion 0.35 tile as it fades out and drops it in from as high as it fades in, under its channel rings (its `readiness` sprite, rising off the feet). Going (0.36 s): a column of light, the team's blue round a pale core, opens on the champion, the rings run up it, and the body rises, thins and stretches upward as it fades into the light; then the column's foot lifts away. Once a step under way has landed, the view cuts to the place, where the column comes down (0.42 s), the body drops in out of it, filling out, and the column narrows away. The fog opens at once round the landing and eases open beyond it. Each of the player's bodies has its own beam. Shapes on the characters' art grid, timing eased. Out of view (framed on the war room's table) it skips the going.
 - **Fights:** while beaming, bosses and camps hold and nothing lands on the player. A fight left behind waits again, fresh, as one walked away from does, and the view drops its fight framing at the cut.
 
@@ -287,7 +300,7 @@ Code: `src/game/fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and `
 
 ## Dev features
 
-`DEV` in `src/dev.ts` switches the testing features on and off together: the F and P keys, the URL options that skip or change play (`?at=`, `?room=`, `?fog=0`, `?boss=0`, `?seed=`, `?theme=`, `?rebake`, `?res=`), and `window.game`, which `shot.mjs`, `bake.mjs` and `art.mjs` drive. It follows Vite's mode, on in the dev server and off in `npm run build`, so a release build drops them with nothing to strip by hand; set it to `true` or `false` to override.
+`DEV` in `src/dev.ts` switches the testing features on and off together: the F and P keys, the URL options that skip or change play (`?at=`, `?room=`, `?fight=`, `?fog=0`, `?boss=0`, `?seed=`, `?theme=`, `?rebake`, `?res=`), and `window.game`, which `shot.mjs`, `bake.mjs` and `art.mjs` drive. It follows Vite's mode, on in the dev server and off in `npm run build`, so a release build drops them with nothing to strip by hand; set it to `true` or `false` to override.
 
 ## Development notes
 
