@@ -23,8 +23,8 @@ import { CW as LAB_W, paintLab } from './rooms/laboratory';
 import { paintHouse } from './rooms/labhouse';
 import { icon } from './table/icons';
 import { TEAMS } from './hall/teams';
-import { bannerCloth, bannerRod, crossRod } from './rooms/banners';
-import { plinth as hallPlinth, standingBrazier } from './rooms/hall';
+import { bannerCloth, bannerRod, crossRod, SILVER, standardCloth } from './rooms/banners';
+import { plinth as hallPlinth, standingBrazier, torchere } from './rooms/hall';
 import { AX as HALL_AX, paintHall } from './rooms/hallart';
 import { markerArt } from './marker';
 
@@ -166,10 +166,14 @@ export function auditArt(atlases: Atlases): Piece[] {
   const hall = image(paintHall().base), hallSpots = orphans(hall);
   out.push({ name: 'hall', image: hall, spots: hallSpots, checks: { orphans: hallSpots.length, 'plan asymmetry': asymmetry(image(paintHall(true).base), HALL_AX, { shape: true }) } });
   for (const t of TEAMS) prop(`banner ${t.name}`, bannerCloth(t));
+  // The standard's form is symmetric; its lion, as the logo, is not.
+  prop('standard', standardCloth());
   prop('banner rod', bannerRod(TEAMS[1], 40, false), false);
-  prop('cross rod', crossRod(65));
+  prop('cross rod', crossRod(81));
+  prop('silver rod', crossRod(60, SILVER));
   prop('hall plinth', hallPlinth(40, BRONZE));
   prop('standing brazier', standingBrazier(26));
+  prop('torchere', torchere(24));
   prop('marker', markerArt('down'));
   prop('marker up', markerArt('up'));
 

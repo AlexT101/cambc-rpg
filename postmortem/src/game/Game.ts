@@ -23,7 +23,7 @@ import { generateWorld, Tile, type Entity, type Portal, type World } from './wor
 import { Iris } from './iris';
 import type { Change } from './lab/changes';
 import { Marker, type MarkerDirection } from './marker';
-import { BUILDINGS, ROOMS, type MinigameFrame, type Rect, type RoomScene } from './rooms';
+import { BUILDINGS, ROOMS, VIEW_TILES, type MinigameFrame, type Rect, type RoomScene } from './rooms';
 import type { ArenaPanel } from './arena/types';
 import type { CaveScene } from './rooms/cave';
 import { FISH_PLAQUE, fishMemento, type Memento } from './rooms/mementos';
@@ -39,8 +39,6 @@ import { Tour } from './tour';
 import { DEV } from '../dev';
 
 const VOID_COLOR = 0x0d0e12;
-/** Tiles visible top to bottom at zoom 1: well inside the 17-tile sight square. */
-const VIEW_TILES = 11;
 /** The showcase's view: tiles across the screen's shorter side, and its pan in tiles a second. */
 const SHOWCASE_TILES = 13, SHOWCASE_SPEED = 0.33;
 /** Sight is a circle, closer than the game's 17-tile square, so the fog shows on screen. */
@@ -271,6 +269,8 @@ export class Game {
   private prize: { memento: Memento; at: number } | null = null;
   /** The fight camera's zoom, over the player's own. */
   private fightZoom = 1;
+  /** A room's zoom for where the player stands (`RoomScene.view`), eased as the camera's centre is. */
+  private roomZoom = 1;
   /** At a room's minigame, whose mechanics replace play's: keys and clicks go to the room. */
   private engaged = false;
   /** How far the camera has eased toward the minigame's framing (0 to 1), and the framing last asked for. */
@@ -958,6 +958,7 @@ export class Game {
       if (spot) { f.tile = spot; this.carry(f.unit, spot); f.unit.sprite.scale.x = f.facing * Math.abs(f.unit.sprite.scale.x); }
       else this.setPartner(champion(this.champ)!.partner);
     }
+    this.roomZoom = this.roomView()?.zoom ?? 1;
     this.cam = this.cameraTarget();
     this.updateCamera(0);
     this.updateFov(snapFog);
@@ -1213,6 +1214,8 @@ export class Game {
   /** Where the camera heads: above the player's feet, and in a room held over its middle and kept inside it. */
   private cameraTarget(): Point {
     if (this.tour) return this.tour.at(this.time * SHOWCASE_SPEED * B);
+    const view = this.roomView();
+    if (view) return { x: view.x, y: view.y };
     let px = this.player.x, py = this.player.y - B * 0.4;
     const c = this.level.room?.camera, foe = this.focus();
     // In a fight the view holds the boss too, over the middle of the two.
@@ -1226,6 +1229,11 @@ export class Game {
     x = b.x1 - b.x0 <= 2 * hw ? (b.x0 + b.x1) / 2 : clamp(x, b.x0 + hw, b.x1 - hw);
     y = b.y1 - b.y0 <= 2 * hh ? (b.y0 + b.y1) / 2 : clamp(y, b.y0 + hh, b.y1 - hh);
     return { x, y };
+  }
+
+  /** Where a room that steers the view by place wants it for where the player stands; never in a fight. */
+  private roomView() {
+    return this.fighting ? null : this.level.room?.view?.(this.player) ?? null;
   }
 
   /** What the camera keeps in view with the player: a fight's boss, or a room's moment. */
@@ -1254,7 +1262,7 @@ export class Game {
   private viewScale() {
     const { width, height } = this.app.screen;
     if (this.tour) return Math.min(width, height) / (SHOWCASE_TILES * B);
-    return (height / (VIEW_TILES * B)) * this.zoom * this.fightZoom;
+    return (height / (VIEW_TILES * B)) * this.zoom * this.fightZoom * this.roomZoom;
   }
 
   private updateCamera(dt: number) {
@@ -1269,7 +1277,12 @@ export class Game {
       want = clamp(Math.min(width / (dx * base), height / (dy * base)), FIGHT_ZOOM, 1);
     }
     this.fightZoom += (want - this.fightZoom) * (1 - Math.exp(-dt * 2.5));
-    const k = 1 - Math.exp(-dt * 7), target = this.cameraTarget();
+    // A room's zoom for the player's place eases at the centre's own rate, so the two move as one. Its last sliver
+    // (under half a pixel at the screen's edge) lands at once: against a centre rounded to whole pixels, an easing
+    // tail that small only flickers the edges by a pixel.
+    const k = 1 - Math.exp(-dt * 7), zoomTo = this.roomView()?.zoom ?? 1;
+    this.roomZoom = Math.abs(zoomTo - this.roomZoom) * height < 1 ? zoomTo : this.roomZoom + (zoomTo - this.roomZoom) * k;
+    const target = this.cameraTarget();
     this.cam.x += (target.x - this.cam.x) * k;
     this.cam.y += (target.y - this.cam.y) * k;
     let scale = this.viewScale(), cx = this.cam.x, cy = this.cam.y;
@@ -1773,6 +1786,7 @@ export class Game {
     this.dropUnit(old);
     this.setPartner(champion(this.champ)!.partner);
     for (const u of this.units) u.awake = undefined;
+    this.roomZoom = this.roomView()?.zoom ?? 1;
     this.cam = this.cameraTarget();
     this.updateFov(true);
     this.updatePrompt();

@@ -16,6 +16,9 @@ import { buildWarRoom, warRoomBuilding, warRoomWorld } from './warroom';
 export interface Point { x: number; y: number }
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
 
+/** Tiles visible top to bottom at zoom 1: well inside the 17-tile sight square. */
+export const VIEW_TILES = 11;
+
 /** What a room builds its scene into: its world and the level's layers, back to front. */
 export interface RoomContext {
   atlases: Atlases;
@@ -80,6 +83,13 @@ export interface RoomScene {
    * the view goes from the player toward it: half by default, 1 centres it.
    */
   focus?(): { x: number; y: number; weight?: number } | null;
+  /**
+   * Where the view rests while the player stands at a point (world pixels), for a room that steers it by place rather
+   * than by moment: its centre and its zoom over the player's own, in place of `camera`'s hold and margin. Keep it a
+   * smooth function of the point: the camera eases toward it as toward the player, so it glides as the player walks
+   * and settles when they stop.
+   */
+  view?(player: Point): { x: number; y: number; zoom: number };
   /** Walls block sight here, as outdoors: the player can only target what it can see. */
   sight?: boolean;
   /** A fight here is over and a fresh one waits: whatever it left in the room goes. */

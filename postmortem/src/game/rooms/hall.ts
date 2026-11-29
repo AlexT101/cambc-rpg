@@ -1,24 +1,26 @@
 import { Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import { B } from '../foliage';
 import { bayer, glowTexture, pixelTexture, setPixel } from '../fx/pixel';
-import { TEAMS, plaque } from '../hall/teams';
+import { TEAMS, plaque, type FinalsTeam } from '../hall/teams';
 import { valueNoise } from '../noise';
 import { canvasTexture, Raster } from '../pixelart';
 import { Tile, World, type Portal } from '../world';
 import { BRONZE, GOLD, STONE } from './amphitheatre';
-import { bannerCloth, bannerRod, crossRod, LOOPS, ROD_ROW, trimFor } from './banners';
-import { AX, CH, CW, DAIS_H, H, NICHE, NORTH_FACE, P, paintHall, pierFace, PLAN, W, WALL_H, type HallArt } from './hallart';
-import type { RoomContext, RoomScene } from './index';
+import { bannerCloth, bannerRod, crossRod, LOOPS, ROD_ROW, SILVER, STANDARD, standardCloth, trimFor } from './banners';
+import { AX, CH, CW, DAIS_H, H, NICHE, NORTH_FACE, P, paintHall, PANEL_D, pierFace, PLAN, W, WALL_H, type HallArt } from './hallart';
+import { VIEW_TILES, type RoomContext, type RoomScene } from './index';
 import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type LitBody } from './night';
 import { brazier, flameFrames, middle, placeX, torch } from './props';
 
 /**
  * The hall of banners, behind the coliseum's north gate: open once Mite is beaten. A long, dim nave of the
- * coliseum's travertine, a banner for each of the finals' sixteen teams hung along its walls in order of placing,
- * the lowest by the door, leading up to ours on the north wall over a dais, under the strongest light. Each side
- * banner hangs from a rod run out from its wall over a stone plinth whose plaque is read with E; ours, from a gilt
- * rod across an arched niche. Torches on the piers light each banner, braziers the dais and the door, and a shaft
- * from high above falls on ours. Dark throughout, through the night's light map (`night.ts`), as the cave is.
+ * coliseum's travertine, a banner for each of the finals' sixteen teams in order of placing: the lowest by the door,
+ * up the side walls to 3rd, then the north wall over a dais, where ours and 2nd's flank the competition's standard,
+ * the Cambridge Battlecode lion, in an arched niche under the strongest light. Each side banner hangs from a rod run
+ * out from its wall over a stone plinth whose plaque is read with E; the north wall's hang from rods across it, their
+ * plinths on the dais. Torches on the piers light each side banner, a line of fires flanks the runner from the
+ * door's braziers to the dais's, and a shaft from high above falls on the standard. Dark throughout, through the
+ * night's light map (`night.ts`), as the cave is.
  */
 
 /** World pixels an art pixel; a character pixel. */
@@ -33,7 +35,7 @@ const AMBIENT = [0.36, 0.37, 0.44];
 /** Light, in the light map's units: `power` at its point, half by `half` art pixels, none past `reach`. */
 interface Light { x: number; gy: number; z: number; power: number; half: number; reach: number; color: number[] }
 const WARM = FIRE_DEEP.map((v, k) => (v + FIRE_HOT[k]) / 2), SHAFT = [1, 0.95, 0.83];
-const TORCH = { power: 0.95, half: 44, reach: 190 }, BRAZIER = { power: 1.35, half: 66, reach: 280 };
+const TORCH = { power: 0.95, half: 44, reach: 190 }, BRAZIER = { power: 1.35, half: 66, reach: 280 }, TORCHERE = { power: 0.45, half: 28, reach: 130 };
 /** A fire's flickering pool, tiles, and how strong: a torch's and a brazier's. */
 const POOL = { torch: { rx: 2.4, ry: 1.8, alpha: 0.34 }, brazier: { rx: 3.4, ry: 2.6, alpha: 0.42 } };
 /**
@@ -41,27 +43,62 @@ const POOL = { torch: { rx: 2.4, ry: 1.8, alpha: 0.34 }, brazier: { rx: 3.4, ry:
  * its plinth (10 tall), so the bigger banners of the better placings rise higher on the wall.
  */
 const TORCH_Z = 56, FOOT_Z = 18;
-/** The braziers by the door stand this far either side of the axis, art pixels. */
-const VESTIBULE_FIRE = 62;
+/**
+ * The line of fires flanking the runner, this far either side of the axis (art pixels, on a pixel's middle as the
+ * axis is): the door's braziers, torchères every two bays up the nave, and the dais's great braziers before the
+ * niche's pilasters.
+ */
+const FIRE_D = 57;
+/** The torchères' feet, ground rows: every two bays north of the door's braziers, while a bay clear of the dais. */
+const TORCHERES = Array.from({ length: Math.floor((PLAN.south.y0 - 18 - PLAN.dais.y1 - 50) / 100) }, (_, k) => PLAN.south.y0 - 18 - 100 * (k + 1));
 /** Side banners hang over these columns (pixel edges), west; the east mirror them. */
-const BANNER_X = 80;
+const BANNER_X = 84;
+/** The competition, as the standard's plaque names it; its entrants, as ours counts them (`teams.ts`). */
+const COMPETITION = { name: 'Cambridge Battlecode Autumn 2026', teams: 831 };
+/** The podium's banners hang from rods this high on the north wall, art pixels. */
+const PANEL_ROD_Z = 114;
 /** The shaft onto the dais's foot: its middle (ground), its width, its pool's radius in tiles and strength. */
-const SHAFT_AT = { x: AX, gy: 252 }, SHAFT_W = 40, SHAFT_R = 2.2, SHAFT_POWER = 0.85, BEAM_ALPHA = 0.1;
+const SHAFT_AT = { x: AX, gy: 252 }, SHAFT_W = 40, SHAFT_R = 2.2, SHAFT_POWER = 0.85, BEAM_ALPHA = 0.13;
 /** Seconds a banner's sway takes; its reach at the foot, art pixels, at the least and the most. */
 const SWAY = { period: 5.6, reach: [0.7, 1.4] };
 
-/** Tiles: the view starts to lift toward our banner this far down the nave, and is fully lifted this much nearer. */
-const LOOK_FROM = 18, LOOK_EASE = 7;
+/**
+ * The view near the dais, tiles: it lifts over the last `ease` tiles of the walk up to the dais's foot, where the
+ * player's feet stand at `feet`, until it shows the north wall from just over its coping (`top`) to `below` under the
+ * feet, zooming out only as far as that takes.
+ */
+const LOOK = { ease: 12, feet: PLAN.dais.y1 / P + 0.72, top: (PLAN.north.y0 - WALL_H - 5) / P, below: 2.2 };
+/** Tiles the view's centre stands above the player's feet as it follows them: `Game`'s own. */
+const AIM = 0.4;
 
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+/** The lesser of two values, rounded over `k` either side of where they cross, so a stop has no corner. */
+const softMin = (a: number, b: number, k: number) => { const h = Math.max(0, k - Math.abs(a - b)) / k; return Math.min(a, b) - (h * h * k) / 4; };
 
-/** Where each team's banner hangs: ours over the dais, then bay by bay down the nave, west and east in turn. */
-function slots() {
-  return TEAMS.map((team, i) => {
-    if (team.us) return { team, bay: -1, east: false, row: Math.floor(PLAN.dais.y0 / P) + 1, col: Math.floor(W / 2) - 1, w: 3 };
-    const bay = i - 1, east = bay % 2 === 1, row = PLAN.piers.y0 / P + 2 * bay;
-    return { team, bay, east, row, col: east ? W - 4 : 2, w: 2 };
-  });
+type Slot = {
+  team: FinalsTeam | null; label: string; lines: string[]; kind: 'standard' | 'podium' | 'side';
+  bay: number; east: boolean; row: number; col: number; w: number; cx: number;
+};
+/**
+ * Where each banner hangs: the competition's standard in the niche over the dais, ours and 2nd's on the north wall
+ * either side of it (ours on the west, the standard's right hand), then bay by bay down the nave from 3rd, west and
+ * east in turn.
+ */
+function slots(): Slot[] {
+  const dais = Math.floor(PLAN.dais.y0 / P) + 1;
+  const standard: Slot = {
+    team: null, label: COMPETITION.name, lines: [`${COMPETITION.teams} teams; ${TEAMS.length} in the finals.`],
+    kind: 'standard', bay: -1, east: false, row: dais, col: Math.floor(W / 2) - 1, w: 3, cx: AX,
+  };
+  return [standard, ...TEAMS.map((team, i): Slot => {
+    const named = { team, label: team.name, lines: plaque(team) };
+    if (team.place[0] <= 2) {
+      const east = !team.us, cx = east ? CW - (AX - PANEL_D) : AX - PANEL_D;
+      return { ...named, kind: 'podium', bay: -1, east, row: dais, col: Math.floor(cx / P) - 1, w: 3, cx };
+    }
+    const bay = i - 2, east = bay % 2 === 1, row = PLAN.piers.y0 / P + 2 * bay;
+    return { ...named, kind: 'side', bay, east, row, col: east ? W - 5 : 2, w: 3, cx: east ? CW - BANNER_X : BANNER_X };
+  })];
 }
 
 export function hallWorld(): World {
@@ -75,9 +112,12 @@ export function hallWorld(): World {
   const door = PLAN.south.door.map(v => v / P);
   for (let x = door[0]; x < door[1]; x++) w.set(x, H - 1, Tile.Ground);
   w.exits.push({ x0: door[0], y0: H - 1, width: door[1] - door[0], height: 1, to: BACK });
-  // The braziers either side of the door.
-  for (const side of [-1, 1]) w.set(Math.floor((AX + side * VESTIBULE_FIRE) / P), Math.floor((PLAN.south.y0 - 18) / P), Tile.Wall);
-  for (const s of slots()) w.add({ sprite: 'banner', x: s.col, y: s.row, w: s.w, label: s.team.name, lines: plaque(s.team) });
+  // The line of fires either side of the runner: the door's braziers and the torchères.
+  for (const side of [-1, 1]) for (const gy of [PLAN.south.y0 - 18, ...TORCHERES]) w.set(Math.floor((AX + side * FIRE_D) / P), Math.floor(gy / P), Tile.Wall);
+  // The dais's last: the prompt names the last entity in reach, so in front of our plinth, also a diagonal step from
+  // 3rd's, E reads ours.
+  const order = slots().sort((a, b) => Number(a.kind !== 'side') - Number(b.kind !== 'side'));
+  for (const s of order) w.add({ sprite: 'banner', x: s.col, y: s.row, w: s.w, label: s.label, lines: s.lines });
   return w;
 }
 
@@ -152,6 +192,26 @@ export function standingBrazier(h: number): Raster {
 }
 
 /**
+ * A torchère: a bronze brazier's bowl raised on a slender shaft with two knops, over its tripod; `shaft` art pixels
+ * of shaft, 13 wide, its feet's middle at (6, bottom).
+ */
+export function torchere(shaft: number): Raster {
+  const bowl = brazier(), r = new Raster(13, 14 + shaft), c = 6;
+  // The bowl and its stem from the brazier, then the shaft, lit down its west edge; each knop lit on top.
+  for (let y = 3; y < 10; y++) for (let x = 0; x < 13; x++) { const v = bowl.get(x, y); if (v >= 0) r.set(x, y - 3, v); }
+  const knops = [Math.round(shaft * 0.3), Math.round(shaft * 0.68)];
+  for (let y = 0; y < shaft; y++) {
+    const top = knops.includes(y), under = knops.includes(y - 1), side = (o: number) => (o < 0 ? 0 : o === 0 ? 1 : 2);
+    for (let o = top || under ? -2 : -1; o <= (top || under ? 2 : 1); o++)
+      r.set(c + o, 7 + y, BRONZE[(top ? 1 : under ? 3 : 1) + side(o) + (!top && !under && o > 0 ? 1 : 0)]);
+  }
+  // A collar over the legs, then the brazier's tripod.
+  for (let o = -2; o <= 2; o++) r.set(c + o, 7 + shaft, o < 0 ? BRONZE[2] : o === 0 ? BRONZE[3] : BRONZE[4]);
+  for (let y = 10; y < 16; y++) for (let x = 0; x < 13; x++) { const v = bowl.get(x, y); if (v >= 0) r.set(x, y - 2 + shaft, v); }
+  return r;
+}
+
+/**
  * A beam of light `w` art pixels across falling straight down `len` rows: a core and a dithered edge, fading in
  * from the top, its foot the near half of its footprint on the floor.
  */
@@ -203,12 +263,12 @@ export function buildHall(ctx: RoomContext): RoomScene {
 
   // ------------------------------------------------ fire
   const lights: Light[] = [], fires: Fire[] = [];
-  const addFire = (x: number, flameFoot: number, gy: number, z: number, seed: number, big: boolean, depth: number) => {
-    const frames = (big ? flameFrames(8, seed) : flameFrames(8, seed, 7, 10)).map(f => f.texture());
+  const addFire = (x: number, flameFoot: number, gy: number, z: number, seed: number, big: boolean, depth: number, light = big ? BRAZIER : TORCH, size = big ? [11, 15] : [7, 10]) => {
+    const frames = flameFrames(8, seed, size[0], size[1]).map(f => f.texture());
     const flame = stand(frames[0], x, flameFoot, depth + 0.1);
     const f: Fire = { flame, frames, x: flame.position.x, y: flameFoot * PX, gx: x * PX, gy: gy * PX, seed, lamp: null, flick: 1, pool: big ? POOL.brazier : POOL.torch };
     fires.push(f);
-    lights.push({ x, gy, z, ...(big ? BRAZIER : TORCH), color: WARM });
+    lights.push({ x, gy, z, ...light, color: WARM });
     return f;
   };
   // Torches in sconces on the piers' faces, one beside each side banner's foot on the pier just
@@ -222,16 +282,22 @@ export function buildHall(ctx: RoomContext): RoomScene {
     stand(sconce, x, top + sconce.h - 1, face * PX - 1, ground);
     torchOf.set(s.bay, addFire(x, top + 2, face + 2, TORCH_Z, 40 + s.bay, false, face * PX));
   }
-  // Braziers on the dais either side of our banner, and either side of the door.
-  const great = standingBrazier(26), lowB = standingBrazier(14);
+  // The line of fires up the runner: braziers either side of the door, torchères, and great braziers on the dais
+  // before the niche's pilasters.
+  const great = standingBrazier(26), lowB = standingBrazier(14), stem = torchere(24);
   for (const side of [-1, 1]) {
-    const x = AX + side * 74, foot = PLAN.dais.y0 + 16;
+    const x = AX + side * FIRE_D, foot = PLAN.dais.y0 + 16;
     stand(great, x, foot - DAIS_H[0]);
     footShadow(x + 3, foot - DAIS_H[0] - 1, 8, 3, 0.45);
     addFire(x, foot - DAIS_H[0] - great.h + 5, foot, great.h + DAIS_H[0], 7 + side, true, foot * PX);
+    TORCHERES.forEach((foot, k) => {
+      stand(stem, x, foot);
+      footShadow(x + 2, foot - 1, 5, 2, 0.4);
+      addFire(x, foot - stem.h + 2, foot, stem.h, 60 + k * 2 + side, false, foot * PX, TORCHERE, [9, 12]);
+    });
   }
   for (const side of [-1, 1]) {
-    const x = AX + side * VESTIBULE_FIRE, foot = PLAN.south.y0 - 18;
+    const x = AX + side * FIRE_D, foot = PLAN.south.y0 - 18;
     stand(lowB, x, foot);
     footShadow(x + 3, foot - 1, 7, 3, 0.45);
     addFire(x, foot - lowB.h + 5, foot, lowB.h, 20 + side, true, foot * PX);
@@ -254,22 +320,23 @@ export function buildHall(ctx: RoomContext): RoomScene {
   // ------------------------------------------------ the banners
   const banners: Banner[] = [];
   for (const s of slots()) {
-    const t = s.team, trim = trimFor(t), cloth = bannerCloth(t), tex = cloth.texture();
-    const us = !!t.us;
-    // Side banners hang at the plinth's depth, ours on the north wall's face.
-    const depth = us ? NORTH_FACE : s.row * P + 12;
-    const cx = us ? AX : s.east ? CW - BANNER_X : BANNER_X, rodZ = us ? NICHE.spring + NICHE.rise - 8 : FOOT_Z + cloth.h - ROD_ROW;
+    const t = s.team, trim = t ? trimFor(t) : STANDARD, cloth = t ? bannerCloth(t) : standardCloth(), tex = cloth.texture();
+    const standard = s.kind === 'standard', side = s.kind === 'side';
+    // Side banners hang at the plinth's depth, the podium's on the north wall's face.
+    const depth = side ? s.row * P + 12 : NORTH_FACE;
+    const cx = s.cx, rodZ = standard ? NICHE.spring + NICHE.rise - 8 : side ? FOOT_Z + cloth.h - ROD_ROW : PANEL_ROD_Z;
     const rodRow = depth - rodZ, clothTop = rodRow - ROD_ROW;
     const x0 = Math.round(cx - cloth.w / 2);
-    // The rod: from the wall to past the cloth for a side banner, across the niche for ours.
-    if (us) {
-      const rod = crossRod(NICHE.half * 2 - 7), r = new Sprite(rod.texture());
+    // The rod: from the wall to past the cloth for a side banner, across the niche for ours, across the wall for the
+    // podium's either side.
+    if (!side) {
+      const rod = standard ? crossRod(NICHE.half * 2 - 7) : crossRod(cloth.w + 10, trim.rod), r = new Sprite(rod.texture());
       r.scale.set(PX);
-      r.position.set((Math.round(AX - rod.w / 2)) * PX, (rodRow - 2) * PX);
+      r.position.set((Math.round(cx - rod.w / 2)) * PX, (rodRow - 2) * PX);
       r.zIndex = depth * PX - 0.2;
       sorted.addChild(r);
     } else {
-      const reach = Math.round(BANNER_X + cloth.w / 2 - PLAN.side[1]) + 1, rod = bannerRod(t, reach, s.east), r = new Sprite(rod.texture());
+      const reach = Math.round(BANNER_X + cloth.w / 2 - PLAN.side[1]) + 1, rod = bannerRod(t!, reach, s.east), r = new Sprite(rod.texture());
       r.scale.set(PX);
       r.position.set((s.east ? CW - PLAN.side[1] - rod.w : PLAN.side[1]) * PX, (rodRow - 2) * PX);
       r.zIndex = depth * PX - 0.2;
@@ -290,21 +357,22 @@ export function buildHall(ctx: RoomContext): RoomScene {
     }
     // Its own light in the dark: the torch beside it, or for ours the shaft and the dais's fires.
     const lamp = night.lamp(glowTexture(Math.round(cloth.w * 0.85), Math.round(cloth.h * 0.62), 5, 1.2));
-    lamp.pool.tint = us ? 0xfff0d2 : 0xffc890;
+    lamp.pool.tint = standard ? 0xfff0d2 : 0xffc890;
     lamp.pool.position.set(Math.round(cx), Math.round(clothTop + cloth.h * 0.48));
-    const light = us ? 0.62 : 0.22 + 0.2 * Math.max(0, (16 - t.place[0]) / 14);
+    const light = !t ? 0.7 : side ? 0.22 + 0.2 * Math.max(0, (16 - t.place[0]) / 14) : 0.24;
     lamp.pool.alpha = light;
-    const rank = TEAMS.indexOf(t);
+    const rank = t ? TEAMS.indexOf(t) : -1;
     banners.push({
-      rows, x: x0 * PX, phase: rank * 1.37, reach: us ? SWAY.reach[0] : SWAY.reach[0] + (SWAY.reach[1] - SWAY.reach[0]) * (trim.h / 68),
-      clothTop, h: cloth.h, lamp, light, fire: us ? null : torchOf.get(s.bay) ?? null,
+      // Those flat on the north wall stir least.
+      rows, x: x0 * PX, phase: rank * 1.37, reach: side ? SWAY.reach[0] + (SWAY.reach[1] - SWAY.reach[0]) * Math.min(1, trim.h / 68) : SWAY.reach[0],
+      clothTop, h: cloth.h, lamp, light, fire: side ? torchOf.get(s.bay) ?? null : null,
     });
-    // The plinth under it with its plaque, on the floor (ours on the dais's front step).
-    const plinthW = us ? 34 : cloth.w + 8, metal = us ? GOLD : BRONZE;
-    if (us) {
+    // The plinth under it with its plaque, on the floor (the podium's on the dais's front step, in their metals).
+    const plinthW = standard ? 46 : side ? cloth.w + 8 : 40, metal = !t || t.us ? GOLD : t.place[0] === 2 ? SILVER : BRONZE;
+    if (!side) {
       const foot = PLAN.dais.y1 - 4;
-      stand(plinth(plinthW, metal), AX, foot - DAIS_H[1]);
-      footShadow(AX + 3, foot - DAIS_H[1] - 2, 18, 4, 0.4);
+      stand(plinth(plinthW, metal), cx, foot - DAIS_H[1]);
+      footShadow(cx + 3, foot - DAIS_H[1] - 2, plinthW / 2 + 1, 4, 0.4);
     } else {
       const foot = s.row * P + 20;
       stand(plinth(plinthW, metal), cx, foot);
@@ -330,25 +398,29 @@ export function buildHall(ctx: RoomContext): RoomScene {
     return { s, u: Math.random(), v: Math.random(), phase: Math.random() * 6.3, speed: 0.012 + Math.random() * 0.014 };
   });
 
-  let playerY = HALL_ENTRY.y * B;
   const scene: RoomScene = {
     entry: { x: HALL_ENTRY.x, y: HALL_ENTRY.y, facing: 1 },
     camera: {
-      // Down the nave: the view follows the player along it, from our banner's niche to the door.
-      hold: { x0: AX * PX, x1: AX * PX, y0: 10 * B, y1: (H - 6) * B },
+      hold: { x0: AX * PX, x1: AX * PX, y0: LOOK.feet * B, y1: (H - VIEW_TILES / 2) * B },
       margin: 3 * B,
       bounds: { x0: 0, y0: (PLAN.north.y0 - WALL_H - 8) * PX, x1: CW * PX, y1: CH * PX },
     },
-    // Near the dais the view lifts to take in our banner over it, as far as keeping the player in view allows.
-    focus: () => {
-      const near = smooth((LOOK_FROM - playerY / B) / LOOK_EASE);
-      return near > 0 ? { x: AX * PX, y: (NORTH_FACE - NICHE.spring) * PX, weight: near } : null;
+    // Down the nave the view follows the player, easing to a stop short of the door. Over the last tiles to the dais
+    // it lifts: where the feet sit in the view eases down toward its foot as the view widens a little, both by one
+    // eased share of the walk, until the north wall shows whole over the player. Every edge of the view moves the way
+    // the player does, so walking up or back only ever moves it one way, and stopping stops it.
+    view: p => {
+      const feet = Math.max(LOOK.feet, p.y / B), e = smooth((LOOK.feet + LOOK.ease - feet) / LOOK.ease);
+      const tall = LOOK.feet + LOOK.below - LOOK.top, zoom = Math.min(1, VIEW_TILES / tall) ** e;
+      // Where the feet sit, as a share of the view's height down from its top: following, then framed.
+      const at = (VIEW_TILES / 2 + AIM) / VIEW_TILES, framed = (LOOK.feet - LOOK.top) / tall;
+      const high = VIEW_TILES / zoom, y = feet - (at + (framed - at) * e) * high + high / 2;
+      return { x: AX * PX, y: softMin(y, H - VIEW_TILES / 2, 3) * B, zoom };
     },
     effectLayer: () => night.effects,
     fighterFilter: () => night.lift,
     darkness: () => night.level,
-    update({ dt, time, player }) {
-      playerY = player.y;
+    update({ dt, time }) {
       const bodies: LitBody[] = ctx.bodies().filter(b => b.fighter);
       const sources: FireLight[] = [];
       for (const f of fires) {

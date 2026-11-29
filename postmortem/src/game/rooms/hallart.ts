@@ -7,15 +7,15 @@ import { BLUE, BRONZE, DARK, GOLD, MARBLE, SLATE, STONE, TERRA } from './amphith
  * The hall of banners painted as pixel art at the ground's 25 art pixels a tile, as solids drawn from the front in
  * the game's projection (a height of z draws z higher), as the war room is: a long nave of the coliseum's
  * travertine under a marble floor, piers standing out of its side walls in a row of bays, a dais under the north
- * wall's arched niche (where our banner hangs) and a cut-away south wall with the door. The plan is symmetric
- * about the nave.
+ * wall (an arched niche for the competition's standard between the panels where ours and 2nd's hang), and a cut-away
+ * south wall with the door. The plan is symmetric about the nave.
  *
  * Its key light falls from high windows to the south-west, steeper than the islands' sun (it is indoors), so the
  * tall walls' shadows lie along their feet rather than across the nave; the fires light the rest (`hall.ts`).
  */
 export const P = 25;
 /** Canvas, tiles. */
-export const W = 19, H = 44;
+export const W = 19, H = 41;
 export const CW = W * P, CH = H * P;
 /** The nave's axis: a pixel's middle, as the canvas is odd. */
 export const AX = CW / 2;
@@ -32,16 +32,21 @@ export const PLAN = {
   /** The west wall's thickness (the east mirrors it), the north wall's rows, the south wall's and its door. */
   side: [30, 50] as const,
   north: { y0: 180, y1: 200 },
-  south: { y0: 1075, y1: 1090, door: [200, 275] as const },
-  /** Its back step runs to `step`, its front from there. */
-  dais: { x0: 125, x1: 350, y0: 200, step: 228, y1: 250 },
+  south: { y0: 1000, y1: 1015, door: [200, 275] as const },
+  /** Its back step runs to `step`, its front from there; wide enough for the three plinths of the podium. */
+  dais: { x0: 100, x1: 375, y0: 200, step: 228, y1: 250 },
   runner: { x0: 200, x1: 275, y0: 250 },
   /** Piers along both walls, their south faces every `pitch` rows from `y0`, `n` of them; the bays between. */
-  piers: { y0: 250, pitch: 50, n: 16, w: 10, d: 8 },
+  piers: { y0: 275, pitch: 50, n: 15, w: 10, d: 8 },
 };
 /** The north wall's face, a ground row; the niche in it, half its width and its arch's spring and rise (art pixels). */
 export const NORTH_FACE = PLAN.north.y1 - 1;
-export const NICHE = { half: 36, sill: 6, spring: 94, rise: 30 };
+export const NICHE = { half: 44, sill: 6, spring: 96, rise: 32 };
+/**
+ * The north wall's two flanking panels, between the niche's pilasters and the outer pair, where ours and 2nd's hang:
+ * their middles this far either side of the axis, on a pixel edge so their even cloths mirror.
+ */
+export const PANEL_D = 103.5;
 /** A pier's south face, ground row, for pier k. */
 export const pierFace = (k: number) => PLAN.piers.y0 + k * PLAN.piers.pitch - 1;
 
