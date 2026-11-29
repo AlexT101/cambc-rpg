@@ -1,14 +1,15 @@
-import { Container, Graphics, Sprite, Texture } from 'pixi.js';
-import type { Frame } from '../atlas';
+import { Container, Sprite, Texture } from 'pixi.js';
 import { Body } from '../breath';
 import { B } from '../foliage';
-import { bayer, glowTexture } from '../fx/pixel';
+import { bayer, FOOT_OFFSET, footSize, footTexture, glowTexture } from '../fx/pixel';
 import { ART_RES } from '../landmask';
-import { hash, mixColor, periodicFbm, rng, valueNoise } from '../noise';
+import { hash, mixColor, rng, valueNoise } from '../noise';
+import type { Raster } from '../pixelart';
 import { Tile, World, type Entity } from '../world';
-import { BLUE, BRONZE, DARK, GOLD, MARBLE, paintAmphitheatre, rings, TERRA, type Geometry, type Style } from './amphitheatre';
+import { BLUE, paintAmphitheatre, ringBays, rings, TERRA, type Geometry, type Style } from './amphitheatre';
 import type { RoomContext, RoomScene } from './index';
 import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type Lamp, type LitBody } from './night';
+import { banner, brazier, canopy, flameFrames, middle, pennantFrames, placeX, statue, tablet, torch } from './props';
 import { trophy } from './trophy';
 
 /**
@@ -24,16 +25,16 @@ export const ROOM: Geometry = {
   podiumH: 1, tierH: 0.45, galleryH: 1.6, nearGalleryH: 0.4,
   cliff: 3.2, passage: 1.5, box: 2.6, gate: 1.5, seed: 11,
 };
-const ROOM_STYLE: Style = { mini: false, storeys: [30, 28, 28], bay: 1.3, galleryBay: 1.25, aisles: 30 };
+export const ROOM_STYLE: Style = { mini: false, storeys: [30, 28, 28], bay: 1.3, galleryBay: 1.25, aisles: 30 };
 
 /** The building outside: the same plan at 40 art pixels a tile (the characters' scale) on a 3 by 3 footprint. */
-const BUILDING: Geometry = {
+export const BUILDING: Geometry = {
   P: 40, width: 8.1, height: 6, cx: 2.55, cy: 4.1, k: 0.68,
   floor: 0.82, podium: 0.08, tiers: 5, tier: 0.2, gallery: 0.26, plaza: 3.9,
   podiumH: 0.22, tierH: 0.24, galleryH: 0.45,
   cliff: 0, seed: 12,
 };
-const BUILDING_STYLE: Style = { mini: true, storeys: [21, 20, 16], bay: 0.48, galleryBay: 0.39, aisles: 0, mainGate: true };
+export const BUILDING_STYLE: Style = { mini: true, storeys: [21, 20, 16], bay: 0.48, galleryBay: 0.39, aisles: 0, mainGate: true };
 
 /** Champions in the stands: the roster's people, not its beasts or Tavi's cart, which would crowd out the rows. */
 const FANS = ['cassi', 'issac', 'ryth', 'xayah', 'prism', 'stella', 'vendetta', 'marcella', 'willow', 'ren'];
@@ -117,24 +118,6 @@ function southmost(x: number) {
 
 // ---------------------------------------------------------------- small pixel art
 
-type Paint = (x: number, y: number, c: number, a?: number) => void;
-
-function pixels(w: number, h: number, draw: (set: Paint) => void): Texture {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d')!, img = ctx.createImageData(w, h);
-  draw((x, y, col, a = 255) => {
-    x = Math.round(x); y = Math.round(y);
-    if (x < 0 || y < 0 || x >= w || y >= h) return;
-    const i = (y * w + x) * 4;
-    img.data[i] = (col >> 16) & 255; img.data[i + 1] = (col >> 8) & 255; img.data[i + 2] = col & 255; img.data[i + 3] = a;
-  });
-  ctx.putImageData(img, 0, 0);
-  const t = Texture.from(c);
-  t.source.scaleMode = 'nearest';
-  return t;
-}
-
 const canvasTexture = (c: HTMLCanvasElement) => { const t = Texture.from(c); t.source.scaleMode = 'nearest'; return t; };
 
 /** A sprite of art pixels at `scale` art pixels a tile, its anchor in texels. */
@@ -145,133 +128,8 @@ function artSprite(t: Texture, ax: number, ay: number, scale = P): Sprite {
   return s;
 }
 
-/** A bronze brazier on a tripod, 13 by 16 art pixels, its feet at (6, 15). */
-const brazierTexture = () => pixels(13, 16, set => {
-  for (let y = 9; y < 16; y++) { set(6 - Math.floor((y - 9) / 2), y, BRONZE[2]); set(6, y, BRONZE[3]); set(6 + Math.floor((y - 9) / 2), y, BRONZE[4]); }
-  for (let x = 1; x <= 11; x++) for (let y = 4; y <= 8; y++) {
-    const d = Math.hypot((x - 6) / 5.5, (y - 4) / 4.5);
-    if (d > 1 || (y === 4 && (x < 1 || x > 11))) continue;
-    set(x, y, y === 4 ? GOLD[1] : x < 5 ? BRONZE[1] : x < 8 ? BRONZE[2] : BRONZE[3]);
-  }
-  for (let x = 2; x <= 10; x++) set(x, 4, x < 5 ? GOLD[0] : GOLD[2]);
-  set(1, 4, GOLD[3]); set(11, 4, GOLD[3]);
-  for (let x = 3; x <= 9; x++) set(x, 3, BRONZE[5]);
-});
-
-/** A fire's loop of frames, `w` by `h` art pixels (11 by 15 for a brazier), rising from its base's middle. */
-const FLAME = [0xfff8d8, 0xffe27a, 0xffb43a, 0xf2702a, 0xb8361f];
-function flameFrames(n: number, seed: number, w = 11, h = 15): Texture[] {
-  const mid = (w - 1) / 2;
-  return Array.from({ length: n }, (_, f) => pixels(w, h, set => {
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const up = (h - 1 - y) / (h - 1), width = (mid + 0.2) * (1 - up) ** 0.8 + 0.4;
-      const d = Math.abs(x - mid) / width;
-      if (d > 1.2) continue;
-      // Noise scrolling up through one period over the loop, so the last frame runs into the first.
-      const n0 = periodicFbm(x / 4, ((y + (f / n) * 8) / 4) * (15 / h) + seed, 2, seed, 3);
-      const v = (1 - d) * (1.25 - up) + (n0 - 0.5) * 0.9 - up * 0.25;
-      if (v < 0.08) continue;
-      const band = v > 0.75 ? 0 : v > 0.55 ? 1 : v > 0.36 ? 2 : v > 0.2 ? 3 : 4;
-      set(x, y, FLAME[band]);
-    }
-  }));
-}
-
-/**
- * A torch, 6 art pixels wide: an iron cup on a wooden haft `haft` long, its top `y` 0. `bracket`: a sconce's
- * ring and arm, for one on a wall; otherwise a foot, for one standing. Unlit, the cup holds charred pitch.
- */
-const torchTexture = (haft: number, bracket: boolean) => pixels(6, haft + 5, set => {
-  const IRON = [DARK[0], DARK[1], DARK[2]];
-  for (let x = 0; x < 6; x++) set(x, 0, x === 0 ? BRONZE[3] : x === 5 ? BRONZE[5] : IRON[1]);
-  for (let x = 1; x < 5; x++) set(x, 0, x < 3 ? DARK[3] : DARK[4]);
-  for (let x = 0; x < 6; x++) set(x, 1, x < 2 ? BRONZE[3] : x < 4 ? BRONZE[4] : BRONZE[5]);
-  for (let x = 1; x < 5; x++) set(x, 2, x < 3 ? BRONZE[4] : BRONZE[5]);
-  for (let y = 3; y < 3 + haft; y++) { set(2, y, BRONZE[2]); set(3, y, BRONZE[4]); }
-  if (bracket) {
-    const r = 3 + Math.floor(haft * 0.45);
-    for (let x = 1; x < 5; x++) set(x, r, x < 3 ? IRON[0] : IRON[2]);
-    set(4, r + 1, IRON[2]);
-  } else for (let x = 1; x < 5; x++) set(x, 3 + haft, x < 3 ? BRONZE[3] : BRONZE[5]);
-});
-
-/** A hanging banner 9 by 27 art pixels: blue, bordered white, a gold disc, cut in a swallowtail. Hung from (4, 0). */
-const bannerTexture = (color: number[]) => pixels(9, 27, set => {
-  for (let x = 0; x < 9; x++) set(x, 0, GOLD[x < 4 ? 1 : 3]);
-  for (let y = 1; y < 27; y++) for (let x = 0; x < 9; x++) {
-    const tail = y > 21 && Math.abs(x - 4) < y - 21;
-    if (tail) continue;
-    const edge = x === 0 || x === 8 || y === 26 || (y > 21 && Math.abs(x - 4) === y - 21);
-    const disc = Math.hypot(x - 4, y - 11) < 2.6;
-    const c = edge ? MARBLE[x === 8 ? 3 : 1] : disc ? (Math.hypot(x - 3.5, y - 10.5) < 1.2 ? GOLD[0] : GOLD[2]) : (y === 4 || y === 18) ? MARBLE[2] : color[x < 3 ? 2 : x < 6 ? 3 : 4];
-    set(x, y, c);
-  }
-});
-
-const LETTERS: Record<string, string[]> = {
-  P: ['11110', '10001', '11110', '10000', '10000'], A: ['01110', '10001', '11111', '10001', '10001'],
-  N: ['10001', '11001', '10101', '10011', '10001'], T: ['11111', '00100', '00100', '00100', '00100'],
-  H: ['10001', '10001', '11111', '10001', '10001'], E: ['11111', '10000', '11110', '10000', '11111'],
-  O: ['01110', '10001', '10001', '10001', '01110'],
-};
-
-/** A bronze tablet with the team's name cut in gold. */
-const tabletTexture = (word: string) => {
-  const w = word.length * 6 + 7, h = 11;
-  return pixels(w, h, set => {
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const edge = x === 0 || y === 0 || x === w - 1 || y === h - 1;
-      set(x, y, edge ? (x === 0 || y === 0 ? BRONZE[1] : BRONZE[4]) : BRONZE[2]);
-    }
-    // Cut letters: each casts a dark edge down and to the right, then the gold goes on top.
-    const letters = (dx: number, c: number) => [...word].forEach((ch, n) => LETTERS[ch].forEach((row, y) => [...row].forEach((bit, x) => {
-      if (bit === '1') set(4 + n * 6 + x + dx, 3 + y + dx, c);
-    })));
-    letters(1, BRONZE[4]);
-    letters(0, GOLD[1]);
-  });
-};
-
-/**
- * The loge's canopy: slim gold columns at its corners and a striped awning, `w` art pixels wide; the front
- * columns stand `depth` art pixels in front of the back ones and `tall` high. Anchored at the front columns' feet.
- */
-function canopyTexture(w: number, depth: number, tall: number) {
-  const h = tall + depth + 8;
-  return { texture: pixels(w, h, set => {
-    const frontFoot = h - 1, backFoot = h - 1 - depth, roofFront = frontFoot - tall, roofBack = backFoot - tall;
-    for (const [x, foot, top] of [[2, backFoot, roofBack], [w - 3, backFoot, roofBack], [1, frontFoot, roofFront], [w - 2, frontFoot, roofFront]] as const)
-      for (let y = top; y <= foot; y++) { set(x - 1, y, GOLD[1]); set(x, y, GOLD[2]); set(x + 1, y, GOLD[4]); }
-    for (let y = roofBack - 3; y <= roofFront; y++) for (let x = 0; x < w; x++) {
-      const f = (y - (roofBack - 3)) / Math.max(1, roofFront - (roofBack - 3));
-      const stripe = Math.floor(x / 5) % 2, light = 1 - f;
-      set(x, y, stripe ? TERRA[light > 0.5 ? 2 : 3] : MARBLE[light > 0.5 ? 1 : 3]);
-    }
-    for (let x = 0; x < w; x++) {
-      set(x, roofFront + 1, GOLD[1]);
-      if (x % 4 !== 3) set(x, roofFront + 2, GOLD[2]);
-      if (x % 4 === 1) set(x, roofFront + 3, GOLD[3]);
-    }
-  }), ax: w / 2, ay: h - 1 };
-}
-
-/** A character's frame recut in marble: its shading kept, its colours turned to stone. */
-function statueTexture(frame: Frame): Texture {
-  const src = frame.texture.source.resource as CanvasImageSource, f = frame.texture.frame;
-  const c = document.createElement('canvas');
-  c.width = f.width; c.height = f.height;
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  ctx.drawImage(src, f.x, f.y, f.width, f.height, 0, 0, f.width, f.height);
-  const img = ctx.getImageData(0, 0, f.width, f.height), d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    if (!d[i + 3]) continue;
-    const l = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255;
-    const c2 = MARBLE[Math.max(0, Math.min(8, Math.round((1 - l) * 7.5 - 0.6)))];
-    d[i] = (c2 >> 16) & 255; d[i + 1] = (c2 >> 8) & 255; d[i + 2] = c2 & 255; d[i + 3] = 255;
-  }
-  ctx.putImageData(img, 0, 0);
-  return canvasTexture(c);
-}
+/** A prop `width` texels wide, anchored at its middle (`middle`), centred over `x` tiles: world pixels, on the art grid. */
+const propX = (x: number, width: number, scale = P) => (placeX(x * scale, width) / scale) * B;
 
 // ---------------------------------------------------------------- night
 
@@ -337,20 +195,25 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
 
   // ------------------------------------------------ the crowd
   const fans: Fan[] = [];
-  const feet = new Graphics();
-  shadows.addChild(feet);
   const aisleStep = (ROOM_STYLE.aisles * Math.PI) / 180;
   const seat = (sprite: string, s: number, th: number, z: number, vip = false) => {
     const p = at(s, th, z), frame = atlases.sprite('characters', sprite, 0), body = new Body(sprite, frame);
     // The same test as the front layer's stone (v > 0): any fan on that side must draw over it.
     const south = Math.sin(th) > 0;
-    const x = snap(p.x) * B, y = snap(p.y) * B;
+    const x = snap(p.x) * B, y = snap(p.y) * B, ft = footSize(frame.width);
     // Facing the floor.
     body.scale.set((Math.cos(th) > 0.2 ? -1 : Math.cos(th) < -0.2 ? 1 : rand() < 0.5 ? 1 : -1) * (B / 40), B / 40);
     body.position.set(x, y);
     body.zIndex = south ? FRONT_Z + 1 + p.gy : p.gy * B + (vip ? 1 : 0);
     sorted.addChild(body);
-    feet.ellipse(x + B * 0.04, y + B * 0.02, B * 0.3, B * 0.09).fill({ color: 0x0a0b10, alpha: south ? 0.16 : 0.24 });
+    // The pixel foot shadow every body has, centred on an art pixel.
+    const foot = new Sprite(footTexture(ft.rx, ft.ry, 1)), px = B / P;
+    foot.anchor.set(0.5);
+    foot.scale.set(px);
+    foot.tint = 0x0a0b10;
+    foot.alpha = south ? 0.2 : 0.3;
+    foot.position.set((Math.floor((x + B * FOOT_OFFSET.x) / px) + 0.5) * px, (Math.floor((y + B * FOOT_OFFSET.y) / px) + 0.5) * px);
+    shadows.addChild(foot);
     fans.push({ body, x, y, th, phase: rand(), period: 2.6 + rand() * 1.2, hop: 0, hopAt: -1, hopFor: 0.4 });
   };
   // Seats taken row by row, front to back; each fan differs from the one beside it and the nearest in the row in
@@ -387,19 +250,20 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
 
   // ------------------------------------------------ the loge's canopy
   {
-    const wpx = Math.round(ROOM.box! * 2 * P) - 4, frontS = R.R1 + 0.15, backS = R.R1 + 2 * ROOM.tier - 0.2;
+    // Odd, to centre on the room's axis, a pixel's middle.
+    const wpx = (Math.round(ROOM.box! * 2 * P) - 4) | 1, frontS = R.R1 + 0.15, backS = R.R1 + 2 * ROOM.tier - 0.2;
     const depth = Math.round((backS - frontS) * K * P), tall = Math.round(2.3 * P);
-    const c = canopyTexture(wpx, depth, tall), p = at(frontS, -Math.PI / 2, R.tierTop(1));
-    const s = artSprite(c.texture, c.ax, c.ay);
-    s.position.set(snap(p.x) * B, snap(p.y) * B);
+    const c = canopy(wpx, depth, tall), p = at(frontS, -Math.PI / 2, R.tierTop(1));
+    const s = artSprite(c.texture(), middle(c.w), c.h - 1);
+    s.position.set(propX(p.x, c.w), snap(p.y) * B);
     s.zIndex = p.gy * B + 2;
     sorted.addChild(s);
   }
 
   // ------------------------------------------------ the gallery: statues in its arches, banners on its piers, the tablet
   {
-    const n = Math.max(4, Math.round((2 * Math.PI * R.R2) / ROOM_STYLE.galleryBay)), floorZ = R.tierTop(ROOM.tiers - 1) + 4;
-    const blue = bannerTexture(BLUE), red = bannerTexture(TERRA);
+    const n = ringBays(R.R2, ROOM_STYLE.galleryBay), floorZ = R.tierTop(ROOM.tiers - 1) + 4;
+    const blue = banner(BLUE).texture(), red = banner(TERRA).texture();
     const heroes = ['prism', 'stella', 'ryth', 'marcella', 'varg', 'willow', 'ren', 'vendetta', 'xayah', 'cassi', 'tavi', 'issac'];
     let hero = 0;
     for (let q = 0; q < n; q++) {
@@ -408,23 +272,23 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       const p = at(R.R2 + 0.02, th, floorZ);
       if (q % 2 === 0 && Math.abs(p.x - ROOM.cx) > 3) {
         const frame = atlases.sprite('characters', heroes[hero++ % heroes.length], 0);
-        const st = artSprite(statueTexture(frame), frame.anchorX, frame.anchorY, 40 / 0.7);
+        const cut = statue(frame, 0.7), st = artSprite(cut.raster.texture(), cut.ax, cut.ay, 40);
         if (Math.cos(th) > 0) st.scale.x *= -1;
-        st.position.set(snap(p.x) * B, snap(p.y) * B);
+        st.position.set(propX(p.x, cut.raster.w, 40), Math.round(p.y * 40) * (B / 40));
         st.zIndex = p.gy * B - 2;
         sorted.addChild(st);
       }
       if (q % 3 === 1) {
         const pier = th + Math.PI / n, b = at(R.R2 + 0.02, pier, R.wallTop(pier) - 6);
         const s = artSprite(q % 2 ? blue : red, 4, 0);
-        s.position.set(snap(b.x) * B, snap(b.y) * B);
+        s.position.set(propX(b.x, 9), snap(b.y) * B);
         s.zIndex = b.gy * B - 1;
         sorted.addChild(s);
       }
     }
-    const tab = tabletTexture('PANTHEON'), p = at(R.R2 + 0.02, -Math.PI / 2, R.wallTop(-Math.PI / 2) - 7);
-    const s = artSprite(tab, tab.width / 2, 0);
-    s.position.set(snap(p.x) * B, snap(p.y) * B);
+    const tab = tablet('PANTHEON'), p = at(R.R2 + 0.02, -Math.PI / 2, R.wallTop(-Math.PI / 2) - 7);
+    const s = artSprite(tab.texture(), middle(tab.w), 0);
+    s.position.set(propX(p.x, tab.w), snap(p.y) * B);
     s.zIndex = p.gy * B;
     sorted.addChild(s);
   }
@@ -444,21 +308,25 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
   const sparks = new Container();
   ctx.over.addChild(night.overlay, night.effects, sparks);
   const fires: Fire[] = [];
-  const brazier = brazierTexture();
+  const bowl = brazier(), brazierTex = bowl.texture();
   const glowTex = glowTexture(46, 30, 4, 1.5);
   const poolTex = {
     brazier: fireTexture(Math.round(POOLS.brazier.rx * P), Math.round(POOLS.brazier.ry * P)),
     torch: fireTexture(Math.round(POOLS.torch.rx * P), Math.round(POOLS.torch.ry * P)),
   };
-  /** A fire whose base (the flame's foot) is at (x, y) in tiles, drawn at `zIndex`, standing on the ground at `gy`. */
-  const fire = (x: number, y: number, gy: number, zIndex: number, torch: boolean, frames: Texture[], size: number) => {
-    const flame = artSprite(frames[0], (frames[0].width - 1) / 2, frames[0].height - 1);
-    flame.position.set(snap(x) * B, snap(y) * B);
+  /**
+   * A fire whose base (the flame's foot) is at (x, y) in tiles, drawn at `zIndex`, standing on the ground at `gy`;
+   * over a prop `under` texels wide, centred as it is.
+   */
+  const fire = (x: number, y: number, gy: number, zIndex: number, torch: boolean, rasters: Raster[], size: number, under: number) => {
+    const frames = rasters.map(r => r.texture());
+    const flame = artSprite(frames[0], middle(frames[0].width), frames[0].height - 1);
+    flame.position.set(propX(x, under), snap(y) * B);
     flame.zIndex = zIndex + 0.1;
     sorted.addChild(flame);
     const f: Fire = {
       flame, frames, glow: null, torch, phase: hash(fires.length, 7, ROOM.seed), seed: fires.length,
-      x: snap(x) * B, y: snap(y) * B, z: zIndex, size, gx: x * B, gy: gy * B, floor: 0,
+      x: flame.position.x, y: snap(y) * B, z: zIndex, size, gx: x * B, gy: gy * B, floor: 0,
       lamp: night.lamp(poolTex[torch ? 'torch' : 'brazier'], frames[0]),
       lit: torch ? 0 : 1, flick: 1, catchAt: Infinity, outAt: Infinity, puffAt: 0, emberAt: 0,
     };
@@ -470,11 +338,11 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
   };
   /** A brazier with its feet at (x, y) in tiles: its fire, and its light pooled round its feet by day. */
   const light = (x: number, y: number, gy: number, zIndex: number) => {
-    const b = artSprite(brazier, 6, 15);
-    b.position.set(snap(x) * B, snap(y) * B);
+    const b = artSprite(brazierTex, middle(bowl.w), bowl.h - 1);
+    b.position.set(propX(x, bowl.w), snap(y) * B);
     b.zIndex = zIndex;
     sorted.addChild(b);
-    const f = fire(x, y - 11 / P, gy, zIndex, false, flameFrames(8, fires.length * 3 + 1), 1);
+    const f = fire(x, y - 11 / P, gy, zIndex, false, flameFrames(8, fires.length * 3 + 1), 1, bowl.w);
     const glow = new Sprite(glowTex);
     glow.anchor.set(0.5);
     glow.scale.set(B / P);
@@ -482,7 +350,7 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
     glow.blendMode = 'add';
     // On whatever it stands on, round its feet: drawn just under it, so it lights the stone it stands on and
     // anything behind, but nothing in front.
-    glow.position.set(snap(x) * B, (snap(y) + 0.12) * B);
+    glow.position.set(propX(x, bowl.w) + B / P / 2, (Math.round((y + 0.12) * P) + 0.5) * (B / P));
     glow.zIndex = zIndex - 0.05;
     sorted.addChild(glow);
     f.glow = glow;
@@ -494,14 +362,14 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
   for (const f of fires) f.floor = 1;
   // Torches round the rim between them, dark by day: with the braziers, what lights the floor at night.
   {
-    const post = torchTexture(9, false);
+    const post = torch(9, false), postTex = post.texture();
     rimTorchAngles.forEach((th, q) => {
       const p = at(rim, th, R.hp), zi = Math.sin(th) > 0 ? FRONT_Z + 1 + p.gy : p.gy * B;
-      const sp = artSprite(post, 2.5, post.height - 1);
-      sp.position.set(snap(p.x) * B, snap(p.y) * B);
+      const sp = artSprite(postTex, middle(post.w), post.h - 1);
+      sp.position.set(propX(p.x, post.w), snap(p.y) * B);
       sp.zIndex = zi;
       sorted.addChild(sp);
-      fire(p.x, p.y - (post.height - 1.5) / P, p.gy, zi, true, flameFrames(8, 90 + q, 7, 10), 0.72).floor = RIM_TORCH;
+      fire(p.x, p.y - (post.h - 1.5) / P, p.gy, zi, true, flameFrames(8, 90 + q, 7, 10), 0.72, post.w).floor = RIM_TORCH;
     });
   }
   // A pair outside the gate, on the plaza.
@@ -512,24 +380,24 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
   // Torches in the stands: in sconces on the gallery's piers round the far side, between the banners, and on posts
   // along the near wall's top. Dark by day.
   {
-    const sconce = torchTexture(8, true), post = torchTexture(13, false);
-    const n = Math.max(4, Math.round((2 * Math.PI * R.R2) / ROOM_STYLE.galleryBay)), z = R.tierTop(ROOM.tiers - 1) + 17;
+    const sconce = torch(8, true), post = torch(13, false), sconceTex = sconce.texture(), postTex = post.texture();
+    const n = ringBays(R.R2, ROOM_STYLE.galleryBay), z = R.tierTop(ROOM.tiers - 1) + 17;
     for (let q = 0; q < n; q++) {
       const pier = ((q * 2 * Math.PI) / n) + Math.PI / n;
       if (q % 3 !== 2 || Math.sin(pier) > -0.12) continue;
-      const p = at(R.R2 + 0.02, pier, z), sp = artSprite(sconce, 2.5, 0);
-      sp.position.set(snap(p.x) * B, snap(p.y) * B);
+      const p = at(R.R2 + 0.02, pier, z), sp = artSprite(sconceTex, middle(sconce.w), 0);
+      sp.position.set(propX(p.x, sconce.w), snap(p.y) * B);
       sp.zIndex = p.gy * B - 1;
       sorted.addChild(sp);
-      fire(p.x, p.y + 0.5 / P, p.gy, p.gy * B - 1, true, flameFrames(8, 40 + q, 7, 10), 0.72);
+      fire(p.x, p.y + 0.5 / P, p.gy, p.gy * B - 1, true, flameFrames(8, 40 + q, 7, 10), 0.72, sconce.w);
     }
     for (const deg of [36, 62, 118, 144]) {
       const th = (deg * Math.PI) / 180, p = at((R.R2 + R.R3) / 2, th, R.wallTop(th)), zi = FRONT_Z + 1 + p.gy;
-      const sp = artSprite(post, 2.5, post.height - 1);
-      sp.position.set(snap(p.x) * B, snap(p.y) * B);
+      const sp = artSprite(postTex, middle(post.w), post.h - 1);
+      sp.position.set(propX(p.x, post.w), snap(p.y) * B);
       sp.zIndex = zi;
       sorted.addChild(sp);
-      fire(p.x, p.y - (post.height - 1.5) / P, p.gy, zi, true, flameFrames(8, 70 + deg, 7, 10), 0.72);
+      fire(p.x, p.y - (post.h - 1.5) / P, p.gy, zi, true, flameFrames(8, 70 + deg, 7, 10), 0.72, post.w);
     }
   }
 
@@ -705,18 +573,6 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
 
 // ---------------------------------------------------------------- the building outside
 
-/** A pennant's loop of frames, 9 by 12 art pixels at the building's scale: a pole and a flag rippling off it. */
-function pennantFrames(n: number, color: number[]): Texture[] {
-  return Array.from({ length: n }, (_, f) => pixels(9, 12, set => {
-    for (let y = 0; y < 12; y++) set(0, y, y === 0 ? GOLD[1] : GOLD[3]);
-    for (let x = 1; x < 9; x++) {
-      const wave = Math.round(Math.sin((x / 8) * 2.4 * Math.PI - (f / n) * 2 * Math.PI) * (x / 8) * 1.4);
-      const len = 5 - Math.floor(x / 4);
-      for (let j = 0; j < len; j++) set(x, 1 + wave + j + Math.floor(x / 5), color[j === 0 ? 1 : j === len - 1 ? 3 : 2]);
-    }
-  }));
-}
-
 let buildingArt: { body: Texture; shadow: Texture; flags: Texture[][]; glow: Texture } | null = null;
 
 /** The coliseum outside: its body, sorted with the sprites, the shadow and light it casts on the ground, its pennants. */
@@ -726,7 +582,7 @@ export function coliseumBuilding(e: Entity): { body: Container; shadow: Containe
     const art = paintAmphitheatre(g, BUILDING_STYLE);
     buildingArt = {
       body: canvasTexture(art.base), shadow: canvasTexture(art.shadow),
-      flags: [pennantFrames(10, BLUE), pennantFrames(10, TERRA)], glow: glowTexture(39, 18, 3, 1.4),
+      flags: [pennantFrames(10, BLUE).map(r => r.texture()), pennantFrames(10, TERRA).map(r => r.texture())], glow: glowTexture(39, 18, 3, 1.4),
     };
   }
   const art = buildingArt;

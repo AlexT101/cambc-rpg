@@ -143,8 +143,9 @@ export function trophy(atlases: Atlases, sorted: Container, shadows: Container, 
   // Its shadow: the plinth's footprint, cast a little east and north, away from the sun.
   const shadow = new Graphics();
   const sw = (plinth.texture.width / 2) * (B / P);
-  shadow.rect(-sw - 2, -B * 0.36, sw * 2 + 6, B * 0.38).fill({ color: 0x0a0b10, alpha: 0.3 });
-  shadow.rect(-sw + 4, -B * 0.48, sw * 2, B * 0.14).fill({ color: 0x0a0b10, alpha: 0.18 });
+  // Whole art pixels from its middle's edges, so it lands on the floor's grid.
+  shadow.rect(-sw - 2, -B * 0.36, sw * 2 + 6, B * 0.36).fill({ color: 0x0a0b10, alpha: 0.3 });
+  shadow.rect(-sw + 4, -B * 0.48, sw * 2, B * 0.12).fill({ color: 0x0a0b10, alpha: 0.18 });
   shadow.position.set(at.x, at.y);
   shadow.visible = false;
   shadows.addChild(shadow);
