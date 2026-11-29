@@ -7,7 +7,7 @@ import { canvasTexture, Raster } from '../pixelart';
 import { Tile, World, type Entity } from '../world';
 import {
   AMBER, arc, barrel, consoleLamp, crate, dialNeedles, fireGrate, GAUGE_SWING, gaugeAngle, GEM, gearFrames, GOVERNOR, governorFrames, GREEN,
-  hangingLamp, lampBulb, leverFrames, machine, MACHINE, needleFrames, orbLit, pistonRod, teslaCoil, VIOLET, carboy, gasCylinder, type Glowing,
+  hangingLamp, lampBulb, LEVER, leverFrames, machine, MACHINE, needleFrames, orbLit, pistonRod, teslaCoil, VIOLET, carboy, gasCylinder, type Glowing,
 } from './apparatus';
 import { BRONZE, DARK, GOLD } from './amphitheatre';
 import type { RoomContext, RoomScene } from './index';
@@ -250,7 +250,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
   const rod = part(pistonRod(18).texture(), 4, 0, MACHINE.piston.x, MACHINE.piston.y0 - 4, 0.5);
   const needles = needleFrames(61).map(r => r.texture()), g = MACHINE.gauge;
   const needle = part(needles[0], (g.d - 1) / 2, (g.d - 1) / 2, g.x, g.y, 4);
-  const levers = leverFrames(12).map(r => r.texture()), lever = part(levers[0], 3, 13, MACHINE.lever.x, MACHINE.lever.y, 4);
+  const levers = leverFrames().map(r => r.texture()), lever = part(levers[0], LEVER.ox, LEVER.oy, MACHINE.lever.x, MACHINE.lever.y, 4);
   const bulbTex = { pass: lampBulb('pass').texture(), fail: lampBulb('fail').texture(), off: lampBulb('off').texture() };
   const bulbs = MACHINE.lamps.map(l => {
     part(bulbTex.off, 2, 2, l.x, l.y, 4);
@@ -346,6 +346,9 @@ export function buildLab(ctx: RoomContext): RoomScene {
   // The governor stands up in the dark above the light's reach: lit a little by its own colour, so it reads.
   const govLight = selfLit(govFrames[0][0], (GOVERNOR.w - 1) / 2, GOVERNOR.h - 1, MACHINE.governor.x, MACHINE.governor.y, lampPool, 0, 0);
   govLight.core.alpha = 0.4; govLight.pool.alpha = 0;
+  // So is the lever, on the cabinet's front at the far end from the lamps.
+  const leverLight = selfLit(levers[0], LEVER.ox, LEVER.oy, MACHINE.lever.x, MACHINE.lever.y, lampPool, 0, 0);
+  leverLight.core.alpha = 0.4; leverLight.pool.alpha = 0;
   const consoleLights = consoleLamps.map(c =>
     selfLit(c.t, 0, 0, c.l.x, MACHINE.console.y, lampPool, c.l.ramp === 'amber' ? 0xffb347 : c.l.ramp === 'green' ? 0x9cff8a : 0xff6a4a, 2));
   const orbLight = selfLit(orbTex, (jo.d - 1) / 2, (jo.d - 1) / 2, jo.x, jo.y, glowTexture(14, 10, 4, 1.4), 0xa3b0ff, 4);
@@ -440,6 +443,8 @@ export function buildLab(ctx: RoomContext): RoomScene {
   const bag = new ChangeBag();
   let run: { at: number; change: Change; pass: boolean; shown: boolean; banged: boolean; puffed: boolean } | null = null;
   let settleAt = -1, settledPass = true;
+  /** How far the lever is thrown, and from where the run threw it (a run started as it returns throws it from there). */
+  let leverAt = 0, leverFrom = 0;
   /** Turned so far (in teeth of the big gear), how fast now; the piston's phase; the needle's angle and speed. */
   let turned = 0, phase = 0, needleA = -GAUGE_SWING, needleV = 0, lastLevel = -1, lastFront = -2, lastFill = -2, lastMurk = -1;
   let nextArc = 2, nextSpark = 3, nextBubble = 0;
@@ -471,6 +476,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
     const change = bag.next();
     run = { at: ctx.time(), change, pass: succeeded(change), shown: false, banged: false, puffed: false };
     settleAt = -1;
+    leverFrom = leverAt;
   };
 
   const scene: RoomScene = {
@@ -518,8 +524,8 @@ export function buildLab(ctx: RoomContext): RoomScene {
       rod.position.y = (MY0 + MACHINE.piston.y0 - 4 - stroke) * PX;
 
       // The lever: thrown at the start, back as it settles.
-      const thrown = run ? easeOut(u / 0.28) : settleAt >= 0 ? 1 - smooth(s / 0.5) : 0;
-      lever.texture = levers[Math.round(thrown * (levers.length - 1))];
+      leverAt = run ? leverFrom + (1 - leverFrom) * smooth(u / 0.3) : settleAt >= 0 ? 1 - smooth(s / 0.5) : 0;
+      lever.texture = leverLight.core.texture = levers[Math.round(leverAt * (levers.length - 1))];
 
       // The needle: a damped spring toward where each stage of the run puts it. A failure rises in hope, then sags.
       let target = -GAUGE_SWING + 0.04 * Math.sin(time * 7.3) * (1 + valueNoise(time * 2, 3, 5));

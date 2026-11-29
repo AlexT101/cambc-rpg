@@ -16,7 +16,7 @@ import { paintChamber, P as WAR_P, W as WAR_W } from './rooms/chamber';
 import { chart, KEEP, paintKeep, pieceArt, plate, scrollEnd, tag } from './rooms/warroom';
 import {
   barrel, books, bottle, carboy, conicalFlask, consoleLamp, crate, cylinder, dialNeedles, fireGrate, GEM, gearFrames, gasCylinder, governorFrames,
-  GREEN, hangingLamp, lampBulb, leverFrames, machine, MACHINE, needleFrames, orbLit, retort, roundFlask, specimenJar, teslaCoil, testTubes, AMBER, VIOLET,
+  GREEN, hangingLamp, IRON, lampBulb, LEVER, leverFrames, machine, MACHINE, needleFrames, orbLit, retort, roundFlask, specimenJar, teslaCoil, testTubes, AMBER, VIOLET,
 } from './rooms/apparatus';
 import { GOLD } from './rooms/amphitheatre';
 import { CW as LAB_W, paintLab } from './rooms/laboratory';
@@ -167,7 +167,20 @@ export function auditArt(atlases: Atlases): Piece[] {
     out.push({ name: 'gear mesh', image: sheet.image(), checks: { overlaps } });
   }
   frames('needle', needleFrames(61));
-  frames('lever', leverFrames(12));
+  {
+    // Every frame side by side; each frame's arm a gapless line lit along its top and its knob whole.
+    const rs = leverFrames(), imgs = rs.map(r => r.image()), sheet = new Raster(rs.length * (LEVER.w + 1), LEVER.h);
+    rs.forEach((r, k) => { for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (r.get(x, y) >= 0) sheet.set(k * (LEVER.w + 1) + x, y, r.get(x, y)); });
+    const knob = (img: ImageData) => { let n = 0; for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) if (TERRA.includes(colourOf(img, x, y))) n++; return n; };
+    const sum = (f: (img: ImageData) => number) => imgs.reduce((n, img) => n + f(img), 0);
+    const img = sheet.image(), spots = orphans(img);
+    out.push({ name: 'lever', image: img, spots, checks: {
+      orphans: spots.length,
+      'line doubles': sum(i => doubles(i, IRON[1]) + doubles(i, IRON[4])),
+      'line gaps': sum(i => pieces(i, IRON[1]) - 1 + pieces(i, IRON[4]) - 1),
+      'knobs cut': imgs.filter(i => knob(i) !== knob(imgs[0])).length,
+    } });
+  }
   frames('governor', governorFrames().flat());
   frames('dial needle', dialNeedles(31));
   prop('fire grate', fireGrate());
