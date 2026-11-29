@@ -42,6 +42,7 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 | URL option | Effect |
 | --- | --- |
 | `?at=x,y` | Start tile (see [The world](#the-world)). |
+| `?room=coliseum` | Start in a room, at its door (see [Rooms](#rooms)). |
 | `?fog=0` | Fog off. |
 | `?seed=N` | World seed. |
 | `?fx=...` | Effects (see [Effects](#effects)). |
@@ -61,7 +62,7 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 | `wait:MS`, `shot` | Wait; shot now. |
 | `eval:<js>` | Print the result. |
 
-`window.game` is exposed for `eval:`, private fields included: `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`. A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`.
+`window.game` is exposed for `eval:`, private fields included: `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`, `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile, walkable or not). A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`.
 
 ## The world
 
@@ -70,12 +71,28 @@ npm run bake      # with dev running: pre-bakes every island's ground into publi
 | Place | Theme | `?at=` |
 | --- | --- | --- |
 | Start island, by Tavi | meadow | 82,78 |
+| The coliseum's door | meadow | 70,78 |
 | East island | barren | 141,62 |
 | North island | snow | 66,19 (crevasse), 100,18 (watchtower) |
 | West island | autumn | 20,40 (north), 20,78 (elk pen) |
 | Bridges east, north, west | | 106,64; 77,31; 42,60 |
 
 A wolf camp near the start sits at (91,73), (92,73) and (91,74): stand at 89,73 to test ranged attacks, 90,73 for melee.
+
+## Rooms
+
+Code: `rooms/`, `iris.ts`, `Game.ts`.
+
+The islands and each room are separate levels, each with its own `World`, layers, units and sight; only the one the player is in is shown and updated. A room has no land link to anything. An entity's `door` names the room it opens into (E within a tile of its footprint), and stepping onto one of the room's `World.exits` leads back out of that door, or to the exit's own `to`. Changing level closes a pixel-stepped iris on the player, swaps levels while the view is dark (a room is built then, on first entry), and opens it again on the far side. Rooms are lit throughout, with no fog. Their camera holds over the room's middle but keeps the player clear of the view's edges. In a room only the `grade` effect runs.
+
+**The coliseum** (`rooms/coliseum.ts`), entered from a 2x2 coliseum west of the start. `rooms/amphitheatre.ts` paints both at their own scales: the room on the ground's 25 px a tile, the building on the characters' 40.
+
+- **Plan:** a heightfield of rings round an elliptical floor (podium, stepped tiers, an arcaded outer wall, a plaza, the cliff under it). It is drawn column by column from the front in the game's projection, lit by the visualiser's sun with cast shadows.
+- **Near side:** the near wall is cut low, as a game's cutaway, so the near stands show over it. The south half's structures are a separate overlay, drawn over anything on the floor behind them.
+- **Floor:** grey marble inlaid with slate and darker marble, no gold, from the rim in: a kerb, inset slabs, a Greek key, lozenges, staggered rings of slabs, a guilloche and a sixteen-point star, worn with faint dust and hairline cracks. The stands and walls are travertine, warmer and darker than the floor, so the two read apart.
+- **Rim and stands:** braziers on the rim, a gated loge to the north, statues and banners in the gallery.
+- **Exit:** a passage south through the stands, under an arch, leads back out.
+- **Spectators:** the roster's sprites, never on the near stands in front of the floor. They breathe, hop now and then, cheer arrivals and casts, and do a wave every 15 s or so.
 
 ## Controls
 
@@ -85,7 +102,7 @@ A wolf camp near the start sits at (91,73), (92,73) and (91,74): stand at 89,73 
 | Click | Basic attack. |
 | R-Click, Q, E | The champion's kit. |
 | Space | Dash, for kits without one. |
-| E, Enter | Talk to an NPC in reach; this takes E over Issac's Reset. |
+| E, Enter | Talk to an NPC or go through a door in reach; this takes E over Issac's Reset. |
 | Space, Tab, Click | Advance dialogue. |
 | C | Champion select. |
 | F | Fog. |

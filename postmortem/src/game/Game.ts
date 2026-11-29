@@ -18,7 +18,9 @@ import { HEALTH_BAR, HealthBar, settle, type Health } from './health';
 import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
 import { THEMES } from './themes';
 import { createFx, parseFx, type FxLayers, type FxModule, type FxUnit, type MoveKind } from './fx';
-import { generateWorld, type Entity, type World } from './world';
+import { generateWorld, type Entity, type Portal, type World } from './world';
+import { Iris } from './iris';
+import { BUILDINGS, ROOMS, type RoomScene } from './rooms';
 
 const VOID_COLOR = 0x0d0e12;
 /** Tiles visible top to bottom at zoom 1: well inside the 17-tile sight square. */
@@ -90,16 +92,44 @@ interface Unit {
 
 type Move = { fx: number; fy: number; tx: number; ty: number; t: number; dur: number; dash?: boolean };
 
+/**
+ * A place the player can be: the islands outdoors, or a room. Each has its own world, layers, units and sight;
+ * only the one the player is in is shown and updated.
+ */
+interface Level {
+  name: string;
+  world: World;
+  view: Container;
+  sorted: Container;
+  shadows: Container;
+  /** Health bars, over the fog. */
+  bars: Container;
+  units: Unit[];
+  explored: Uint8Array;
+  visible: Uint8Array;
+  /** Outdoors only: rooms are lit throughout. */
+  fog?: FogOfWar;
+  room?: RoomScene;
+}
+
+/** Seconds the iris takes to close, stays shut, and takes to open when changing levels. */
+const IRIS_CLOSE = 0.5, IRIS_HOLD = 0.12, IRIS_OPEN = 0.6;
+
 export class Game {
   private app = new Application();
   private destroyed = false;
-  private world!: World;
   private atlases!: Atlases;
   private foliage!: Foliage;
   private camera = new Container();
-  private sorted = new Container();
-  private shadows = new Container();
-  private units: Unit[] = [];
+  private outdoor!: Level;
+  private level!: Level;
+  private levels = new Map<string, Level>();
+  /** A change of level under way: where to, and how far through the iris. */
+  private travel: { to: () => Portal; t: number; switched: boolean } | null = null;
+  private iris = new Iris(VOID_COLOR);
+  private fxLayers?: FxLayers;
+  /** Outdoor buildings' own motion. */
+  private buildings: ((time: number) => void)[] = [];
   private player!: Unit;
   private zoom = 1;
   private cam = { x: 0, y: 0 };
@@ -115,10 +145,7 @@ export class Game {
   private playerBreath = 0;
   private paused = false;
   private prompt: Entity | null = null;
-  private fog!: FogOfWar;
   exportGround?: () => { key: string; url: string }[];
-  private explored!: Uint8Array;
-  private visible!: Uint8Array;
   private fogEnabled = true;
   private clouds!: TilingSprite;
   private motes: { g: Graphics; x: number; y: number; vx: number; vy: number; phase: number; depth: number }[] = [];
@@ -132,8 +159,6 @@ export class Game {
   private empowered = false;
   /** `owner`'s effects go when it does (a champion swapped out). */
   private effects: { effect: Effect; t: number; onImpact?: () => void; owner?: Unit }[] = [];
-  /** Health bars, over the fog. */
-  private bars = new Container();
   /** Units hit, with the game time the hit landed. */
   private hits = new Map<Unit, number>();
   /** The round of the last camp phase. */
@@ -167,7 +192,7 @@ export class Game {
     const resolution = Number(params.get('res') ?? 100);
     // ?theme=autumn,snow repaints the islands, in order, in other maps' themes (see themes.ts).
     const themes = params.get('theme')?.split(',').map(n => THEMES[n.toLowerCase()]).filter(t => t);
-    this.world = generateWorld(Number(params.get('seed') ?? 7), themes?.length ? themes : undefined);
+    this.outdoor = this.level = this.makeLevel('outdoor', generateWorld(Number(params.get('seed') ?? 7), themes?.length ? themes : undefined));
     const islands = this.world.islands;
     // Every download starts at once, overlapping each other and the renderer's start-up.
     const atlases = Atlases.load();
@@ -205,9 +230,10 @@ export class Game {
     const layer = (parent: Container) => { const c = new Container(); if (fxOn) parent.addChild(c); return c; };
     const back = layer(stage);
     stage.addChild(this.camera);
+    const view = this.outdoor.view;
 
-    const under = layer(this.camera);
-    this.camera.addChild(buildCliffs(this.world, land));
+    const under = layer(view);
+    view.addChild(buildCliffs(this.world, land));
     const coast = this.coastline(land);
     const groundLayer = new Container();
     islands.forEach((island, n) => {
@@ -221,32 +247,39 @@ export class Game {
     // A stencil keeps the coast's pixel steps crisp at any zoom, where the texture's own edge would blur.
     const groundMask = new Graphics(coast);
     groundLayer.mask = groundMask;
-    this.camera.addChild(groundMask, groundLayer);
+    view.addChild(groundMask, groundLayer);
 
-    this.camera.addChild(buildWallShadows(this.world));
-    this.camera.addChild(this.shadows);
+    view.addChild(buildWallShadows(this.world));
+    view.addChild(this.shadows);
     this.buildClouds(coast);
-    const onGround = layer(this.camera);
-    this.sorted.sortableChildren = true;
-    this.camera.addChild(this.sorted);
+    const onGround = layer(view);
+    view.addChild(this.sorted);
     buildWalls(this.world, this.atlases, this.sorted);
     this.foliage = new Foliage(this.world, this.atlases, shrubImage, this.sorted);
-    for (const e of this.world.entities) this.units.push(this.addUnit(e.sprite, e.x, e.y, e.flip, e));
+    for (const e of this.world.entities) {
+      const building = BUILDINGS[e.sprite];
+      if (!building) { this.units.push(this.addUnit(e.sprite, e.x, e.y, e.flip, e)); continue; }
+      const b = building(e);
+      this.shadows.addChild(b.shadow);
+      this.sorted.addChild(b.body);
+      if (b.update) this.buildings.push(b.update);
+    }
     this.groupCamps();
     const at = params.get('at')?.split(',').map(Number);
     this.tile = at?.length === 2 && this.world.walkable(at[0], at[1]) ? { x: at[0], y: at[1] } : { ...this.world.start };
     this.spawn = { ...this.tile };
     this.player = this.addUnit('prism', this.tile.x, this.tile.y);
     this.cam = { x: this.player.x, y: this.player.y };
-    const over = layer(this.camera);
-    this.buildFog();
-    this.camera.addChild(this.bars);
-    const top = layer(this.camera);
+    const over = layer(view);
+    this.outdoor.fog = new FogOfWar(this.world, view);
+    view.addChild(this.bars);
+    const top = layer(view);
     // The ambient effect brings its own motes, on the art's grid.
     if (!this.fxNames.has('ambient')) this.buildMotes();
     const screen = layer(stage);
     if (fxOn) {
       const layers: FxLayers = { back, under, ground: onGround, sorted: this.sorted, over, top, screen };
+      this.fxLayers = layers;
       this.fx = await createFx(this.fxNames, {
         app: this.app, world: this.world, atlases: this.atlases, land, coast, foliage: this.foliage, fog: this.fog, layers,
         camera: this.camera, units: () => this.fxUnitList(), shake: this.fxShake,
@@ -262,9 +295,13 @@ export class Game {
     this.app.canvas.addEventListener('pointerdown', this.onPointerDown);
     this.app.canvas.addEventListener('pointermove', this.onPointerMove);
     this.app.canvas.addEventListener('contextmenu', this.onContextMenu);
+    stage.addChild(this.iris.view);
     this.app.ticker.add(t => this.update(t.deltaMS / 1000));
     this.updateFov(true);
     this.updatePrompt();
+    // ?room=coliseum starts in a room, at its door.
+    const room = params.get('room');
+    if (room && ROOMS[room]) this.switchLevel(this.roomEntry(room)());
     this.callbacks.onStatus(null);
     (window as unknown as { game: Game }).game = this;
   }
@@ -281,6 +318,14 @@ export class Game {
       this.app.destroy(true, { children: true });
     } catch { /* not initialised yet */ }
   }
+
+  private get world() { return this.level.world; }
+  private get units() { return this.level.units; }
+  private get sorted() { return this.level.sorted; }
+  private get shadows() { return this.level.shadows; }
+  private get bars() { return this.level.bars; }
+  private get visible() { return this.level.visible; }
+  private get fog() { return this.outdoor.fog!; }
 
   setPaused(paused: boolean) { this.paused = paused; this.keys.clear(); this.queued = null; }
 
@@ -309,12 +354,16 @@ export class Game {
     if (this.partner) this.dropUnit(this.partner.unit);
     this.partner = null;
     if (!sprite) return;
-    // Behind the player if there's room, else beside it.
+    const tile = this.partnerSpot();
+    if (!tile) return;
+    this.partner = { unit: this.addUnit(sprite, tile.x, tile.y, this.facing < 0), tile, facing: this.facing, move: null, breath: 0 };
+  }
+
+  /** Behind the player if there's room, else beside it. */
+  private partnerSpot(): Point | null {
     const { x, y } = this.tile, f = this.facing;
     const spot = [[-f, 0], [-f, 1], [-f, -1], [0, 1], [0, -1], [f, 1], [f, -1], [f, 0]].find(([dx, dy]) => this.world.walkable(x + dx, y + dy));
-    if (!spot) return;
-    const tile = { x: x + spot[0], y: y + spot[1] };
-    this.partner = { unit: this.addUnit(sprite, tile.x, tile.y, f < 0), tile, facing: f, move: null, breath: 0 };
+    return spot ? { x: x + spot[0], y: y + spot[1] } : null;
   }
 
   private dropUnit(u: Unit) {
@@ -430,16 +479,36 @@ export class Game {
     this.clouds.alpha = 0.16;
     // Only over land.
     const mask = new Graphics(coast);
-    this.camera.addChild(mask);
+    this.outdoor.view.addChild(mask);
     this.clouds.mask = mask;
-    this.camera.addChild(this.clouds);
+    this.outdoor.view.addChild(this.clouds);
   }
 
-  private buildFog() {
-    const n = this.world.width * this.world.height;
-    this.explored = new Uint8Array(n);
-    this.visible = new Uint8Array(n);
-    this.fog = new FogOfWar(this.world, this.camera);
+  private makeLevel(name: string, world: World): Level {
+    const n = world.width * world.height;
+    const level: Level = {
+      name, world, view: new Container(), sorted: new Container(), shadows: new Container(), bars: new Container(), units: [],
+      explored: new Uint8Array(n), visible: new Uint8Array(n),
+    };
+    level.sorted.sortableChildren = true;
+    this.camera.addChild(level.view);
+    this.levels.set(name, level);
+    return level;
+  }
+
+  /** A room's level, built on first entry. */
+  private room(name: string): Level {
+    const built = this.levels.get(name);
+    if (built) return built;
+    const def = ROOMS[name], world = def.world(), level = this.makeLevel(name, world), ground = new Container();
+    level.view.addChild(ground, level.shadows, level.sorted, level.bars);
+    level.view.visible = false;
+    level.room = def.build({ atlases: this.atlases, world, ground, shadows: level.shadows, sorted: level.sorted, time: () => this.time });
+    return level;
+  }
+
+  private roomEntry(name: string): () => Portal {
+    return () => ({ level: name, ...this.room(name).room!.entry });
   }
 
   /** Dust motes and fireflies drifting in screen space, at three parallax depths. */
@@ -459,13 +528,14 @@ export class Game {
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
     // Not on auto-repeat, so holding the key that closed a dialogue doesn't reopen it.
-    if ((k === 'e' || k === 'enter') && !e.repeat && !this.paused && this.prompt) {
-      this.callbacks.onInteract(this.prompt);
+    if ((k === 'e' || k === 'enter') && !e.repeat && !this.paused && !this.travel && this.prompt) {
+      if (this.prompt.door) this.travelTo(this.roomEntry(this.prompt.door));
+      else this.callbacks.onInteract(this.prompt);
       return;
     }
     const ability = abilitiesFor(this.sprite).find(a => a.key === k);
     if (ability) {
-      if (!e.repeat && !this.paused) this.trigger(ability, this.keyTarget(ability));
+      if (!e.repeat && !this.paused && !this.travel) this.trigger(ability, this.keyTarget(ability));
       return;
     }
     if (k === '=' || k === '+') this.zoom = clamp(this.zoom * 1.15, MIN_ZOOM, MAX_ZOOM);
@@ -480,7 +550,7 @@ export class Game {
   private onPointerDown = (e: PointerEvent) => {
     this.pointer = { x: e.clientX, y: e.clientY };
     const ability = abilitiesFor(this.sprite).find(a => a.button === e.button);
-    if (!ability || this.paused) return;
+    if (!ability || this.paused || this.travel) return;
     e.preventDefault();
     this.trigger(ability, this.tileAt(this.pointer), this.worldAt(this.pointer));
   };
@@ -531,32 +601,126 @@ export class Game {
     this.updateHealth(dt);
     this.updateStuns();
     this.updateAbilityHud();
-    const view = this.viewRect();
-    this.foliage.update(this.time, dt, { x: this.player.x, y: this.player.y }, view);
-    // Whole art pixels, so the clouds' steps stay on the ground's grid as they drift.
-    const px = B / ART_RES;
-    this.clouds.tilePosition.set(Math.round((this.time * 9) / px) * px, Math.round((this.time * 4) / px) * px);
-    this.fog.update(dt, this.time, view);
+    const view = this.viewRect(), outdoors = this.level === this.outdoor;
+    if (outdoors) {
+      this.foliage.update(this.time, dt, { x: this.player.x, y: this.player.y }, view);
+      // Whole art pixels, so the clouds' steps stay on the ground's grid as they drift.
+      const px = B / ART_RES;
+      this.clouds.tilePosition.set(Math.round((this.time * 9) / px) * px, Math.round((this.time * 4) / px) * px);
+      this.fog.update(dt, this.time, view);
+      for (const b of this.buildings) b(this.time);
+    } else this.level.room!.update({ dt, time: this.time, view, player: { x: this.player.x, y: this.player.y } });
     this.updateMotes(dt);
     this.updateSparkles(dt, view);
+    this.updateTravel(dt);
     if (this.deathScene && !this.deathScene.update(dt, this.app.screen.width, this.app.screen.height)) this.deathScene = null;
+    // The effects belong to the islands, but for the grade, which is the camera's.
     if (this.fx.length) {
       const f = { dt, time: this.time, view, scale: this.camera.scale.x, player: { x: this.player.x, y: this.player.y } };
-      for (const m of this.fx) m.update(f);
+      for (const m of this.fx) if (outdoors || m.name === 'grade') m.update(f);
     }
+  }
+
+  // ------------------------------------------------------------------ levels
+
+  /** Through the iris to a portal, resolved once the view is covered (a room is built then, out of sight). */
+  private travelTo(to: () => Portal) {
+    if (this.travel || this.dead) return;
+    this.travel = { to, t: 0, switched: false };
+    this.queued = null;
+  }
+
+  private updateTravel(dt: number) {
+    const tr = this.travel, { width, height } = this.app.screen;
+    if (!tr) return;
+    tr.t += dt;
+    if (!tr.switched && tr.t >= IRIS_CLOSE + IRIS_HOLD && !this.move) {
+      tr.switched = true;
+      this.switchLevel(tr.to());
+      tr.t = IRIS_CLOSE + IRIS_HOLD;
+    }
+    const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+    const open = tr.switched ? smooth((tr.t - IRIS_CLOSE - IRIS_HOLD) / IRIS_OPEN) : 1 - smooth(tr.t / IRIS_CLOSE);
+    // Centred on the player's body, a little above the feet.
+    const s = this.camera.scale.x, cx = this.camera.position.x + this.player.x * s, cy = this.camera.position.y + (this.player.y - B * 0.55) * s;
+    const far = Math.hypot(Math.max(cx, width - cx), Math.max(cy, height - cy));
+    this.iris.draw(width, height, cx, cy, open * (far + 2), (B / ART_RES) * s);
+    if (tr.switched && open >= 1) { this.travel = null; this.iris.view.visible = false; }
+  }
+
+  /** Moves the player, its partner and the camera to a portal's level and tile at once. */
+  private switchLevel(p: Portal) {
+    const from = this.level, to = p.level === 'outdoor' ? this.outdoor : this.room(p.level);
+    for (const e of this.effects) e.effect.dispose();
+    this.effects = [];
+    for (const s of this.stuns.values()) s.orbit.destroy();
+    this.stuns.clear();
+    for (const u of this.hits.keys()) { u.sprite.tint = 0xffffff; this.positionUnit(u); }
+    this.hits.clear();
+    // What was chasing the player loses it.
+    for (const u of from.units) { u.awake = undefined; if (u.bar) u.bar.view.visible = false; }
+    this.move = this.queued = null;
+    from.view.visible = false;
+    to.view.visible = true;
+    this.level = to;
+    if (this.fxLayers) this.fxLayers.back.visible = to === this.outdoor;
+    this.tile = { x: p.x, y: p.y };
+    if (p.facing) this.facing = p.facing;
+    this.carry(this.player, this.tile);
+    this.player.sprite.scale.x = this.facing * Math.abs(this.player.sprite.scale.x);
+    const f = this.partner;
+    if (f) {
+      const spot = this.partnerSpot();
+      f.move = null;
+      f.facing = this.facing;
+      if (spot) { f.tile = spot; this.carry(f.unit, spot); f.unit.sprite.scale.x = f.facing * Math.abs(f.unit.sprite.scale.x); }
+      else this.setPartner(champion(this.champ)!.partner);
+    }
+    this.cam = this.cameraTarget();
+    this.updateCamera(0);
+    this.updateFov(true);
+    this.updatePrompt();
+    // The crowd greets whoever walks in.
+    to.room?.cheer?.();
+  }
+
+  /** Moves a unit's sprite, shadow and bar into this level's layers, standing on a tile. */
+  private carry(u: Unit, t: Point) {
+    this.sorted.addChild(u.sprite);
+    this.shadows.addChild(u.shadow);
+    if (u.bar) this.bars.addChild(u.bar.view);
+    u.x = (t.x + 0.5) * B;
+    u.y = (t.y + 0.72) * B;
+    u.nudge = undefined;
+    this.placeUnit(u, 0);
+  }
+
+  /** Stepping onto an exit: its portal, or back out of the door into this room. */
+  private checkExits() {
+    const { x, y } = this.tile;
+    const exit = this.world.exits.find(e => x >= e.x0 && x < e.x0 + e.width && y >= e.y0 && y < e.y0 + e.height);
+    if (!exit) return;
+    const name = this.level.name;
+    this.travelTo(() => {
+      if (exit.to) return exit.to;
+      const door = this.outdoor.world.entities.find(e => e.door === name);
+      return door ? { level: 'outdoor', ...this.outdoor.world.doorstep(door) } : { level: 'outdoor', ...this.spawn };
+    });
   }
 
   /** Every creature and prop, the player and its partner included, refreshed once a frame. */
   private fxUnitList(): FxUnit[] {
     if (this.fxUnitsAt === this.time) return this.fxUnits;
     this.fxUnitsAt = this.time;
-    const list: FxUnit[] = this.units.map(u => ({ name: u.entity!.sprite, x: u.x, y: u.y, body: u.sprite, entity: u.entity }));
+    const list: FxUnit[] = this.outdoor.units.map(u => ({ name: u.entity!.sprite, x: u.x, y: u.y, body: u.sprite, entity: u.entity }));
+    if (this.level !== this.outdoor) return (this.fxUnits = list);
     list.push({ name: this.sprite, x: this.player.x, y: this.player.y, body: this.player.sprite });
     if (this.partner) list.push({ name: 'partner', x: this.partner.unit.x, y: this.partner.unit.y, body: this.partner.unit.sprite });
     return (this.fxUnits = list);
   }
 
   private fxMove(fx: number, fy: number, tx: number, ty: number, kind: MoveKind) {
+    if (this.level !== this.outdoor) return;
     for (const m of this.fx) m.move?.({ x: fx, y: fy }, { x: tx, y: ty }, kind);
   }
 
@@ -575,16 +739,17 @@ export class Game {
       p.sprite.scale.set(this.facing * s * (1 + 0.06 * bounce), s * (1 - 0.05 * bounce));
       if (m.t >= 1) {
         this.move = null;
-        for (const fx of this.fx) fx.land?.({ x: p.x, y: p.y }, m.dash ? 'dash' : 'step');
+        if (this.level === this.outdoor) for (const fx of this.fx) fx.land?.({ x: p.x, y: p.y }, m.dash ? 'dash' : 'step');
         this.updateFov();
         this.updatePrompt();
+        this.checkExits();
         const q = this.queued;
         this.queued = null;
         if (q && !this.paused) this.cast(q.ability, q.tile, q.at);
       }
       if (this.move) return;
     }
-    if (this.paused) return;
+    if (this.paused || this.travel) return;
     let [dx, dy] = this.heldDirection();
     if (!dx && !dy) return;
     const { x, y } = this.tile;
@@ -622,10 +787,24 @@ export class Game {
     if (m.t >= 1) f.move = null;
   }
 
+  /** Where the camera heads: above the player's feet, and in a room held over its middle and kept inside it. */
+  private cameraTarget(): Point {
+    const px = this.player.x, py = this.player.y - B * 0.4, c = this.level.room?.camera;
+    if (!c) return { x: px, y: py };
+    const { width, height } = this.app.screen, scale = (height / (VIEW_TILES * B)) * this.zoom;
+    const hw = width / 2 / scale, hh = height / 2 / scale, b = c.bounds, h = c.hold;
+    let x = clamp(px, h.x0, h.x1), y = clamp(py, h.y0, h.y1);
+    x = clamp(x, px - Math.max(0, hw - c.margin), px + Math.max(0, hw - c.margin));
+    y = clamp(y, py - Math.max(0, hh - c.margin), py + Math.max(0, hh - c.margin));
+    x = b.x1 - b.x0 <= 2 * hw ? (b.x0 + b.x1) / 2 : clamp(x, b.x0 + hw, b.x1 - hw);
+    y = b.y1 - b.y0 <= 2 * hh ? (b.y0 + b.y1) / 2 : clamp(y, b.y0 + hh, b.y1 - hh);
+    return { x, y };
+  }
+
   private updateCamera(dt: number) {
-    const k = 1 - Math.exp(-dt * 7);
-    this.cam.x += (this.player.x - this.cam.x) * k;
-    this.cam.y += (this.player.y - B * 0.4 - this.cam.y) * k;
+    const k = 1 - Math.exp(-dt * 7), target = this.cameraTarget();
+    this.cam.x += (target.x - this.cam.x) * k;
+    this.cam.y += (target.y - this.cam.y) * k;
     const { width, height } = this.app.screen;
     const scale = (height / (VIEW_TILES * B)) * this.zoom;
     this.camera.scale.set(scale);
@@ -666,7 +845,7 @@ export class Game {
   private updatePrompt() {
     let found: Entity | null = null;
     for (const e of this.world.entities)
-      if (e.label && Math.max(Math.abs(e.x - this.tile.x), Math.abs(e.y - this.tile.y)) <= 1) found = e;
+      if (e.label && this.world.reach(e, this.tile.x, this.tile.y) <= 1) found = e;
     if (found !== this.prompt) { this.prompt = found; this.callbacks.onPrompt(found); }
   }
 
@@ -682,6 +861,7 @@ export class Game {
       : this.dash(ability, tile);
     if (!done) return false;
     this.readyAt.set(ability.id, this.time + ability.cooldown);
+    this.level.room?.cheer?.();
     return true;
   }
 
@@ -966,6 +1146,7 @@ export class Game {
     if (!this.dead) return;
     this.dead = false;
     this.deathScene?.leave();
+    if (this.level !== this.outdoor) this.switchLevel({ level: 'outdoor', ...this.spawn });
     this.move = this.queued = null;
     this.empowered = false;
     this.readyAt.clear();
@@ -1023,7 +1204,7 @@ export class Game {
    */
   private dash(ability: DashAbility, click: Point): boolean {
     const w = this.world, from = this.tile;
-    const camp = (x: number, y: number) => { const id = w.entityAt(x, y); return id >= 0 && CAMPS.has(w.entities[id].sprite); };
+    const camp = (x: number, y: number) => { const id = w.entityAt(x, y); return id >= 0 && (CAMPS.has(w.entities[id].sprite) || !!BUILDINGS[w.entities[id].sprite]); };
     const seen = new Set([`${from.x},${from.y}`]);
     let frontier = [from], best: Point | null = null, bestScore = Infinity;
     const far = (p: Point) => Math.hypot(p.x - click.x, p.y - click.y);
@@ -1109,14 +1290,15 @@ export class Game {
 
   private updateFov(snap = false) {
     const w = this.world;
+    if (!this.level.fog) { this.visible.fill(1); this.level.explored.fill(1); return; }
     this.visible.fill(0);
     computeFov(this.tile.x, this.tile.y, Math.ceil(SIGHT_RADIUS), (x, y) => !w.inBounds(x, y) || w.isWall(x, y), (x, y) => {
       if (!w.inBounds(x, y) || Math.hypot(x - this.tile.x, y - this.tile.y) > SIGHT_RADIUS) return;
       const i = y * w.width + x;
       this.visible[i] = 1;
-      this.explored[i] = 1;
+      this.level.explored[i] = 1;
     });
-    this.fog.retarget(this.explored, this.fogEnabled, snap);
+    this.fog.retarget(this.level.explored, this.fogEnabled, snap);
   }
 
   // ------------------------------------------------------------------ ambience

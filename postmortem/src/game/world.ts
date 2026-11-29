@@ -14,7 +14,18 @@ export interface Entity {
   /** Shown in the prompt when the player stands next to it. */
   label?: string;
   lines?: string[];
+  /** Tiles it covers east and south of (x, y): a building's footprint. 1 by default. */
+  w?: number;
+  h?: number;
+  /** The room its door opens into, entered with E. */
+  door?: string;
 }
+
+/** A tile in a level: `outdoor` or a room's name. */
+export interface Portal { level: string; x: number; y: number; facing?: number }
+
+/** Tiles that take the player elsewhere on stepping onto them; with no `to`, back out through the door they came in by. */
+export interface Exit extends Rect { to?: Portal }
 
 export interface Rect { x0: number; y0: number; width: number; height: number }
 
@@ -39,6 +50,7 @@ export class World {
   readonly entities: Entity[] = [];
   readonly islands: Island[] = [];
   readonly seams: Seam[] = [];
+  readonly exits: Exit[] = [];
   readonly occupied: Int32Array;
   start = { x: 0, y: 0 };
 
@@ -95,8 +107,24 @@ export class World {
   add(e: Omit<Entity, 'id'>): Entity {
     const entity = { ...e, id: this.entities.length };
     this.entities.push(entity);
-    this.occupied[entity.y * this.width + entity.x] = entity.id;
+    for (let y = entity.y; y < entity.y + (entity.h ?? 1); y++)
+      for (let x = entity.x; x < entity.x + (entity.w ?? 1); x++) this.occupied[y * this.width + x] = entity.id;
     return entity;
+  }
+
+  /** Chebyshev distance from a tile to an entity's footprint. */
+  reach(e: Entity, x: number, y: number) {
+    const dx = Math.max(e.x - x, 0, x - (e.x + (e.w ?? 1) - 1)), dy = Math.max(e.y - y, 0, y - (e.y + (e.h ?? 1) - 1));
+    return Math.max(dx, dy);
+  }
+
+  /** The walkable tile in front of a door: below the middle of its footprint, or the nearest free one. */
+  doorstep(e: Entity): { x: number; y: number } {
+    const x = e.x + ((e.w ?? 1) >> 1), y = e.y + (e.h ?? 1);
+    for (let r = 0; r < 6; r++)
+      for (let dy = 0; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
+        if (Math.max(Math.abs(dx), dy) === r && this.walkable(x + dx, y + dy)) return { x: x + dx, y: y + dy };
+    return { x, y };
   }
 }
 
@@ -294,6 +322,21 @@ function firstIsland(w: World, r: Island, seed: number) {
     lines: ['Welcome to the first island, champion.', 'Walk with WASD or the arrow keys. The fog lifts wherever you can see.'],
   });
   w.start = { x: start[0], y: start[1] };
+  // West of the start, in the lee of the ruin's corner.
+  building(w, 'coliseum', start[0] - 11, start[1] - 2, 2, 2, { label: 'Coliseum', door: 'coliseum' });
+}
+
+/** A building on clear, open ground: the free footprint nearest (x, y) with a tile of open ground all round. */
+function building(w: World, sprite: string, x: number, y: number, bw: number, bh: number, extra: Partial<Entity> = {}) {
+  const clear = (x0: number, y0: number) => {
+    for (let ty = y0 - 1; ty <= y0 + bh; ty++) for (let tx = x0 - 1; tx <= x0 + bw; tx++)
+      if (w.at(tx, ty) !== Tile.Ground || w.entityAt(tx, ty) >= 0) return false;
+    return true;
+  };
+  for (let r = 0; r < 12; r++)
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
+      if (Math.max(Math.abs(dx), Math.abs(dy)) === r && clear(x + dx, y + dy)) return w.add({ sprite, x: x + dx, y: y + dy, w: bw, h: bh, ...extra });
+  throw new Error(`no room for ${sprite}`);
 }
 
 /** A dry, flatter island: a ruined gatehouse, scrub and a few camps. */

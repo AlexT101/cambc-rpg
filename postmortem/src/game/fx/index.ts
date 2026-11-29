@@ -86,6 +86,8 @@ export interface FxFrame {
 export type MoveKind = 'step' | 'dash';
 
 export interface FxModule {
+  /** Its flag, set by `createFx`. */
+  name?: FxName;
   update(f: FxFrame): void;
   /** The player leaves `from` for `to` (the feet, in world pixels). */
   move?(from: Point, to: Point, kind: MoveKind): void;
@@ -118,7 +120,7 @@ export async function createFx(names: Set<FxName>, host: FxHost): Promise<FxModu
   const out: FxModule[] = [];
   for (const name of FX_NAMES) {
     const load = loaders[name];
-    if (names.has(name) && load) out.push((await load())(host));
+    if (names.has(name) && load) out.push(Object.assign((await load())(host), { name }));
   }
   return out;
 }
