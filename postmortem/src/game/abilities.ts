@@ -58,7 +58,7 @@ const RCLICK: Input = { button: 2, input: 'R-Click' }, Q: Input = { key: 'q', in
 const SPACE: Input = { key: ' ', input: 'Space' };
 const SPELL_COOLDOWN = COOLDOWN_STEPS * ROUND;
 /** Each champion's icon row, by sprite, in the visualiser's order; its two spells are columns 1 and 2. */
-const ROW: Record<string, number> = {
+export const ROW: Record<string, number> = {
   ryth: 1, xayah: 2, vendetta: 3, cassi: 4, issac: 5, stella: 6, prism: 7, marcella: 8, willow: 9, ren: 10, 'heart-of-ruin-sprite': 11, varg: 12, tavi: 13,
 };
 

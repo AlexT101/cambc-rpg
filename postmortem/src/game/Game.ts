@@ -24,6 +24,7 @@ import { Iris } from './iris';
 import type { Change } from './lab/changes';
 import { Marker, type MarkerDirection } from './marker';
 import { BUILDINGS, ROOMS, type MinigameFrame, type Rect, type RoomScene } from './rooms';
+import type { ArenaPanel } from './arena/types';
 import type { CaveScene } from './rooms/cave';
 import { FISH_PLAQUE, fishMemento, type Memento } from './rooms/mementos';
 import { BattleCats } from './combat/battlecats';
@@ -119,6 +120,8 @@ export interface GameCallbacks {
   onHint?(text: string | null): void;
   /** A room shows a tested change of our bot (the lab's machine); `dismissed` once it is closed. */
   onPresent?(change: Change): void;
+  /** The fight pit's panel over the game (its card, fight or result), or null. */
+  onPanel?(panel: ArenaPanel | null): void;
   /** Called when the champion's abilities or a cooldown's step change. */
   onAbilities(abilities: AbilityState[]): void;
   /** Called when a monster kills the champion; the game waits, paused, for `respawn`. */
@@ -484,6 +487,8 @@ export class Game {
 
   /** What the room presented was closed. */
   dismissed() { this.level.room?.dismissed?.(); }
+  /** A choice in a room's panel over the game: the fight pit's bet, its next fight, or leaving it. */
+  roomAct(action: string) { this.level.room?.act?.(action); }
 
   setPaused(paused: boolean, reason: string) {
     if (paused) this.pauses.add(reason);
@@ -706,6 +711,7 @@ export class Game {
       },
       hint: text => { if (this.level === level && this.engaged) this.callbacks.onHint?.(text); },
       present: change => { if (this.level === level) this.callbacks.onPresent?.(change); },
+      panel: p => { if (this.level === level || !p) this.callbacks.onPanel?.(p); },
       bodies: () => {
         const mine = this.level === level ? this.champions() : [];
         return [...level.units.filter(u => !u.dead && (u.entity || mine.includes(u))), ...mine.filter(u => !level.units.includes(u))].map(u => ({

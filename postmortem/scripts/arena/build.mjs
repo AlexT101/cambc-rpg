@@ -1,0 +1,310 @@
+// Finds the fight pit's moments in our tournament replays and writes src/game/arena/moments.json and MOMENTS.md.
+//   node scripts/arena/build.mjs [--repo DIR] [--count N] [--list]
+// --repo: the checkout with replays/ (default: this one, else the main checkout of this worktree).
+// --list: print every candidate with its score instead of writing.
+// Replays must be extracted first: node tools/replay/extract.mjs replays/finals (in the checkout with replays/).
+import fs from 'node:fs';
+import path from 'node:path';
+import { ourGames, loadGame, stateAt, itemsOf, campTracker, themes, cheb, OUT_DIR } from './lib.mjs';
+import { blows, cluster, judge, windowFor } from './fights.mjs';
+import { summarise } from './summary.mjs';
+
+const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
+const COUNT = parseInt(arg('--count', '28'));
+const BIG_BAG = 50;   // gems: a bag worth a mention
+
+const r1 = x => Math.round(x * 10) / 10;
+const tile = p => [p[0], p[1]];
+
+/** Real recalls and tributes only: a start cancelled by the next round is our bots' (and others') feint. */
+function channelFilter(g) {
+  const keep = new Set(), cancels = new Set();
+  const open = new Map();
+  for (const e of g.events) {
+    if (e.k === 'recall_start' || e.k === 'tribute_start') open.set(`${e.k[0]}${e.a}`, e);
+    else if (['recall_end', 'tribute_end', 'recall_cancel', 'tribute_cancel'].includes(e.k)) {
+      const key = `${e.k[0]}${e.a}`, st = open.get(key);
+      open.delete(key);
+      if (!st) continue;
+      const real = e.k.endsWith('_end') || e.r - st.r >= 2;
+      if (real) { keep.add(st); if (e.k.endsWith('cancel')) cancels.add(e); }
+    }
+  }
+  for (const st of open.values()) keep.add(st);   // still channelling at the game's end
+  return { keep, cancels };
+}
+
+/** Start-of-fight strength of a side: its health times its damage rate (Strength, plus Focus spent every 8 rounds). */
+function power(states) {
+  const hp = states.reduce((a, s) => a + s.hp + s.shield, 0), dps = states.reduce((a, s) => a + s.str + 0.2 * s.foc, 0);
+  return hp * dps;
+}
+
+function build(g, res, win, campsAt, theme, channels) {
+  const { row } = g, fighters = new Set(res.ids), side = res.side;
+  const W = win.window, inWin = (x, y) => x >= W.x0 && x < W.x0 + W.w && y >= W.y0 && y < W.y0 + W.h;
+  const name = id => g.row.meta.champions.find(c => c.id === id).name;
+  const start = res.start, end = res.end;
+  const startCamps = campsAt(start - 1);
+  const camps = g.map.camps.filter(c => inWin(c.x, c.y)).map(c => {
+    const s = startCamps.get(c.id);
+    return { id: c.id, type: c.type, x: c.x, y: c.y, hp: r1(s.hp), maxHp: c.hp, alive: s.alive };
+  });
+  const campIds = new Set(camps.map(c => c.id));
+  const fighterList = res.ids.map(id => {
+    const s = stateAt(g, id, start - 1), it = itemsOf(g.enums, s.items);
+    return {
+      id, side: side(id), type: name(id), x: s.x, y: s.y, hp: r1(s.hp), maxHp: r1(s.maxHp), strength: r1(s.str), focus: r1(s.foc), gems: s.gems,
+      emblems: it.emblems, shards: it.shards, cooldowns: [s.cd0, s.cd1],
+    };
+  });
+  // Frames: end-of-round state; a dead fighter stays on the tile it fell on.
+  const lastPos = new Map(res.ids.map(id => { const s = stateAt(g, id, start - 1); return [id, [s.x, s.y]]; }));
+  const deathAt = new Map();
+  for (const e of g.events) if (e.k === 'death' && fighters.has(e.v) && e.r >= start && e.r <= end) deathAt.set(e.v, e.at);
+  const rounds = [];
+  let ei = g.events.findIndex(e => e.r >= start);
+  for (let r = start; r <= end; r++) {
+    const events = [];
+    for (; ei < g.events.length && g.events[ei].r === r; ei++) {
+      const ev = convert(g, g.events[ei], fighters, campIds, channels);
+      if (ev) events.push(ev);
+    }
+    const endState = {};
+    for (const id of res.ids) {
+      const s = stateAt(g, id, r);
+      if (s.alive && s.x !== null) lastPos.set(id, [s.x, s.y]);
+      else if (deathAt.has(id)) lastPos.set(id, deathAt.get(id));
+      const [x, y] = lastPos.get(id);
+      endState[id] = { x, y, hp: s.alive ? r1(s.hp) : 0, shield: r1(s.shield), gems: s.alive ? s.gems : 0, alive: s.alive, stunned: s.alive && s.stun > 0 };
+    }
+    rounds.push({ round: r, end: endState, events });
+  }
+  const terrain = key => g.map[key].filter(([x, y]) => inWin(x, y)).map(tile);
+  const spawns = g.map.spawn.map((sp, team) => {
+    const tiles = [];
+    for (let y = sp.minY; y <= sp.maxY; y++) for (let x = sp.minX; x <= sp.maxX; x++) if (inWin(x, y)) tiles.push([x, y]);
+    return { side: team === row.ours ? 'blue' : 'red', tiles };
+  }).filter(s => s.tiles.length);
+  return {
+    id: `${row.slug}-${row.stageId}-g${String(row.gameNo).padStart(2, '0')}-r${start}`,
+    source: { match: row.match, game: row.game, rounds: [start, end] },
+    opponent: row.opponent, stage: row.stage, map: row.map, theme,
+    window: W, walls: terrain('walls'), holes: terrain('holes'), bushes: terrain('bushes'), altars: terrain('altars'),
+    spawns, camps, fighters: fighterList, rounds, winner: res.winner, tags: [], summary: '',
+  };
+}
+
+/** An extractor event as the pit's format has it, or null if it involves none of the moment's fighters or camps. */
+function convert(g, e, fighters, camps, channels) {
+  const dmgOf = list => (list ?? []).filter(([id]) => fighters.has(id)).map(([id, d]) => [id, r1(d)]);
+  const cdmgOf = list => (list ?? []).filter(([id]) => camps.has(id)).map(([id, d]) => [id, r1(d)]);
+  const stunOf = list => (list ?? []).filter(id => fighters.has(id));
+  switch (e.k) {
+    case 'move': return fighters.has(e.a) ? { k: 'move', a: e.a, f: tile(e.f), to: tile(e.to) } : null;
+    case 'attack': case 'cast': {
+      if (!fighters.has(e.a)) return null;
+      const o = { k: e.k, a: e.a };
+      if (e.k === 'cast') Object.assign(o, { slot: e.slot, ab: e.ab });
+      o.f = tile(e.f); o.to = tile(e.to);
+      if (e.tgt !== undefined && fighters.has(e.tgt)) o.tgt = e.tgt;
+      if (e.camp !== undefined && camps.has(e.camp)) o.camp = e.camp;
+      if (e.moved) o.moved = tile(e.moved);
+      o.dmg = dmgOf(e.dmg);
+      const cd = cdmgOf(e.cdmg); if (cd.length) o.cdmg = cd;
+      if (e.heal) { const h = dmgOf(e.heal); if (h.length) o.heal = h; }
+      if (e.shield) { const s = dmgOf(e.shield); if (s.length) o.shield = s; }
+      const st = stunOf(e.stun); if (st.length) o.stun = st;
+      if (e.refl && fighters.has(e.reflBy)) { o.refl = r1(e.refl); o.reflBy = e.reflBy; }
+      return o;
+    }
+    case 'camp_attack': {
+      if (!camps.has(e.camp) || !fighters.has(e.tgt)) return null;
+      const o = { k: 'camp_attack', camp: e.camp, tgt: e.tgt, dmg: r1(e.dmg) };
+      const x = dmgOf(e.xdmg); if (x.length) o.xdmg = x;
+      return o;
+    }
+    case 'death': {
+      if (!fighters.has(e.v)) return null;
+      const o = { k: 'death', v: e.v };
+      if (e.by !== undefined && fighters.has(e.by)) o.by = e.by;
+      if (e.camp !== undefined && camps.has(e.camp)) o.camp = e.camp;
+      o.gems = e.gems;
+      return o;
+    }
+    case 'camp_death': return camps.has(e.camp) ? { k: 'camp_death', camp: e.camp, ...(fighters.has(e.by) ? { by: e.by } : {}) } : null;
+    case 'recall_start': case 'tribute_start':
+      return fighters.has(e.a) && channels.keep.has(e) ? { k: e.k, a: e.a, at: tile(e.at) } : null;
+    case 'recall_end': return fighters.has(e.a) ? { k: 'recall_end', a: e.a, at: tile(e.to), f: tile(e.f) } : null;
+    case 'tribute_end': return fighters.has(e.a) ? { k: 'tribute_end', a: e.a, at: (s => [s.x, s.y])(stateAt(g, e.a, e.r)) } : null;
+    case 'recall_cancel': case 'tribute_cancel':
+      return fighters.has(e.a) && channels.cancels.has(e) ? { k: e.k, a: e.a, cause: e.cause } : null;
+    case 'teleport_start': return fighters.has(e.a) ? { k: 'teleport_start', a: e.a, at: tile(e.to) } : null;
+    case 'teleport_end': return fighters.has(e.a) ? { k: 'teleport_end', a: e.a, at: tile(e.to) } : null;
+    default: return null;
+  }
+}
+
+/** Facts the score, tags and summary read off a moment. */
+function features(g, res, m) {
+  const f = { blue: m.fighters.filter(x => x.side === 'blue'), red: m.fighters.filter(x => x.side === 'red') };
+  const evs = m.rounds.flatMap(r => r.events.map(e => ({ ...e, r: r.round })));
+  const deaths = evs.filter(e => e.k === 'death');
+  const winner = m.winner, loser = winner === 'blue' ? 'red' : 'blue';
+  const sideOf = id => m.fighters.find(x => x.id === id).side;
+  const startStates = Object.fromEntries(m.fighters.map(x => [x.id, stateAt(g, x.id, res.start - 1)]));
+  const pw = s => power(f[s].map(x => startStates[x.id]));
+  const stuns = evs.filter(e => e.stun?.length);
+  const stunned = new Set(stuns.flatMap(e => e.stun));
+  const lostIds = new Set(deaths.map(d => d.v));
+  const firstBlow = evs.find(e => (e.k === 'attack' || e.k === 'cast') && (e.dmg.length || e.stun));
+  const prisms = m.fighters.filter(x => x.type === 'Prism');
+  const swing = deaths.filter(d => d.by !== undefined).reduce((a, d) => a + d.gems, 0);
+  // Gems each kill paid its killer (both bags for Cassi and Issac); a step killing two repeats it, so once per step.
+  const killGems = new Map(), steps = new Set();
+  for (const e of g.events) if (e.k === 'death' && e.r >= res.start && e.r <= res.end && e.gemsTo !== undefined && !steps.has(e.s) && res.ids.includes(e.v)) {
+    steps.add(e.s); killGems.set(e.v, e.gemsTo);
+  }
+  for (const e of g.events) if (e.k === 'death' && e.linked !== undefined && res.ids.includes(e.v) && killGems.has(e.linked)) killGems.set(e.v, killGems.get(e.linked));
+  // Killing blows that took 90% of the victim's health or more in one hit.
+  const oneShot = new Set();
+  for (const r of m.rounds) r.events.forEach((e, i) => {
+    if (e.k !== 'death' || e.by === undefined) return;
+    const blow = r.events.slice(0, i).reverse().find(b => (b.k === 'attack' || b.k === 'cast') && b.dmg.some(([id]) => id === e.v));
+    const v = m.fighters.find(x => x.id === e.v);
+    if (blow && blow.dmg.find(([id]) => id === e.v)[1] >= 0.9 * v.maxHp) oneShot.add(e.v);
+  });
+  return {
+    f, evs, deaths, winner, loser, sideOf, stunned, lostIds, killGems, oneShot,
+    picks: { blue: res.tally.blue.picks, red: res.tally.red.picks }, bodies: { blue: f.blue.length, red: f.red.length },
+    dead: { blue: res.tally.blue.dead, red: res.tally.red.dead },
+    power: { blue: pw('blue'), red: pw('red') }, initiator: firstBlow ? sideOf(firstBlow.a) : null,
+    prismBag: Math.max(0, ...prisms.filter(x => x.side === 'blue').map(x => x.gems)),
+    redPrismBag: Math.max(0, ...prisms.filter(x => x.side === 'red').map(x => x.gems)),
+    swing, bigDeath: Math.max(0, ...deaths.filter(d => d.by !== undefined).map(d => d.gems)),
+    campKill: deaths.some(d => d.camp !== undefined),
+    decisiveStun: [...stunned].some(id => lostIds.has(id)),
+    wiped: f[loser].every(x => lostIds.has(x.id)),
+    length: res.end - res.start + 1,
+  };
+}
+
+function tagsAndScore(row, ft) {
+  const tags = [], w = ft.winner, l = ft.loser;
+  let s = 0;
+  tags.push(`${ft.bodies.blue}v${ft.bodies.red}`);
+  s += 3 * ft.dead[l] - 1.5 * ft.dead[w];
+  if (ft.picks[w] < ft.picks[l]) { tags.push('outnumbered'); s += 3 + 2 * (ft.picks[l] - ft.picks[w]); }
+  if (ft.picks[w] === ft.picks[l] && ft.picks[w] >= 2) { tags.push('even'); s += 3; }
+  if (ft.f.blue.length === 1 && ft.f.blue[0].type === 'Prism' && ft.picks.red >= 2) { tags.push('prism-alone'); s += 4; }
+  if (ft.prismBag >= BIG_BAG) { tags.push('prism-bag'); s += Math.min(6, 2 * Math.log2(ft.prismBag / 25)); }
+  if (ft.redPrismBag >= BIG_BAG) { tags.push('enemy-prism-bag'); s += Math.min(4, 1.5 * Math.log2(ft.redPrismBag / 25)); }
+  if (ft.bigDeath >= BIG_BAG) { tags.push('bag-swing'); s += Math.min(5, ft.bigDeath / 40); }
+  if (ft.power[l] > 1.3 * ft.power[w] && ft.picks[w] <= ft.picks[l]) { tags.push('upset'); s += 3; }
+  if (ft.decisiveStun) { tags.push('stun'); s += ft.picks.blue + ft.picks.red >= 4 ? 2 : 1; }
+  if (ft.wiped && ft.picks[l] >= 2) { tags.push('wipe'); s += 2; }
+  if (ft.campKill) { tags.push('camp-kill'); s += 0.5; }
+  s += Math.max(0, ft.bodies.blue + ft.bodies.red - 2) * 0.75;
+  if (ft.picks.blue + ft.picks.red === 2 && ft.prismBag < BIG_BAG && ft.bigDeath < BIG_BAG && ft.redPrismBag < BIG_BAG) s -= 2;
+  if (ft.length < 5) s -= 1.5;
+  if (row.stageId === 'gf1' || row.stageId === 'gf2') { tags.push('grand-final'); s += row.stageId === 'gf2' ? 2.5 : 1.5; }
+  tags.push(`${w}-win`);
+  return { tags, score: s };
+}
+
+// --- main ---
+const rows = ourGames();
+const themeOf = await themes([...new Set(rows.map(r => r.map))]);
+const cands = [];
+let found = 0, failed = [];
+for (const row of rows) {
+  if (!row.ok) { failed.push(row.game); continue; }
+  const g = loadGame(row), all = blows(g), campsAt = campTracker(g), channels = channelFilter(g);
+  for (const c of cluster(all)) {
+    found++;
+    const res = judge(g, c, all);
+    if (res.reason) continue;
+    const win = windowFor(g, res);
+    if (!win.fit) continue;
+    const m = build(g, res, win, campsAt, themeOf.get(row.map), channels);
+    const ft = features(g, res, m), { tags, score } = tagsAndScore(row, ft);
+    m.tags = tags.filter(t => !t.endsWith('-win'));
+    m.summary = summarise(m, ft);
+    cands.push({ m, ft, score, row });
+  }
+}
+cands.sort((a, b) => b.score - a.score);
+
+if (process.argv.includes('--list')) {
+  for (const c of cands) console.log(c.score.toFixed(1).padStart(5), c.m.id.padEnd(28), c.m.winner.padEnd(4), c.m.tags.join(','), '|', c.m.summary);
+  console.log(`${found} fights, ${cands.length} candidates`);
+  process.exit(0);
+}
+
+// Pick the best, keeping sides balanced and opponents, games, maps and sizes varied.
+const chosen = [], perOpp = {}, perGame = {}, perMap = {}, perSize = {}, perStage = {};
+const CAP_OPP = { Mite: 11 }, CAP_DEFAULT = 5;
+const wantRed = Math.ceil(COUNT / 2), wantBlue = COUNT - wantRed;
+function adjusted(c) {
+  let s = c.score;
+  s -= 2.5 * (perMap[c.m.map] ?? 0) + 1.5 * (perSize[c.m.tags[0]] ?? 0) + 0.4 * (perOpp[c.m.opponent] ?? 0) + 0.75 * (perStage[c.m.stage] ?? 0);
+  return s;
+}
+while (chosen.length < COUNT) {
+  const sideCount = s => chosen.filter(c => c.m.winner === s).length;
+  const open = cands.filter(c => !chosen.includes(c)
+    && (perGame[c.row.source] ?? 0) < 1
+    && (perOpp[c.m.opponent] ?? 0) < (CAP_OPP[c.m.opponent] ?? CAP_DEFAULT)
+    && (c.m.winner === 'red' ? sideCount('red') < wantRed : sideCount('blue') < wantBlue));
+  if (!open.length) break;
+  open.sort((a, b) => adjusted(b) - adjusted(a));
+  const c = open[0];
+  chosen.push(c);
+  perOpp[c.m.opponent] = (perOpp[c.m.opponent] ?? 0) + 1;
+  perGame[c.row.source] = (perGame[c.row.source] ?? 0) + 1;
+  perMap[c.m.map] = (perMap[c.m.map] ?? 0) + 1;
+  perSize[c.m.tags[0]] = (perSize[c.m.tags[0]] ?? 0) + 1;
+  perStage[c.m.stage] = (perStage[c.m.stage] ?? 0) + 1;
+}
+// Play order: the bracket's order, then the game's.
+const order = c => `${c.m.source.match}|${String(c.row.gameNo).padStart(2, '0')}|${String(c.m.source.rounds[0]).padStart(5, '0')}`;
+chosen.sort((a, b) => order(a).localeCompare(order(b)));
+
+fs.mkdirSync(OUT_DIR, { recursive: true });
+const moments = chosen.map(c => c.m);
+fs.writeFileSync(path.join(OUT_DIR, 'moments.json'), JSON.stringify(moments) + '\n');
+fs.writeFileSync(path.join(OUT_DIR, 'MOMENTS.md'), markdown(chosen, found));
+const red = moments.filter(m => m.winner === 'red').length;
+console.log(`${found} fights, ${cands.length} clear-cut and fitting, ${moments.length} kept (${moments.length - red} blue, ${red} red)${failed.length ? `; failed: ${failed.join(', ')}` : ''}`);
+
+function sketch(m) {
+  const W = m.window, grid = Array.from({ length: W.h }, () => Array(W.w).fill('.'));
+  const put = (x, y, ch) => { const gx = x - W.x0, gy = W.y0 + W.h - 1 - y; if (gx >= 0 && gx < W.w && gy >= 0 && gy < W.h) grid[gy][gx] = ch; };
+  for (const [x, y] of m.bushes) put(x, y, '"');
+  for (const [x, y] of m.holes) put(x, y, 'o');
+  for (const [x, y] of m.walls) put(x, y, '#');
+  for (const [x, y] of m.altars) put(x, y, '&');
+  for (const s of m.spawns) for (const [x, y] of s.tiles) put(x, y, s.side === 'blue' ? '+' : '-');
+  for (const c of m.camps) put(c.x, c.y, c.alive ? 'c' : 'x');
+  const first = m.rounds[0].round, legend = [];
+  let bi = 0, ri = 0;
+  for (const f of m.fighters) {
+    const ch = f.side === 'blue' ? String.fromCharCode(65 + bi++) : String.fromCharCode(97 + ri++);
+    put(f.x, f.y, ch);
+    legend.push(`${ch}=${f.type}${f.gems ? ` (${f.gems} gems)` : ''} ${Math.round(f.hp)}/${Math.round(f.maxHp)}`);
+  }
+  return `\`\`\`\n${grid.map(r => r.join('')).join('\n')}\n\`\`\`\n${legend.join(', ')}  \n(window x ${W.x0}-${W.x0 + W.w - 1}, y ${W.y0}-${W.y0 + W.h - 1}; round ${first})`;
+}
+
+function markdown(list, total) {
+  const red = list.filter(c => c.m.winner === 'red').length;
+  const out = [`# Fight pit moments\n`,
+    `Generated by \`node scripts/arena/build.mjs\` (checked by \`node scripts/arena/check.mjs\`): ${list.length} moments from ${total} fights in our tournament games, ${list.length - red} won by us (blue), ${red} by the rival (red).\n`,
+    `Sketch key: capitals are blue fighters, lower case red, at their start tiles (north up); \`#\` wall, \`o\` hole, \`"\` bush, \`&\` altar, \`c\` live camp, \`x\` dead camp, \`+\`/\`-\` blue/red spawn.\n`];
+  for (const c of list) {
+    const m = c.m;
+    out.push(`## ${m.id}\n`, `- ${m.opponent}, ${m.stage}; ${m.map} (${m.theme}); game ${m.source.game}, rounds ${m.source.rounds[0]}-${m.source.rounds[1]} (${m.rounds.length})`,
+      `- ${m.tags.join(', ')}; score ${c.score.toFixed(1)}`, `- winner: **${m.winner}**`, `- ${m.summary}\n`, sketch(m), '');
+  }
+  return out.join('\n') + '\n';
+}

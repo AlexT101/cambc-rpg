@@ -1,8 +1,10 @@
 import type { Container, Filter, Renderer } from 'pixi.js';
+import type { ArenaPanel } from '../arena/types';
 import type { Atlases, Frame } from '../atlas';
 import type { Change } from '../lab/changes';
 import type { MarkerDirection } from '../marker';
 import type { Entity, World } from '../world';
+import { arenaHatch, arenaWorld, buildArena } from './arena';
 import { buildCave, caveMouth, caveWorld } from './cave';
 import { buildColiseum, coliseumBuilding, coliseumWorld } from './coliseum';
 import { buildHall, hallWorld } from './hall';
@@ -44,6 +46,8 @@ export interface RoomContext {
   present(change: Change): void;
   /** An arrow at a world point (`marker.ts`), until dismissed: pointing up from under a way through, say. */
   marker(at: Point, dir: MarkerDirection): { dismiss(): void };
+  /** Shows the fight pit's card, fight or result over the game, or none. */
+  panel(p: ArenaPanel | null): void;
 }
 
 export interface RoomScene {
@@ -90,6 +94,8 @@ export interface RoomScene {
   frame?(): MinigameFrame | null;
   /** What `present` showed was closed. */
   dismissed?(): void;
+  /** At the minigame: a choice made in its panel over the game (a side backed, the next fight, leaving). */
+  act?(action: string): void;
 }
 
 /** A minigame's framing, world pixels: what must show, and what a screen large enough frames instead. */
@@ -106,6 +112,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   warroom: { world: warRoomWorld, build: buildWarRoom },
   lab: { world: labWorld, build: buildLab },
   hall: { world: hallWorld, build: buildHall },
+  arena: { world: arenaWorld, build: buildArena },
 };
 
 /** Buildings drawn in place of a character sprite, by `Entity.sprite`: a body sorted with the sprites and a ground shadow. */
@@ -116,4 +123,5 @@ export const BUILDINGS: Record<string, (e: Entity) => { body: Container; shadow:
   warroom: warRoomBuilding,
   lab: labBuilding,
   signpost: signpostBuilding,
+  arena: arenaHatch,
 };

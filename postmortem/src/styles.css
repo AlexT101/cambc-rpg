@@ -447,3 +447,113 @@ kbd {
 }
 .lab-card.fail .lab-stamp { color: #d8845c; border-color: #8c412e; background: #1a0f0d; }
 @keyframes stamp { from { opacity: 0; transform: scale(1.6); } }
+/* ---------------------------------------------------------------- the fight pit
+ * The fight card: each side's fighters boxed beside the pit, as the dialogue is, a bet under each, boxed as the
+ * teleport menu's places; the side backed, small, while the fight plays; the result in the middle once it ends.
+ */
+.pit-cardview {
+  position: fixed; inset: 0; display: flex; justify-content: space-between; align-items: center; padding: 0 2.2vw;
+  pointer-events: none;
+  /* The UI's scale, but only as far up as the taller card still fits (about 560 px at scale 1). */
+  --px: min(calc(1px * var(--ui)), max(0.75px, calc(92vh / 560)));
+}
+.pit-side {
+  display: flex; flex-direction: column; gap: calc(16 * var(--px)); width: calc(290 * var(--px)); pointer-events: auto;
+  animation: pit-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.pit-side.red { animation-name: pit-in-east; }
+@keyframes pit-in { from { opacity: 0; transform: translateX(calc(-16 * var(--px))); } }
+@keyframes pit-in-east { from { opacity: 0; transform: translateX(calc(16 * var(--px))); } }
+.pit-card, .pit-result, .pit-watch {
+  background: var(--panel); border: calc(2 * var(--px)) solid var(--gold-dim);
+  box-shadow: 0 0 0 calc(4 * var(--px)) rgba(0, 0, 0, 0.6), inset 0 0 0 var(--px) rgba(201, 168, 106, 0.25);
+}
+.pit-card { padding: calc(12 * var(--px)) calc(14 * var(--px)) calc(6 * var(--px)); }
+/* The side's name between two rules in its colour, as the teleport menu's headings. */
+.pit-team {
+  display: flex; align-items: center; gap: calc(10 * var(--px)); margin-bottom: calc(4 * var(--px));
+  font-family: var(--pixel); font-size: calc(13 * var(--px)); letter-spacing: 0.16em; text-transform: uppercase;
+  text-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 #0d0e12;
+}
+.pit-team::before, .pit-team::after { content: ''; flex: 1; height: calc(2 * var(--px)); background: currentColor; opacity: 0.55; box-shadow: 0 calc(2 * var(--px)) 0 #0b0c10; }
+.pit-side.blue .pit-team, .pit-bet.blue, .pit-winner.blue { color: #7fb2ff; }
+.pit-side.red .pit-team, .pit-bet.red, .pit-winner.red { color: #ff8f8a; }
+.pit-fighter {
+  display: flex; align-items: center; gap: calc(10 * var(--px)); padding: calc(9 * var(--px)) 0;
+  border-top: var(--px) solid rgba(201, 168, 106, 0.18);
+}
+.pit-fighter:first-of-type { border-top: 0; }
+.pit-sprite {
+  flex-shrink: 0; display: flex; align-items: flex-end; justify-content: center; overflow: hidden;
+  background: #16140f; box-shadow: inset 0 0 0 var(--px) rgba(201, 168, 106, 0.3);
+}
+.pit-sprite > span { display: block; background-repeat: no-repeat; image-rendering: pixelated; }
+.pit-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: calc(4 * var(--px)); }
+.pit-name { font-family: var(--pixel); font-size: calc(12 * var(--px)); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); white-space: nowrap; }
+.pit-hp, .pit-stats { display: flex; align-items: center; gap: calc(8 * var(--px)); font-family: var(--pixel); font-size: calc(10 * var(--px)); letter-spacing: 0.04em; color: var(--ink); white-space: nowrap; }
+.pit-stats { gap: calc(11 * var(--px)); }
+.dim { color: var(--gold-dim); }
+.pit-hp-bar { width: calc(64 * var(--px)); height: calc(6 * var(--px)); background: #2a2a2e; box-shadow: 0 0 0 var(--px) #0b0c10; }
+.pit-hp-bar > span { display: block; height: 100%; }
+.pit-side.blue .pit-hp-bar > span { background: #3388ff; }
+.pit-side.red .pit-hp-bar > span { background: #e8534f; }
+.pit-gems { display: inline-flex; align-items: center; gap: calc(5 * var(--px)); color: #ffb8f0; }
+.pit-gem { width: calc(6 * var(--px)); height: calc(6 * var(--px)); background: #ff9df2; transform: rotate(45deg); box-shadow: 0 0 0 var(--px) #5a2350; }
+.pit-emblems { display: flex; flex-wrap: wrap; gap: calc(2 * var(--px)); }
+.pit-emblem { display: block; background-repeat: no-repeat; image-rendering: pixelated; }
+/* An emblem whose stat the extract doesn't name: its badge in plain silver, rather than a stat's colour. */
+.pit-emblem.plain { filter: grayscale(1) brightness(1.25); }
+.pit-spells { display: flex; flex-direction: column; gap: calc(4 * var(--px)); }
+.pit-spell { position: relative; display: block; background-repeat: no-repeat; image-rendering: pixelated; box-shadow: 0 0 0 var(--px) rgba(201, 168, 106, 0.35); }
+.pit-cover { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(58, 60, 66, 0.8); }
+.pit-bet, .pit-next {
+  position: relative; display: block; width: 100%; margin: 0; cursor: pointer;
+  padding: calc(11 * var(--px)) calc(16 * var(--px)) calc(10 * var(--px)); text-align: center; background: var(--panel);
+  border: calc(2 * var(--px)) solid currentColor; border-color: color-mix(in srgb, currentColor 55%, transparent);
+  box-shadow: 0 0 0 calc(4 * var(--px)) rgba(0, 0, 0, 0.6);
+  font-family: var(--pixel); font-size: calc(13 * var(--px)); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
+  transition: transform 0.12s ease-out;
+}
+.pit-bet:focus, .pit-next:focus { outline: none; }
+.pit-bet.focused, .pit-next.focused {
+  border-color: currentColor; transform: translateY(calc(-3 * var(--px)));
+  box-shadow: 0 0 0 calc(3 * var(--px)) #1a1710, 0 0 0 calc(5 * var(--px)) currentColor, 0 0 0 calc(7 * var(--px)) #1a1710;
+}
+.pit-bet.focused::before {
+  content: '▲'; position: absolute; left: 50%; top: calc(100% + 12 * var(--px)); transform: translateX(-50%);
+  font-size: calc(12 * var(--px)); animation: pulse 0.9s infinite;
+}
+.pit-next { width: auto; color: var(--gold); }
+
+.pit-watch {
+  position: fixed; left: 50%; top: 4%; transform: translateX(-50%); display: flex; align-items: center; gap: calc(10 * var(--px));
+  padding: calc(8 * var(--px)) calc(16 * var(--px)); font-family: var(--pixel); font-size: calc(12 * var(--px)); letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--gold); pointer-events: none; animation: fade 0.3s ease-out;
+}
+.pit-chip { display: inline-block; width: calc(10 * var(--px)); height: calc(10 * var(--px)); box-shadow: 0 0 0 var(--px) #0b0c10; }
+.pit-chip.blue { background: #3388ff; }
+.pit-chip.red { background: #e8534f; }
+
+.pit-result-wrap {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(5, 6, 9, 0.42); animation: fade 0.3s ease-out;
+  --px: min(calc(1px * var(--ui)), max(0.75px, calc(92vw / 600)));
+}
+.pit-result {
+  width: calc(560 * var(--px)); padding: calc(22 * var(--px)) calc(28 * var(--px)) calc(20 * var(--px)); text-align: center;
+  animation: pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.pit-verdict {
+  font-family: var(--pixel); font-size: calc(38 * var(--px)); letter-spacing: 0.1em; text-transform: uppercase; color: #a8a399;
+  text-shadow: calc(3 * var(--px)) calc(3 * var(--px)) 0 #0d0e12;
+}
+.pit-result.won .pit-verdict { color: #ffd56a; text-shadow: calc(3 * var(--px)) calc(3 * var(--px)) 0 #5a3d12, 0 0 calc(20 * var(--px)) rgba(255, 213, 106, 0.3); }
+.pit-winner {
+  display: inline-flex; align-items: center; gap: calc(10 * var(--px)); margin-top: calc(8 * var(--px));
+  font-family: var(--pixel); font-size: calc(14 * var(--px)); letter-spacing: 0.14em; text-transform: uppercase;
+}
+.pit-summary { margin: calc(14 * var(--px)) 0 calc(12 * var(--px)); font-size: calc(20 * var(--px)); line-height: 1.35; }
+.pit-meta { font-family: var(--pixel); font-size: calc(10 * var(--px)); letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold); }
+.pit-foot { display: flex; align-items: center; justify-content: space-between; margin-top: calc(18 * var(--px)); }
+.pit-tally { font-family: var(--pixel); font-size: calc(11 * var(--px)); letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold-dim); }
+.pit-tally b { color: var(--ink); font-weight: normal; }

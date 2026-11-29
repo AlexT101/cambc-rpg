@@ -76,3 +76,9 @@
 .fx-frames .lab-card.pass { box-shadow: 0 0 40px rgba(252, 134, 255, 0.16); outline: 2px solid rgba(201, 168, 106, 0.35); outline-offset: 2px; }
 .fx-frames .lab-stamp { box-shadow: none; }
 .fx-frames .lab-card.fail .lab-stamp { border: calc(2 * var(--px)) solid #8c412e; border-image: none; background-clip: border-box; }
+/* The fight pit's panels and buttons, framed as the rest. */
+.fx-frames .pit-card, .fx-frames .pit-result, .fx-frames .pit-watch, .fx-frames .pit-bet, .fx-frames .pit-next {
+  border: 6px solid transparent; border-image: var(--fx-frame) 6 / 6px; border-radius: 0;
+  background-clip: padding-box; box-shadow: none; image-rendering: pixelated;
+}
+.fx-frames .pit-bet.focused, .fx-frames .pit-next.focused { border-image: var(--fx-frame-lit) 6 / 6px; outline: 2px solid currentColor; outline-offset: 2px; }

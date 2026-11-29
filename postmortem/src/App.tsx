@@ -1,4 +1,5 @@
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArenaPanelView } from './arena-ui';
 import { TitleCard } from './fx-ui';
 import { rng } from './game/noise';
 import { ABILITY_ATLAS, COOLDOWN_STEPS, type AbilityState } from './game/abilities';
@@ -9,6 +10,7 @@ import { TELEPORTS } from './game/teleport';
 import { succeeded, type Change } from './game/lab/changes';
 import type { Entity } from './game/world';
 import type { BossBar, Reveal } from './game/combat/boss';
+import type { ArenaPanel } from './game/arena/types';
 import { ICON_SIZE, TOUCH_ONLY, UI_SCALE } from './ui';
 
 /** Splash art per speaker: where the face sits in the 1920x1080 image (fractions) and how far to zoom. */
@@ -512,6 +514,7 @@ export default function App() {
   const [engaged, setEngaged] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [tested, setTested] = useState<Change | null>(null);
+  const [panel, setPanel] = useState<ArenaPanel | null>(null);
   const [banner, setBanner] = useState<{ title: string; subtitle?: string; victory?: boolean; n: number } | null>(null);
   useEffect(() => {
     if (!banner) return;
@@ -542,6 +545,7 @@ export default function App() {
       onEngaged: setEngaged,
       onHint: setHint,
       onPresent: c => { g.setPaused(true, 'lab'); setTested(c); },
+      onPanel: setPanel,
       onBanner: (title, subtitle, victory) => setBanner(b => ({ title, subtitle, victory, n: (b?.n ?? 0) + 1 })),
     }, { showcase: TOUCH_ONLY });
     game.current = g;
@@ -584,6 +588,7 @@ export default function App() {
   const place = useCallback((id: string) => { closePlaces(); game.current?.teleport(id); }, [closePlaces]);
   const retry = useCallback(() => { setDeath(null); game.current?.respawn(); }, []);
   const revealed = useCallback(() => { setReveal(null); game.current?.endReveal(); }, []);
+  const act = useCallback((a: string) => game.current?.roomAct(a), []);
   const hud = !TOUCH_ONLY && !status && !talking && !tested && !choosing && !placing && !title && !death && !reveal;
 
   return (
@@ -596,6 +601,7 @@ export default function App() {
       {hint && hud && engaged && <div className="prompt low">{hint}</div>}
       {hud && !engaged && <Abilities abilities={abilities} gems={gems} gold={gold} />}
       {hud && bossBar && <BossBarView bar={bossBar} />}
+      {hud && engaged && panel && <ArenaPanelView panel={panel} act={act} />}
       {hud && banner && <Banner key={banner.n} title={banner.title} subtitle={banner.subtitle} victory={banner.victory} />}
       {reveal && <RevealCard reveal={reveal} onDone={revealed} />}
       {talking && <Dialogue entity={talking} onClose={close} />}
