@@ -112,7 +112,12 @@ export class Foliage {
       if (world.at(tx, ty) !== Tile.Bush || !mine(tx, ty)) continue;
       reseed(tx, ty, 1);
       const u = rand();
-      const order = Array.from({ length: count }, (_, i) => i % frames.length).sort(() => rand() - 0.5);
+      // Fisher–Yates: a random comparator in sort() gives different orders from the same rand once V8 optimises it.
+      const order = Array.from({ length: count }, (_, i) => i % frames.length);
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
       for (let i = 0; i < count + 2; i++) {
         const a = (u + (i + rand()) / (count + 2)) * Math.PI * 2;
         const cos = Math.cos(a), sin = Math.sin(a);

@@ -1,5 +1,5 @@
 import { ART_RES, CLIFF_ROWS, type LandMask } from './landmask';
-import { rng } from './noise';
+import { hash, rng } from './noise';
 import { Tile, type Island, type World } from './world';
 
 export interface BakedGround {
@@ -14,7 +14,7 @@ const RIM = 0.62;
 const RIM_EAST = 0.74;
 
 /** Bump when the bake or the coastline cut changes, so stale pre-baked images are ignored. */
-const BAKE_VERSION = 5;
+const BAKE_VERSION = 6;
 
 /** A key for an island's ground image: its place, tiles and palette, and the resolution (FNV-1a). */
 export function groundKey(world: World, island: Island, resolution: number): string {
@@ -112,7 +112,9 @@ export async function bakeGround(world: World, land: LandMask, island: Island, r
   const owned = new Uint8Array(AW * AH);
   for (let ay = 0; ay < AH; ay++) for (let ax = 0; ax < AW; ax++)
     owned[ay * AW + ax] = +(solid(ax, ay) && world.islandAt(x0 + (ax + 0.5) / R, y0 + (ay + 0.5) / R) === island);
-  const flat = quantize(rgb, owned, PALETTE_SIZE, palette.flowers ? [palette.flowerA, palette.flowerB] : []);
+  const flowers = palette.flowers ? [palette.flowerA, palette.flowerB] : [];
+  const { out: flat, assign } = quantize(rgb, owned, PALETTE_SIZE, flowers);
+  shadeFlowers(flat, assign, AW, AH, PALETTE_SIZE, x0 * R, y0 * R);
 
   // Darken the coast's outermost pixel where it faces north, east or west; south-facing coast runs on into the
   // cliff's grass lip.
@@ -129,6 +131,25 @@ export async function bakeGround(world: World, land: LandMask, island: Island, r
   canvas.height = AH;
   canvas.getContext('2d')!.putImageData(new ImageData(pixels, AW, AH), 0, 0);
   return { image: canvas, texelsPerTile: R };
+}
+
+/** A flower's light: its exposed top and right edges brighten, bottom and left darken, and each pixel varies a little. */
+const FLOWER_LIGHT = 0.15;
+const FLOWER_JITTER = 0.06;
+
+/**
+ * Shades the flowers, which quantize to one flat colour each, so every 2x2 or 3x3 flower doesn't read as a block.
+ * Flower pixels are those in the clusters from `first` on; (ox, oy) puts the jitter in world art pixels.
+ */
+function shadeFlowers(flat: Float32Array, assign: Int32Array, w: number, h: number, first: number, ox: number, oy: number) {
+  const flower = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && assign[y * w + x] >= first;
+  const shade = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!flower(x, y)) continue;
+    const light = +!flower(x, y - 1) + +!flower(x + 1, y) * 0.5 - +!flower(x, y + 1) - +!flower(x - 1, y) * 0.5;
+    shade[y * w + x] = 1 + light * FLOWER_LIGHT + (hash(ox + x, oy + y, 0xf10) - 0.5) * 2 * FLOWER_JITTER;
+  }
+  for (let i = 0; i < w * h; i++) if (shade[i]) for (let j = 0; j < 3; j++) flat[i * 3 + j] = Math.min(255, Math.round(flat[i * 3 + j] * shade[i]));
 }
 
 /** Colours in each island's ground palette. */
@@ -148,15 +169,15 @@ function oklab(r: number, g: number, b: number, out: Float32Array, o: number) {
 
 /**
  * Snaps every masked pixel to the nearest of `seeds` colours found by k-means in OKLab over a sample of them, plus one
- * started at each of `keep` (0xRRGGBB). Each colour is the mean of the pixels it took, so the palette is the
- * image's own.
+ * started at each of `keep` (0xRRGGBB), whose clusters come last in `assign`. Each colour is the mean of the pixels
+ * it took, so the palette is the image's own.
  */
-function quantize(rgb: Float32Array, mask: Uint8Array, seeds: number, keep: number[]): Float32Array {
+function quantize(rgb: Float32Array, mask: Uint8Array, seeds: number, keep: number[]): { out: Float32Array; assign: Int32Array } {
   const n = mask.length, lab = new Float32Array(n * 3), out = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) if (mask[i]) oklab(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], lab, i * 3);
   const sample: number[] = [];
   for (let i = 0, step = Math.max(1, Math.floor(n / 80000)); i < n; i += step) if (mask[i]) sample.push(i);
-  if (!sample.length) return out;
+  if (!sample.length) return { out, assign: new Int32Array(n).fill(-1) };
   const k = seeds + keep.length, cent = new Float32Array(k * 3);
   const d2 = (i: number, c: number) => {
     const a = lab[i * 3] - cent[c * 3], b = lab[i * 3 + 1] - cent[c * 3 + 1], d = lab[i * 3 + 2] - cent[c * 3 + 2];
@@ -201,5 +222,5 @@ function quantize(rgb: Float32Array, mask: Uint8Array, seeds: number, keep: numb
     const c = assign[i];
     if (c >= 0) for (let j = 0; j < 3; j++) out[i * 3 + j] = Math.round(colour[c * 4 + j] / colour[c * 4 + 3]);
   }
-  return out;
+  return { out, assign };
 }
