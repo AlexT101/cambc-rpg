@@ -1,4 +1,5 @@
 import { Raster } from '../pixelart';
+import { lionMask } from '../hall/lion';
 import { TEAMS, type Charge, type FinalsTeam } from '../hall/teams';
 import { BLUE, BRONZE, DARK, GOLD, TERRA } from './amphitheatre';
 
@@ -7,7 +8,7 @@ import { BLUE, BRONZE, DARK, GOLD, TERRA } from './amphitheatre';
  * colour and a metal, parted by a division picked from its name, under a charge from the champion it drafted most
  * (`hall/teams.ts`), in the site's ramps. The higher its placing, the larger and richer it is: plain cloth on an
  * iron rod at the bottom of the bracket, then a border, a pointed foot, gilt finials and a fringe, and the top three
- * trimmed in their medal's metal, ours in gold.
+ * trimmed in their medal's metal, ours in gold. Over them all, the competition's standard: its lion (`hall/lion.ts`).
  */
 
 /** Heraldry's tinctures, as ramps lightest first. */
@@ -15,13 +16,16 @@ const VERT = [0xa9cf8f, 0x78a964, 0x52834a, 0x385f37, 0x244026, 0x152817];
 const PURPURE = [0xd2b0dc, 0xa883bd, 0x7f5c98, 0x5c4073, 0x3e2b50, 0x271b33];
 const SABLE = [0x6b6577, 0x4f4a5c, 0x3d3949, 0x2c2937, 0x201e29, 0x16151d];
 const ARGENT = [0xf4f1ea, 0xe6e1d8, 0xd7d1c6, 0xc6bfb3, 0xa49d92, 0x7d776f];
-const SILVER = [0xf6f6f8, 0xd9dce2, 0xb4b9c3, 0x8c929e, 0x646a76, 0x434852];
+export const SILVER = [0xf6f6f8, 0xd9dce2, 0xb4b9c3, 0x8c929e, 0x646a76, 0x434852];
 /** The gem's pinks, lightest first: the visualiser's gem crystal. */
 const GEM = [0xffd8ff, 0xfc86ff, 0xc063c3, 0x9d4b9f, 0x6e3373, 0x4a2152];
 const COLOURS = [BLUE, TERRA, VERT, PURPURE, SABLE];
+/** The standard's crimson, deeper than the teams' terracotta, and its lion's gold, a step paler than a team's. */
+const GULES = [0xd86a6c, 0xb23e46, 0x8c2733, 0x681b27, 0x46121c, 0x2b0b12];
+const OR = [...GOLD];
 const METALS = [GOLD, ARGENT];
 /** Where a tincture's flat cloth sits on its ramp: colours mid-ramp, metals nearer their light end. */
-const BASE = new Map<number[], number>([[BLUE, 2], [TERRA, 2], [VERT, 2], [PURPURE, 2], [SABLE, 2], [GOLD, 2], [ARGENT, 1], [GEM, 1]]);
+const BASE = new Map<number[], number>([[BLUE, 2], [TERRA, 2], [VERT, 2], [PURPURE, 2], [SABLE, 2], [GOLD, 2], [ARGENT, 1], [GEM, 1], [GULES, 2], [OR, 0]]);
 
 const DIVISIONS = ['plain', 'per pale', 'per fess', 'per bend', 'per chevron', 'quarterly', 'a pale', 'a fess', 'a chief', 'paly', 'barry', 'chequy', 'per saltire'] as const;
 type Division = (typeof DIVISIONS)[number];
@@ -72,16 +76,22 @@ export interface Trim {
   rod: number[]; finial: boolean;
 }
 
+/**
+ * Down the side walls, a banner's height (with its fringe) is what the bays allow: the next one north on its wall
+ * stands four tiles behind it, and its plinth must clear this one's top. Width costs nothing there, so the side
+ * banners are broad, nearly square as a banner of arms is. Ours and 2nd's hang flat on the north wall either side of
+ * the competition's standard, the same size, told apart by their metals; 3rd's heads the side walls.
+ */
 export function trimFor(t: FinalsTeam): Trim {
   const p = t.place[0];
-  if (t.us) return { w: 45, h: 84, foot: 'straight', border: 3, fringe: 6, trim: GOLD, tassels: true, rod: GOLD, finial: true };
-  if (p === 2) return { w: 36, h: 68, foot: 'straight', border: 2, fringe: 5, trim: SILVER, tassels: true, rod: SILVER, finial: true };
-  if (p === 3) return { w: 34, h: 64, foot: 'straight', border: 2, fringe: 5, trim: BRONZE, tassels: true, rod: BRONZE, finial: true };
-  if (p === 4) return { w: 32, h: 60, foot: 'point', border: 2, fringe: 4, trim: GOLD, tassels: false, rod: GOLD, finial: true };
-  if (p <= 6) return { w: 30, h: 56, foot: 'point', border: 2, fringe: 0, trim: null, tassels: false, rod: SABLE, finial: true };
-  if (p <= 8) return { w: 28, h: 52, foot: 'point', border: 2, fringe: 0, trim: null, tassels: false, rod: SABLE, finial: false };
-  if (p <= 12) return { w: 26, h: 48, foot: 'swallowtail', border: 1, fringe: 0, trim: null, tassels: false, rod: SABLE, finial: false };
-  return { w: 24, h: 44, foot: 'swallowtail', border: 0, fringe: 0, trim: null, tassels: false, rod: SABLE, finial: false };
+  if (t.us) return { w: 50, h: 84, foot: 'straight', border: 2, fringe: 5, trim: GOLD, tassels: true, rod: GOLD, finial: true };
+  if (p === 2) return { w: 50, h: 84, foot: 'straight', border: 2, fringe: 5, trim: SILVER, tassels: true, rod: SILVER, finial: true };
+  if (p === 3) return { w: 48, h: 76, foot: 'straight', border: 2, fringe: 5, trim: BRONZE, tassels: true, rod: BRONZE, finial: true };
+  if (p === 4) return { w: 46, h: 68, foot: 'point', border: 2, fringe: 4, trim: GOLD, tassels: false, rod: GOLD, finial: true };
+  if (p <= 6) return { w: 44, h: 62, foot: 'point', border: 2, fringe: 0, trim: null, tassels: false, rod: SABLE, finial: true };
+  if (p <= 8) return { w: 42, h: 58, foot: 'point', border: 2, fringe: 0, trim: null, tassels: false, rod: SABLE, finial: false };
+  if (p <= 12) return { w: 40, h: 56, foot: 'swallowtail', border: 1, fringe: 0, trim: null, tassels: false, rod: SABLE, finial: false };
+  return { w: 38, h: 54, foot: 'swallowtail', border: 0, fringe: 0, trim: null, tassels: false, rod: SABLE, finial: false };
 }
 
 /** Rows above the cloth: the loops it hangs by, round the rod (drawn apart, under them). */
@@ -90,12 +100,45 @@ export const LOOPS = 3;
 export const ROD_ROW = 1;
 
 /**
- * A banner's cloth: its loops, the field with its division, border and charge, its foot and any fringe and
+ * A team's banner's cloth: its loops, the field with its division, border and charge, its foot and any fringe and
  * tassels, folds lit from the west. Its form is symmetric (mirrored about its middle) but for the divisions and
  * charges that have a handedness; light is laid on after.
  */
 export function bannerCloth(t: FinalsTeam): Raster {
-  const arms = ARMS.get(t)!, trim = trimFor(t), { w, h } = trim;
+  const arms = ARMS.get(t)!, trim = trimFor(t);
+  // The charge: square, the field's width less a margin, of the cloth's parity so it centres; high in the field.
+  return cloth(arms, trim, (fw, fh, fy0, depth) => {
+    const s = Math.max(7, fw - 2 * Math.max(2, Math.round(fw * 0.18))), cs = s - ((s - trim.w) % 2 === 0 ? 0 : 1);
+    return { w: cs, h: cs, m: chargeMask(arms.charge, cs), x0: (trim.w - cs) / 2, y0: fy0 + Math.max(2, Math.round((Math.min(fh, depth + fh) - cs) * 0.36)), outlined: true };
+  });
+}
+
+/** The competition's standard, over the podium in the niche: gules, the Cambridge Battlecode lion in pale gold. */
+export const STANDARD: Trim = { w: 77, h: 90, foot: 'straight', border: 3, fringe: 6, trim: GOLD, tassels: true, rod: GOLD, finial: true };
+/** The lion's width on it, art pixels: as wide as keeps its gaps and features whole. */
+const LION_W = 67;
+
+/**
+ * The standard's cloth: a plain field with a gilt border and fringe, the lion across its middle in one tone, flat as
+ * the logo is, without a charge's outline (its gaps are a pixel or two, which an outline would close) and unbroken by
+ * the folds, so its shape reads whole.
+ */
+export function standardCloth(): Raster {
+  return cloth({ division: 'plain', field: GULES, metal: GOLD, chargeTincture: OR }, STANDARD, (_, fh, fy0) => {
+    const lion = lionMask(LION_W);
+    return { ...lion, x0: Math.round((STANDARD.w - lion.w) / 2), y0: fy0 + Math.round((fh - lion.h) / 2), outlined: false, flat: true };
+  });
+}
+
+/**
+ * A mark on a cloth: its mask (`chargeMask`'s values) at (x0, y0); whether its edge is drawn dark; whether it is flat,
+ * one tone across the folds, as appliqué is.
+ */
+interface Mark { w: number; h: number; m: Uint8Array; x0: number; y0: number; outlined: boolean; flat?: boolean }
+
+/** Paints a cloth, its mark placed for the field's width and height, top row and foot's depth. */
+function cloth(arms: Omit<Arms, 'charge'>, trim: Trim, place: (fw: number, fh: number, fy0: number, depth: number) => Mark): Raster {
+  const { w, h } = trim;
   const fringe = trim.fringe, tassel = trim.tassels ? 5 : 0;
   const R = new Raster(w, LOOPS + h + Math.max(fringe, tassel));
   const c = w / 2, top = LOOPS, foot = top + h - 1;
@@ -139,12 +182,9 @@ export function bannerCloth(t: FinalsTeam): Raster {
       case 'per saltire': return Math.abs(u) / fw > Math.abs(v - mid) / fh;
     }
   };
-  // The charge: square, the field's width less a margin, of the cloth's parity so it centres; high in the field.
-  const s = Math.max(7, fw - 2 * Math.max(2, Math.round(fw * 0.18)));
-  const cs = s - ((s - w) % 2 === 0 ? 0 : 1), cx0 = (w - cs) / 2, cy0 = fy0 + Math.max(2, Math.round((Math.min(fh, depth + fh) - cs) * 0.36));
-  const mark = chargeMask(arms.charge, cs);
-  const markAt = (x: number, y: number) => mark[(y - cy0) * cs + (x - cx0)] ?? 0;
-  const inMark = (x: number, y: number) => x >= cx0 && x < cx0 + cs && y >= cy0 && y < cy0 + cs && markAt(x, y) > 0;
+  const mark = place(fw, fh, fy0, depth);
+  const markAt = (x: number, y: number) => mark.m[(y - mark.y0) * mark.w + (x - mark.x0)] ?? 0;
+  const inMark = (x: number, y: number) => x >= mark.x0 && x < mark.x0 + mark.w && y >= mark.y0 && y < mark.y0 + mark.h && markAt(x, y) > 0;
   /** Folds: a few broad, soft ones across the cloth, a ramp step lit or shaded, the west edge lit, the east shaded. */
   const fold = (x: number) => {
     if (x === 0) return -1;
@@ -160,9 +200,9 @@ export function bannerCloth(t: FinalsTeam): Raster {
     if (y === 0) { R.set(x, yy, tone(trim.border ? arms.metal : arms.field, x, 1)); continue; }
     if (inset(x, y) < trim.border) { R.set(x, yy, tone(arms.metal, x, inset(x, y) === trim.border - 1 && trim.border > 1 ? 1 : 0)); continue; }
     if (inMark(x, y)) {
-      const m = markAt(x, y), outline = !inMark(x - 1, y) || !inMark(x + 1, y) || !inMark(x, y - 1) || !inMark(x, y + 1);
+      const m = markAt(x, y), outline = mark.outlined && (!inMark(x - 1, y) || !inMark(x + 1, y) || !inMark(x, y - 1) || !inMark(x, y + 1));
       const ramp = arms.chargeTincture;
-      R.set(x, yy, outline ? ramp[ramp.length - 1] : m === 2 ? ramp[Math.min(ramp.length - 1, BASE.get(ramp)! + 2)] : m === 3 ? ramp[0] : tone(ramp, x));
+      R.set(x, yy, outline ? ramp[ramp.length - 1] : m === 2 ? ramp[Math.min(ramp.length - 1, BASE.get(ramp)! + 2)] : m === 3 ? ramp[0] : mark.flat ? ramp[BASE.get(ramp)!] : tone(ramp, x));
       continue;
     }
     R.set(x, yy, tone(metalAt(x, y) ? arms.metal : arms.field, x));
@@ -216,9 +256,9 @@ export function bannerRod(t: FinalsTeam, reach: number, east: boolean): Raster {
   return R;
 }
 
-/** Our banner's rod, across the niche on two brackets: `w` wide, gilt, a ball finial at each end; 5 rows. */
-export function crossRod(w: number): Raster {
-  const R = new Raster(w, 5), m = GOLD;
+/** A rod across a wall or niche: `w` wide, in `m` (gilt for ours), a ball finial at each end; 5 rows. */
+export function crossRod(w: number, m = GOLD): Raster {
+  const R = new Raster(w, 5);
   for (let x = 0; x < w; x++) {
     const o = Math.min(x, w - 1 - x);
     if (o >= 4) { R.set(x, 1, m[1]); R.set(x, 2, m[2]); R.set(x, 3, m[4]); continue; }
