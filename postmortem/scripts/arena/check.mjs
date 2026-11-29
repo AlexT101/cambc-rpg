@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { OUT_DIR, ourGames, loadGame, stateAt } from './lib.mjs';
-import { PIT } from './fights.mjs';
+import { PIT, MAX_ROUNDS, MIN_ROUNDS, FINALE } from './fights.mjs';
 
 const moments = JSON.parse(fs.readFileSync(path.join(OUT_DIR, 'moments.json'), 'utf8'));
 const errors = [];
@@ -34,13 +34,12 @@ for (const m of moments) {
   const fighters = new Map(m.fighters.map(f => [f.id, f])), camps = new Set(m.camps.map(c => c.id));
   for (const f of m.fighters) {
     if (!['blue', 'red'].includes(f.side)) err(m, `fighter ${f.id} side`);
-    if (!inW(f.x, f.y)) err(m, `fighter ${f.id} starts outside window`);
     if (!Array.isArray(f.cooldowns) || f.cooldowns.length !== 2) err(m, `fighter ${f.id} cooldowns`);
   }
   if (!m.fighters.some(f => f.side === 'blue') || !m.fighters.some(f => f.side === 'red')) err(m, 'one side has no fighters');
   const [r0, r1] = m.source.rounds;
   if (m.rounds.length !== r1 - r0 + 1) err(m, 'rounds do not span source.rounds');
-  if (m.rounds.length < 3 || m.rounds.length > 25) err(m, `${m.rounds.length} rounds`);
+  if (m.rounds.length < MIN_ROUNDS || m.rounds.length > MAX_ROUNDS + FINALE) err(m, `${m.rounds.length} rounds`);
   const dead = new Set();
   m.rounds.forEach((fr, i) => {
     if (fr.round !== r0 + i) err(m, `frame ${i} is round ${fr.round}`);
@@ -53,15 +52,15 @@ for (const m of moments) {
       for (const k of ['dmg', 'heal', 'shield', 'xdmg']) if (Array.isArray(e[k])) for (const [id] of e[k]) needF(id);
       for (const [id] of e.cdmg ?? []) needC(id);
       for (const id of e.stun ?? []) needF(id);
-      if (e.k === 'move' && (!inW(...e.f) || !inW(...e.to))) err(m, `r${fr.round} move outside window`);
-      if (e.moved && !inW(...e.moved)) err(m, `r${fr.round} dash lands outside window`);
+      // Fighters may walk off the set and back, but every blow between them is on it.
+      const blow = (e.k === 'attack' || e.k === 'cast') && (e.dmg?.some(([id, d]) => d > 0 && fighters.get(id)?.side !== fighters.get(e.a)?.side) || e.stun?.length);
+      if (blow && (!inW(...e.f) || !inW(...e.to) || (e.moved && !inW(...e.moved)))) err(m, `r${fr.round} ${e.k} by ${e.a} off the set`);
       if ((e.k === 'attack' || e.k === 'cast') && !Array.isArray(e.dmg)) err(m, `r${fr.round} ${e.k} without dmg`);
       if (e.k === 'death') dead.add(e.v);
     }
     const keys = Object.keys(fr.end).map(Number).sort((a, b) => a - b), want = [...fighters.keys()].sort((a, b) => a - b);
     if (keys.join() !== want.join()) err(m, `r${fr.round} end keys ${keys} != fighters ${want}`);
     for (const [id, s] of Object.entries(fr.end)) {
-      if (!inW(s.x, s.y)) err(m, `r${fr.round} fighter ${id} at ${s.x},${s.y} outside window`);
       if (s.alive === dead.has(Number(id))) err(m, `r${fr.round} fighter ${id} alive=${s.alive} but death seen=${dead.has(Number(id))}`);
     }
   });

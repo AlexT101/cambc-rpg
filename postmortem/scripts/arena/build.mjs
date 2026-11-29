@@ -6,11 +6,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ourGames, loadGame, stateAt, itemsOf, campTracker, themes, cheb, OUT_DIR } from './lib.mjs';
-import { blows, cluster, judge, windowFor } from './fights.mjs';
+import { blows, cluster, fights, judge, windowFor } from './fights.mjs';
 import { summarise } from './summary.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const COUNT = parseInt(arg('--count', '28'));
+const MIN_SHOWN = 0.6;   // a fight whose fighters spend more of it than this off the set isn't one to watch there
+const QUIET = 5;         // rounds without action a fight may hold before each further one counts against it
+const MIN_SCORE = 15;   // a fight under this is a stomp or a scuffle: the deck goes short rather than deal it
+const MIN_RED = 1 / 3;   // of the moments, at least this share won by the rival, so a bet on them is never a sure loss
 const BIG_BAG = 50;   // gems: a bag worth a mention
 
 const r1 = x => Math.round(x * 10) / 10;
@@ -34,10 +38,30 @@ function channelFilter(g) {
   return { keep, cancels };
 }
 
-/** Start-of-fight strength of a side: its health times its damage rate (Strength, plus Focus spent every 8 rounds). */
+/**
+ * A side's strength: its health times its damage rate (Strength, plus Focus spent every 8 rounds), Lanchester's
+ * square law with each side's damage pooled. `states` are {hp, shield, str, foc}.
+ */
 function power(states) {
   const hp = states.reduce((a, s) => a + s.hp + s.shield, 0), dps = states.reduce((a, s) => a + s.str + 0.2 * s.foc, 0);
   return hp * dps;
+}
+const ADV_CAP = 3;   // ln of a 20x power ratio: a side wiped out is this far behind, not infinitely
+
+/** ln(blue power / red power) at each round's end, from the moment's frames; Prism's Focus follows its bag. */
+function advantage(m, startStates) {
+  const at = frame => {
+    const p = { blue: [], red: [] };
+    for (const f of m.fighters) {
+      const s = frame ? frame[f.id] : { hp: f.hp, shield: 0, gems: f.gems, alive: true };
+      if (!s.alive) continue;
+      const st = startStates[f.id], foc = st.foc + (f.type === 'Prism' ? 1.5 * (s.gems - f.gems) : 0);
+      p[f.side].push({ hp: s.hp, shield: s.shield ?? 0, str: st.str, foc });
+    }
+    const b = power(p.blue), r = power(p.red);
+    return !b && !r ? 0 : !r ? ADV_CAP : !b ? -ADV_CAP : Math.max(-ADV_CAP, Math.min(ADV_CAP, Math.log(b / r)));
+  };
+  return [at(null), ...m.rounds.map(r => at(r.end))];
 }
 
 function build(g, res, win, campsAt, theme, channels) {
@@ -174,7 +198,31 @@ function features(g, res, m) {
     const v = m.fighters.find(x => x.id === e.v);
     if (blow && blow.dmg.find(([id]) => id === e.v)[1] >= 0.9 * v.maxHp) oneShot.add(e.v);
   });
+  // The winner's edge over the fight, and how much each side hurt the other.
+  const sign = winner === 'blue' ? 1 : -1, adv = advantage(m, startStates).map(a => sign * a);
+  const dealt = { blue: 0, red: 0 };
+  for (const e of evs) if (e.dmg && m.fighters.some(x => x.id === e.a)) for (const [id, d] of e.dmg) if (sideOf(id) !== sideOf(e.a)) dealt[sideOf(e.a)] += d;
+  // Picks each side lost, a victim already under 40% health at the start counting half (it was half dead already).
+  const pickOf = x => (x.type === 'Issac' && m.fighters.some(y => y.id === x.id - 1 && y.type === 'Cassi') ? x.id - 1 : x.id);
+  const lostValue = s => {
+    const byPick = new Map();
+    for (const x of f[s]) if (lostIds.has(x.id)) byPick.set(pickOf(x), Math.max(byPick.get(pickOf(x)) ?? 0, x.hp >= 0.4 * x.maxHp ? 1 : 0.5));
+    return [...byPick.values()].reduce((a, v) => a + v, 0);
+  };
+  // Stretches with nothing to watch: rounds without a blow, a death or gems scored.
+  const busy = new Set([...res.blows.map(b => b.r), ...evs.filter(e => e.k === 'death' || e.k === 'tribute_end').map(e => e.r)]);
+  const lulls = [];
+  for (let r = res.start, run = 0; r <= res.end + 1; r++) {
+    if (r <= res.end && !busy.has(r)) run++;
+    else { if (run) lulls.push(run); run = 0; }
+  }
+  // How hard the winners were pressed: the damage they took (champions' and camps') over their health at the start.
+  const taken = evs.reduce((a, e) => a + (e.k === 'attack' || e.k === 'cast' ? e.dmg : []).filter(([id]) => sideOf(id) === winner).reduce((b, [, d]) => b + d, 0)
+    + (e.k === 'camp_attack' && sideOf(e.tgt) === winner ? e.dmg + (e.xdmg ?? []).filter(([id]) => sideOf(id) === winner).reduce((b, [, d]) => b + d, 0) : 0), 0);
+  const strain = taken / f[winner].reduce((a, x) => a + x.hp, 0);
   return {
+    adv, dealt, strain, lostValue: { blue: lostValue('blue'), red: lostValue('red') }, finale: !!res.finale, shown: res.shown,
+    lulls,
     f, evs, deaths, winner, loser, sideOf, stunned, lostIds, killGems, oneShot,
     picks: { blue: res.tally.blue.picks, red: res.tally.red.picks }, bodies: { blue: f.blue.length, red: f.red.length },
     dead: { blue: res.tally.blue.dead, red: res.tally.red.dead },
@@ -189,27 +237,42 @@ function features(g, res, m) {
   };
 }
 
+/**
+ * How worth watching a fight is: many fighters, many kills (both sides' count: a trade is a fight), a result the card
+ * doesn't give away (the sides' strength close at the start, or the weaker winning), the lead swinging, the losers
+ * hitting back. A stomp (the stronger side winning by a mile) scores little however many it kills.
+ */
 function tagsAndScore(row, ft) {
-  const tags = [], w = ft.winner, l = ft.loser;
-  let s = 0;
+  const tags = [], w = ft.winner, l = ft.loser, parts = {};
+  const clamp01 = x => Math.max(0, Math.min(1, x));
   tags.push(`${ft.bodies.blue}v${ft.bodies.red}`);
-  s += 3 * ft.dead[l] - 1.5 * ft.dead[w];
-  if (ft.picks[w] < ft.picks[l]) { tags.push('outnumbered'); s += 3 + 2 * (ft.picks[l] - ft.picks[w]); }
-  if (ft.picks[w] === ft.picks[l] && ft.picks[w] >= 2) { tags.push('even'); s += 3; }
-  if (ft.f.blue.length === 1 && ft.f.blue[0].type === 'Prism' && ft.picks.red >= 2) { tags.push('prism-alone'); s += 4; }
-  if (ft.prismBag >= BIG_BAG) { tags.push('prism-bag'); s += Math.min(6, 2 * Math.log2(ft.prismBag / 25)); }
-  if (ft.redPrismBag >= BIG_BAG) { tags.push('enemy-prism-bag'); s += Math.min(4, 1.5 * Math.log2(ft.redPrismBag / 25)); }
-  if (ft.bigDeath >= BIG_BAG) { tags.push('bag-swing'); s += Math.min(5, ft.bigDeath / 40); }
-  if (ft.power[l] > 1.3 * ft.power[w] && ft.picks[w] <= ft.picks[l]) { tags.push('upset'); s += 3; }
-  if (ft.decisiveStun) { tags.push('stun'); s += ft.picks.blue + ft.picks.red >= 4 ? 2 : 1; }
-  if (ft.wiped && ft.picks[l] >= 2) { tags.push('wipe'); s += 2; }
-  if (ft.campKill) { tags.push('camp-kill'); s += 0.5; }
-  s += Math.max(0, ft.bodies.blue + ft.bodies.red - 2) * 0.75;
-  if (ft.picks.blue + ft.picks.red === 2 && ft.prismBag < BIG_BAG && ft.bigDeath < BIG_BAG && ft.redPrismBag < BIG_BAG) s -= 2;
-  if (ft.length < 5) s -= 1.5;
-  if (row.stageId === 'gf1' || row.stageId === 'gf2') { tags.push('grand-final'); s += row.stageId === 'gf2' ? 2.5 : 1.5; }
+  const a0 = ft.adv[0], low = Math.min(...ft.adv);
+  parts.crowd = 2 * (ft.picks.blue + ft.picks.red - 2);
+  parts.kills = 3 * ft.lostValue[l] + 3 * ft.lostValue[w];
+  if (ft.dead[w] > 0) tags.push('trade');
+  if (ft.picks[w] < ft.picks[l]) { tags.push('outnumbered'); parts.outnumbered = 2 * (ft.picks[l] - ft.picks[w]); }
+  // Strength at the start: the winner behind (an upset), level, or far ahead (a stomp).
+  // The strength model (power) misses burst like a big-bag Prism's, so what happened weighs more: the winners
+  // pressed (taking much of their health in damage) or barely scratched.
+  parts.underdog = 3 * clamp01(-a0 / Math.log(3));
+  if (a0 < 0) tags.push('upset');
+  parts.favourite = -3 * clamp01((a0 - Math.log(2)) / Math.log(4));
+  parts.pressed = 6 * clamp01(ft.strain / 0.6);
+  if (ft.dead[w] === 0 && ft.strain < 0.15) { tags.push('stomp'); parts.stomp = -5 * (1 - ft.strain / 0.15); }
+  // The winner's edge dropping on the way (hit hard, or a kill against them) before it won.
+  parts.swing = 3 * clamp01((a0 - low) / Math.log(4));
+  if (low < 0 && a0 >= 0) tags.push('comeback');
+  if (ft.wiped && ft.picks[l] >= 2) tags.push('wipe');
+  if (ft.bigDeath >= 100) { tags.push('bag-swing'); parts.bag = 1; }
+  if (ft.finale) { tags.push('finale'); parts.finale = 2; }
+  if (row.stageId === 'gf1' || row.stageId === 'gf2') { tags.push('grand-final'); parts.final = row.stageId === 'gf2' ? 2.5 : 1.5; }
+  // Lulls, and fighters off the set, drag: each round of a lull past QUIET, and each share of the fighters' time away.
+  parts.lull = -0.5 * ft.lulls.reduce((a, n) => a + Math.max(0, n - QUIET), 0);
+  parts.pace = -0.06 * Math.max(0, ft.length - 20 * (ft.dead.blue + ft.dead.red));
+  parts.offset = -25 * (1 - ft.shown);
   tags.push(`${w}-win`);
-  return { tags, score: s };
+  const score = Object.values(parts).reduce((a, v) => a + v, 0);
+  return { tags, score, parts };
 }
 
 // --- main ---
@@ -220,23 +283,33 @@ let found = 0, failed = [];
 for (const row of rows) {
   if (!row.ok) { failed.push(row.game); continue; }
   const g = loadGame(row), all = blows(g), campsAt = campTracker(g), channels = channelFilter(g);
-  for (const c of cluster(all)) {
-    found++;
+  const clusters = cluster(all);
+  found += clusters.length;
+  // Every fight a run of skirmishes makes; of those overlapping in one game, the best.
+  const mine = [];
+  for (const c of fights(clusters)) {
     const res = judge(g, c, all);
     if (res.reason) continue;
     const win = windowFor(g, res);
-    if (!win.fit) continue;
+    if (!win.fit || win.shown < MIN_SHOWN) continue;
+    res.shown = win.shown;
     const m = build(g, res, win, campsAt, themeOf.get(row.map), channels);
-    const ft = features(g, res, m), { tags, score } = tagsAndScore(row, ft);
+    const ft = features(g, res, m), { tags, score, parts } = tagsAndScore(row, ft);
     m.tags = tags.filter(t => !t.endsWith('-win'));
-    m.summary = summarise(m, ft);
-    cands.push({ m, ft, score, row });
+    mine.push({ m, ft, score, parts, row, res });
   }
+  mine.sort((a, b) => b.score - a.score);
+  const taken = [];
+  for (const c of mine) if (!taken.some(t => c.res.start <= t.res.end && t.res.start <= c.res.end)) taken.push(c);
+  for (const c of taken) c.m.summary = summarise(c.m, c.ft);
+  cands.push(...taken);
 }
 cands.sort((a, b) => b.score - a.score);
 
 if (process.argv.includes('--list')) {
-  for (const c of cands) console.log(c.score.toFixed(1).padStart(5), c.m.id.padEnd(28), c.m.winner.padEnd(4), c.m.tags.join(','), '|', c.m.summary);
+  const n = parseInt(arg('--list', '0')) || cands.length;
+  for (const c of cands.slice(0, n)) console.log(c.score.toFixed(1).padStart(5), c.m.id.padEnd(28), c.m.winner.padEnd(4), String(c.m.rounds.length).padStart(3), c.m.tags.join(','),
+    '|', Object.entries(c.parts).filter(([, v]) => v).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(' '), '|', c.m.summary);
   console.log(`${found} fights, ${cands.length} candidates`);
   process.exit(0);
 }
@@ -244,7 +317,10 @@ if (process.argv.includes('--list')) {
 // Pick the best, keeping sides balanced and opponents, games, maps and sizes varied.
 const chosen = [], perOpp = {}, perGame = {}, perMap = {}, perSize = {}, perStage = {};
 const CAP_OPP = { Mite: 11 }, CAP_DEFAULT = 5;
-const wantRed = Math.ceil(COUNT / 2), wantBlue = COUNT - wantRed;
+const wantBlue = COUNT - Math.ceil(COUNT * MIN_RED);
+// Each opponent's cap shared out between the sides as the deck is, so our wins don't use up a rival's places.
+const capFor = (opp, side) => { const cap = CAP_OPP[opp] ?? CAP_DEFAULT, blue = Math.round(cap * wantBlue / COUNT); return side === 'blue' ? blue : cap - blue; };
+const perOppSide = {};
 function adjusted(c) {
   let s = c.score;
   s -= 2.5 * (perMap[c.m.map] ?? 0) + 1.5 * (perSize[c.m.tags[0]] ?? 0) + 0.4 * (perOpp[c.m.opponent] ?? 0) + 0.75 * (perStage[c.m.stage] ?? 0);
@@ -252,15 +328,16 @@ function adjusted(c) {
 }
 while (chosen.length < COUNT) {
   const sideCount = s => chosen.filter(c => c.m.winner === s).length;
-  const open = cands.filter(c => !chosen.includes(c)
+  const open = cands.filter(c => !chosen.includes(c) && c.score >= MIN_SCORE
     && (perGame[c.row.source] ?? 0) < 1
-    && (perOpp[c.m.opponent] ?? 0) < (CAP_OPP[c.m.opponent] ?? CAP_DEFAULT)
-    && (c.m.winner === 'red' ? sideCount('red') < wantRed : sideCount('blue') < wantBlue));
+    && (perOppSide[`${c.m.opponent}|${c.m.winner}`] ?? 0) < capFor(c.m.opponent, c.m.winner)
+    && (c.m.winner === 'red' || sideCount('blue') < wantBlue));
   if (!open.length) break;
   open.sort((a, b) => adjusted(b) - adjusted(a));
   const c = open[0];
   chosen.push(c);
   perOpp[c.m.opponent] = (perOpp[c.m.opponent] ?? 0) + 1;
+  perOppSide[`${c.m.opponent}|${c.m.winner}`] = (perOppSide[`${c.m.opponent}|${c.m.winner}`] ?? 0) + 1;
   perGame[c.row.source] = (perGame[c.row.source] ?? 0) + 1;
   perMap[c.m.map] = (perMap[c.m.map] ?? 0) + 1;
   perSize[c.m.tags[0]] = (perSize[c.m.tags[0]] ?? 0) + 1;
@@ -304,7 +381,7 @@ function markdown(list, total) {
   for (const c of list) {
     const m = c.m;
     out.push(`## ${m.id}\n`, `- ${m.opponent}, ${m.stage}; ${m.map} (${m.theme}); game ${m.source.game}, rounds ${m.source.rounds[0]}-${m.source.rounds[1]} (${m.rounds.length})`,
-      `- ${m.tags.join(', ')}; score ${c.score.toFixed(1)}`, `- winner: **${m.winner}**`, `- ${m.summary}\n`, sketch(m), '');
+      `- ${m.tags.join(', ')}; score ${c.score.toFixed(1)} (${Object.entries(c.parts).filter(([, v]) => v).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ')})`, `- winner: **${m.winner}**`, `- ${m.summary}\n`, sketch(m), '');
   }
   return out.join('\n') + '\n';
 }

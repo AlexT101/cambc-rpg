@@ -18,10 +18,13 @@ import { flameFrames } from './props';
 
 export const P = 25, W = 32, H = 28, AW = W * P, AH = H * P;
 
-/** The staged set on the pit's floor, in room tiles: the extract's window, 16 by 11. */
-export const STAGE = { x: 8, y: 10, w: 16, h: 11 };
+/**
+ * The staged set on the pit's floor, in room tiles: the extract's window, 16 by 12. Its y is off the tile grid (on a
+ * whole art pixel), placed for the dirt round it to look even in the view's slant: a little more above than below.
+ */
+export const STAGE = { x: 8, y: 9.72, w: 16, h: 12 };
 /** The pit's floor on the plan, art pixels (on the floor, plan and screen agree). */
-export const PIT = { x0: 188, x1: 612, y0: 230, y1: 565 };
+export const PIT = { x0: 188, x1: 612, y0: 230, y1: 575 };
 /**
  * Heights and depths on the plan, art pixels: the walkway's height over the pit's floor; the pit wall's batter (its
  * run as it rises: wider down the sides, where only the batter shows the drop); the walkway's depth round the rim; each tier's rise and tread, and the nosing its riser leans over.
@@ -186,7 +189,7 @@ export function paintPit(): PitArt {
   /** A ramp's step, from a 0..1 tone, dithered across a seam only where `dither`. */
   const pick = (ramp: number[], v: number, x: number, y: number, dither = 0.5) =>
     ramp[Math.max(0, Math.min(ramp.length - 1, Math.floor(v * ramp.length + (bayer(x, y) - 0.5) * dither)))];
-  const stage = { x0: STAGE.x * P, y0: STAGE.y * P, x1: (STAGE.x + STAGE.w) * P, y1: (STAGE.y + STAGE.h) * P };
+  const stage = { x0: Math.round(STAGE.x * P), y0: Math.round(STAGE.y * P), x1: Math.round((STAGE.x + STAGE.w) * P), y1: Math.round((STAGE.y + STAGE.h) * P) };   // STAGE.y is off the grid
   const inStage = (x: number, y: number) => x >= stage.x0 && x < stage.x1 && y >= stage.y0 && y < stage.y1;
   /** The band a screen pixel shows, and whether it shows its top. */
   const bandAt = (x: number, y: number) => { const i = L.own[y * AW + x]; return i < 0 ? Band.Void : L.band[i]; };

@@ -1,13 +1,13 @@
-// Lists every fight in our tournament games and why each was kept or dropped.
+// Lists every fight in our tournament games (each run of skirmishes, so they overlap) and why each was kept or dropped.
 //   node scripts/arena/survey.mjs [--all]
 import { ourGames, loadGame } from './lib.mjs';
-import { blows, cluster, judge, windowFor } from './fights.mjs';
+import { blows, cluster, fights, judge, windowFor } from './fights.mjs';
 
 const reasons = {}, kept = [];
 let total = 0;
 for (const row of ourGames()) {
   const g = loadGame(row), all = blows(g);
-  for (const c of cluster(all)) {
+  for (const c of fights(cluster(all))) {
     total++;
     let res = judge(g, c, all);
     if (!res.reason) { const w = windowFor(g, res); if (!w.fit) res.reason = `box ${w.bw}x${w.bh}`; }

@@ -17,7 +17,7 @@ export interface Moment {
   map: string;
   /** The map's theme, as `table/presets.json` names themes. */
   theme: string;
-  /** Map tiles shown, origin bottom-left; w <= 16, h <= 11. */
+  /** Map tiles shown, origin bottom-left; w <= 16, h <= 12 (`STAGE`). */
   window: { x0: number; y0: number; w: number; h: number };
   /** Within the window. */
   walls: Tile[]; holes: Tile[]; bushes: Tile[]; altars: Tile[];

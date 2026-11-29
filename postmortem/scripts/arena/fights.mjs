@@ -1,12 +1,15 @@
-// Fight detection and judging for the arena: champion-on-champion blows clustered into fights, each judged for a
-// clear-cut outcome and a window that fits the pit.
+// Fight detection and judging for the arena: champion-on-champion blows clustered into skirmishes, runs of nearby
+// skirmishes joined into fights, each judged for a clear-cut outcome and a window that holds its blows.
 import { stateAt, cheb } from './lib.mjs';
 
-export const PIT = { w: 16, h: 11, margin: 2 };
-export const GAP = 4;          // rounds without a blow between fighters that end a fight
+export const PIT = { w: 16, h: 12, margin: 2 };   // rooms/pit.ts STAGE
+{ const i = process.argv.indexOf('--pit'); if (i > 0) [PIT.w, PIT.h] = process.argv[i + 1].split('x').map(Number); }   // to try a bigger pit
+export const GAP = 4;          // rounds without a blow between fighters that end a skirmish
+export const MERGE_GAP = 10;   // a lull this long (an ability cooldown and a little) still joins two skirmishes into one fight
 export const LEAD = 2;         // rounds shown before the first blow
 export const TAIL = 1;         // rounds shown after the last blow
-export const MAX_ROUNDS = 25, MIN_ROUNDS = 3;
+export const FINALE = 20;      // a fight its winners' team wins the game within this many rounds of runs to the game's end
+export const MAX_ROUNDS = 75, MIN_ROUNDS = 3;
 const QUIET_AFTER = 10;        // the losers' survivors must not trade blows with the winners again this soon
 const FLED = 5;                // a survivor this far (Chebyshev) from every surviving winner is out of every reach (spells reach 4)
 
@@ -42,6 +45,39 @@ export function cluster(list) {
   return [...groups.values()];
 }
 
+/** Blow tiles a fight's window must hold: each blow's attacker, target and dash landing. */
+const blowTiles = b => [b.at, b.to, b.e.moved].filter(Array.isArray);
+const fitsPit = (pts, m) => {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  return Math.max(...xs) - Math.min(...xs) + 1 + 2 * m <= PIT.w && Math.max(...ys) - Math.min(...ys) + 1 + 2 * m <= PIT.h;
+};
+
+/**
+ * Fights: every run of skirmishes, in order of their first blow, each starting within MERGE_GAP rounds of the run's
+ * latest blow and with all their blows fitting the pit together. A skirmish elsewhere at the same time is passed over,
+ * unless it shares a champion with the run, which ends it. Returns each run's blows, short runs and long.
+ */
+export function fights(clusters) {
+  const cs = clusters.map(c => ({ blows: c, first: c[0].r, last: c[c.length - 1].r, ids: new Set(c.flatMap(b => [b.a, ...b.victims])), pts: c.flatMap(blowTiles) }))
+    .sort((a, b) => a.first - b.first);
+  const out = [];
+  for (let i = 0; i < cs.length; i++) {
+    let blows = [...cs[i].blows], last = cs[i].last, pts = [...cs[i].pts];
+    const ids = new Set(cs[i].ids);
+    out.push(blows);
+    for (let j = i + 1; j < cs.length && cs[j].first - last <= MERGE_GAP; j++) {
+      const c = cs[j], shares = [...c.ids].some(id => ids.has(id));
+      if (!fitsPit([...pts, ...c.pts], 1)) { if (shares) break; continue; }
+      if (!shares && c.first > last) continue;   // a separate fight that only follows this one
+      blows = [...blows, ...c.blows].sort((a, b) => a.s - b.s);
+      pts.push(...c.pts); c.ids.forEach(id => ids.add(id)); last = Math.max(last, c.last);
+      if (blows[blows.length - 1].r - blows[0].r + 1 + LEAD + TAIL > MAX_ROUNDS) break;
+      out.push(blows);
+    }
+  }
+  return out;
+}
+
 /** Every death event by victim, for quick lookups. */
 function deathsOf(g) {
   const out = new Map();
@@ -57,7 +93,7 @@ function pickOf(g, id) {
 }
 
 /**
- * Judges one cluster: its fighters, rounds, outcome and window, or a reason it is dropped.
+ * Judges one fight: its fighters, rounds, outcome and window, or a reason it is dropped.
  * `all` is every blow in the game (to check the quiet after the fight).
  */
 export function judge(g, blowsIn, all, deaths = (g._deaths ??= deathsOf(g))) {
@@ -74,12 +110,18 @@ export function judge(g, blowsIn, all, deaths = (g._deaths ??= deathsOf(g))) {
   // A fighter's death a round or two after the last blow (a camp finishing it) is part of the fight.
   let last = lastBlow;
   for (const id of fighters) for (const d of deaths.get(id) ?? []) if (d.r > lastBlow && d.r <= lastBlow + 2 && !d.linked) last = Math.max(last, d.r);
-  const start = Math.max(1, first - LEAD), end = last + TAIL;
+  const start = Math.max(1, first - LEAD);
+  let end = last + TAIL;
   const ids = [...fighters].sort((a, b) => a - b);
-  const res = { first, last, start, end, ids, side, reason: null };
+  const res = { first, last, start, end, ids, side, blows: blowsIn, reason: null };
   const length = end - start + 1;
   if (length > MAX_ROUNDS) return { ...res, reason: `long ${length}` };
   if (length < MIN_ROUNDS) return { ...res, reason: `short ${length}` };
+  // The pit plays a death as final: every fighter is up at the start and stays down once it falls.
+  if (ids.some(id => !stateAt(g, id, start - 1)?.alive)) return { ...res, reason: 'dead at start' };
+  const respawns = g._respawns ??= g.events.filter(e => e.k === 'respawn');
+  const respawnIn = (a, b) => respawns.some(e => fighters.has(e.a) && e.r > a && e.r <= b);
+  if (respawnIn(start - 1, end)) return { ...res, reason: 'respawn' };
 
   // Outcome, by pick (Cassi & Issac count once).
   const died = new Set();
@@ -108,44 +150,60 @@ export function judge(g, blowsIn, all, deaths = (g._deaths ??= deathsOf(g))) {
   if (!winner) return { ...res, reason: 'unclear' };
   res.winner = winner;
   res.died = died;
+  // A fight that wins the game plays on to its last round: the winning tribute.
+  const result = g.row.meta.result, gameEnd = g.rounds.round[g.rounds.round.length - 1];
+  const wonGame = (result.winner === ours) === (winner === 'blue');
+  if (wonGame && gameEnd - end <= FINALE && gameEnd - start + 1 <= MAX_ROUNDS + FINALE && !respawnIn(end, gameEnd)
+    && !all.some(b => b.r > end && ids.includes(b.a))) { res.end = gameEnd; res.finale = true; }
   return res;
 }
 
 /**
- * The tiles a fight needs on screen: every fighter's position over the moment (end-of-round states and every walk,
- * dash, recall or teleport tile between), the camps that hit a fighter or that a fighter hits, and the blows' target
- * tiles. Returns the pit window (16x11, clamped into the map) or null if they don't fit with the margin.
+ * The pit window for a fight (16x12, clamped into the map), or null if its blows don't fit. Every blow's tiles and
+ * every death must be inside with a margin; within that, the window sits where it shows the most of the fighters
+ * (their tiles round by round, and every walk, dash, recall or teleport tile) and of the camps that hit them or that
+ * they hit. Fighters may walk out of it and back: `shown` is the share of their rounds they spend in it.
  */
 export function windowFor(g, res) {
-  const fighters = new Set(res.ids), pts = [], targets = [], camps = new Set();
+  const fighters = new Set(res.ids), must = res.blows.flatMap(blowTiles), soft = [], stays = [];
   for (let r = res.start - 1; r <= res.end; r++) for (const id of res.ids) {
     const s = stateAt(g, id, r);
-    if (s && s.alive && s.x !== null) pts.push([s.x, s.y]);
+    if (s && s.alive && s.x !== null) stays.push([s.x, s.y]);
   }
+  // Fighters' tiles round by round count twice: the window is for them first.
+  soft.push(...stays, ...stays);
+  const camps = new Set();
   for (const e of g.events) {
     if (e.r < res.start || e.r > res.end) continue;
     if (fighters.has(e.a)) {
-      for (const k of ['f', 'moved', 'at']) if (Array.isArray(e[k])) pts.push(e[k]);
-      if (['move', 'recall_end', 'teleport_end'].includes(e.k)) pts.push(e.to);
+      for (const k of ['f', 'moved', 'at']) if (Array.isArray(e[k])) soft.push(e[k]);
+      if (['move', 'recall_end', 'teleport_end'].includes(e.k)) soft.push(e.to);
       if (e.k === 'attack' || e.k === 'cast') {
-        targets.push(e.to);
         if (e.camp !== undefined) camps.add(e.camp);
         for (const [id] of e.cdmg ?? []) camps.add(id);
       }
     }
     if (e.k === 'camp_attack' && (fighters.has(e.tgt) || (e.xdmg ?? []).some(([id]) => fighters.has(id)))) camps.add(e.camp);
-    if (e.k === 'death' && fighters.has(e.v)) { pts.push(e.at); if (e.camp !== undefined) camps.add(e.camp); }
+    if (e.k === 'death' && fighters.has(e.v)) { must.push(e.at); if (e.camp !== undefined) camps.add(e.camp); }
   }
-  for (const id of camps) { const c = g.map.camps.find(c => c.id === id); pts.push([c.x, c.y]); }
-  const m = PIT.margin;
-  let x0 = Math.min(...pts.map(p => p[0])) - m, x1 = Math.max(...pts.map(p => p[0])) + m;
-  let y0 = Math.min(...pts.map(p => p[1])) - m, y1 = Math.max(...pts.map(p => p[1])) + m;
-  for (const t of targets) { x0 = Math.min(x0, t[0]); x1 = Math.max(x1, t[0]); y0 = Math.min(y0, t[1]); y1 = Math.max(y1, t[1]); }
-  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
-  if (bw > PIT.w || bh > PIT.h) return { fit: false, bw, bh, camps };
-  // Centre the box in the pit, then keep the pit on the map.
+  // A camp counts as a fighter's whole stay beside it.
+  for (const id of camps) { const c = g.map.camps.find(c => c.id === id); for (let k = 0; k < 4; k++) soft.push([c.x, c.y]); }
   const W = Math.min(PIT.w, g.map.width), H = Math.min(PIT.h, g.map.height);
-  let wx = x0 - Math.floor((W - bw) / 2), wy = y0 - Math.floor((H - bh) / 2);
-  wx = Math.max(0, Math.min(g.map.width - W, wx)); wy = Math.max(0, Math.min(g.map.height - H, wy));
-  return { fit: true, bw, bh, camps, window: { x0: wx, y0: wy, w: W, h: H } };
+  const x0 = Math.min(...must.map(p => p[0])), x1 = Math.max(...must.map(p => p[0]));
+  const y0 = Math.min(...must.map(p => p[1])), y1 = Math.max(...must.map(p => p[1]));
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  // As wide a margin as fits, up to PIT.margin, on each axis.
+  const mx = Math.min(PIT.margin, Math.floor((W - bw) / 2)), my = Math.min(PIT.margin, Math.floor((H - bh) / 2));
+  if (mx < 1 || my < 1) return { fit: false, bw, bh, camps };
+  let best = null;
+  for (let wx = Math.max(0, x1 + mx - W + 1); wx <= Math.min(g.map.width - W, x0 - mx); wx++)
+    for (let wy = Math.max(0, y1 + my - H + 1); wy <= Math.min(g.map.height - H, y0 - my); wy++) {
+      const n = soft.filter(([x, y]) => x >= wx && x < wx + W && y >= wy && y < wy + H).length;
+      // Ties go to the window most nearly centred on the blows.
+      const off = Math.abs(wx + W / 2 - (x0 + x1 + 1) / 2) + Math.abs(wy + H / 2 - (y0 + y1 + 1) / 2);
+      if (!best || n > best.n || (n === best.n && off < best.off)) best = { n, off, wx, wy };
+    }
+  if (!best) return { fit: false, bw, bh, camps };
+  const inside = stays.filter(([x, y]) => x >= best.wx && x < best.wx + W && y >= best.wy && y < best.wy + H).length / stays.length;
+  return { fit: true, bw, bh, camps, shown: inside, window: { x0: best.wx, y0: best.wy, w: W, h: H } };
 }
