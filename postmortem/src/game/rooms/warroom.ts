@@ -236,9 +236,12 @@ interface Slot {
   champ: number;
   next: number;
   wait: number;
-  /** How much of the statue stands, 0 to 1; how far the plinth has risen out of the dais. */
+  /** How much of the statue stands, 0 to 1; how far the plinth has risen out of the dais: progress, run linearly
+   * and drawn through `eased`, with the way each last ran. */
   cast: number;
   rise: number;
+  castUp: boolean;
+  riseUp: boolean;
   leaving: boolean;
   x: number;
   target: number;
@@ -595,7 +598,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     sh.tint = shadowTint;
     sh.alpha = 0;
     shadows.addChild(sh);
-    return { box: b, plinth: p, shadow: sh, plinthMask: pm, statue: null, statueMask: sm, glow: null, glowMask: gm, champ: -1, next: -1, wait: 0, cast: 0, rise: 0, leaving: false, x, target: x, height: 0, turn: 0 };
+    return { box: b, plinth: p, shadow: sh, plinthMask: pm, statue: null, statueMask: sm, glow: null, glowMask: gm, champ: -1, next: -1, wait: 0, cast: 0, rise: 0, castUp: true, riseUp: true, leaving: false, x, target: x, height: 0, turn: 0 };
   };
   /** A champion's statue facing east: Cassi with Issac at her side, a step behind. */
   const statueOf = (champ: number, tint?: number) => {
@@ -820,6 +823,13 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
   repaint();
 
   // ------------------------------------------------ the update
+  /** A height's progress `t` as drawn: eased out whichever way it runs (fast off the mark, settling). */
+  const eased = (t: number, up: boolean) => (up ? 1 - (1 - t) ** 3 : t ** 3);
+  /** Steps progress toward `up`, re-mapping it on a reversal so the drawn height holds rather than jumps. */
+  const stepEased = (t: number, was: boolean, up: boolean, d: number): number => {
+    if (was !== up) t = up ? 1 - Math.cbrt(1 - t ** 3) : Math.cbrt(1 - (1 - t) ** 3);
+    return clamp(t + (up ? d : -d), 0, 1);
+  };
   /** Statues face the dais's middle: 1 where one on the east half turns to face west. */
   const facing = (s: Slot) => (s.target > W * P / 2 ? 1 : 0);
   const animateSlot = (s: Slot, dt: number) => {
@@ -829,13 +839,13 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     // A plinth rises only once the others sliding past have cleared its place.
     const clear = riseTo === 0 || s.rise >= 1 || !slots.some(o => o !== s && o.rise > 0 && Math.abs(o.x - s.x) < 22);
     const wasRising = s.rise < 1 && riseTo === 1 && clear;
-    if (clear) s.rise = clamp(s.rise + (riseTo ? dt : -dt) / 0.55, 0, 1);
+    if (clear && s.rise !== riseTo) { s.rise = stepEased(s.rise, s.riseUp, riseTo === 1, dt / 0.55); s.riseUp = riseTo === 1; }
     s.wait -= dt;
     if (s.wait <= 0 && s.next !== s.champ) {
       // The old statue crumbles into the dais, then the new one is cast up from its feet.
       if (s.cast > 0) {
-        s.cast = Math.max(0, s.cast - dt / 0.3);
-        if (Math.random() < dt * 40) puff(s.x, PLINTH_FOOT - PLINTH_H + 2 - s.cast * s.height / PX, 1, [BRONZE[2], BRONZE[3], STONE[3]]);
+        s.cast = stepEased(s.cast, s.castUp, false, dt / 0.3); s.castUp = false;
+        if (Math.random() < dt * 40) puff(s.x, PLINTH_FOOT - PLINTH_H + 2 - eased(s.cast, false) * s.height / PX, 1, [BRONZE[2], BRONZE[3], STONE[3]]);
         if (s.cast === 0) {
           s.statue?.destroy({ children: true }); s.glow?.destroy({ children: true });
           s.statue = s.glow = null;
@@ -854,15 +864,15 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
         }
       }
     } else if (s.champ >= 0 && s.cast < 1) {
-      s.cast = Math.min(1, s.cast + dt / 0.75);
-      if (Math.random() < dt * 24) puff(s.x, PLINTH_FOOT - PLINTH_H + 3 - s.cast * s.height / PX, 1, [GOLD[0], GOLD[1], 0xffb054], true);
+      s.cast = stepEased(s.cast, s.castUp, true, dt / 0.75); s.castUp = true;
+      if (Math.random() < dt * 24) puff(s.x, PLINTH_FOOT - PLINTH_H + 3 - eased(s.cast, true) * s.height / PX, 1, [GOLD[0], GOLD[1], 0xffb054], true);
     }
     if (wasRising && Math.random() < dt * 30) puff(s.x, PLINTH_FOOT, 1, [STONE[2], STONE[3], STONE[4]]);
     // Drawn on the art grid: the plinth slides up out of the dais (its mask the dais's top), the statue stands on it.
-    const x = placeX(s.x, 19), sink = Math.round((1 - s.rise) * PLINTH_H);
+    const x = placeX(s.x, 19), rise = eased(s.rise, s.riseUp), sink = Math.round((1 - rise) * PLINTH_H);
     s.plinth.position.set(x * PX, (PLINTH_FOOT + sink) * PX);
     s.plinthMask.clear().rect((x - 12) * PX, (PLINTH_FOOT - PLINTH_H - 2) * PX, 24 * PX, (PLINTH_H + 3) * PX).fill(0xffffff);
-    s.shadow.alpha = 0.2 * s.rise;
+    s.shadow.alpha = 0.2 * rise;
     s.shadow.position.set((x - 9) * PX, (PLINTH_FOOT + 4 - 7 - 4) * PX);
     const feet = PLINTH_FOOT - PLINTH_H + 1 + pl.stand + sink;
     const fx = Math.round(((x + 0.5) * PX) / CPX) * CPX, fy = Math.round((feet * PX) / CPX) * CPX;
@@ -874,7 +884,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       s.statue.scale.x = s.glow.scale.x = sx;
       s.statue.position.set(fx, fy);
       s.glow.position.set(fx, fy);
-      const top = fy - s.height - CPX, reveal = fy - Math.round((s.cast * (fy - top)) / PX) * PX;
+      const top = fy - s.height - CPX, reveal = fy - Math.round((eased(s.cast, s.castUp) * (fy - top)) / PX) * PX;
       s.statueMask.clear().rect(fx - 20 * PX, reveal, 40 * PX, fy - reveal + CPX).fill(0xffffff);
       // The bronze runs hot where it has just set and cools behind.
       s.glowMask.clear().rect(fx - 20 * PX, reveal, 40 * PX, 7 * PX).fill(0xffffff);
