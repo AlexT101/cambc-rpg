@@ -15,8 +15,8 @@ import { barrel as pitBarrel, crate as pitCrate, hatchArt, lantern, paintPit, sl
 import { paintChamber, P as WAR_P, W as WAR_W } from './rooms/chamber';
 import { chart, KEEP, paintKeep, pieceArt, plate, scrollEnd, tag } from './rooms/warroom';
 import {
-  barrel, books, bottle, carboy, conicalFlask, crate, cylinder, GEM, gearFrames, gasCylinder, GREEN, hangingLamp, lampBulb, leverFrames, machine,
-  needleFrames, retort, roundFlask, specimenJar, teslaCoil, testTubes, AMBER, VIOLET,
+  barrel, books, bottle, carboy, conicalFlask, consoleLamp, crate, cylinder, dialNeedles, fireGrate, GEM, gearFrames, gasCylinder, governorFrames,
+  GREEN, hangingLamp, lampBulb, leverFrames, machine, MACHINE, needleFrames, orbLit, retort, roundFlask, specimenJar, teslaCoil, testTubes, AMBER, VIOLET,
 } from './rooms/apparatus';
 import { GOLD } from './rooms/amphitheatre';
 import { CW as LAB_W, paintLab } from './rooms/laboratory';
@@ -76,7 +76,7 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('canopy', canopy(127, 20, 58));
   const frames = (name: string, rs: Raster[]) => {
     const imgs = rs.map(r => r.image());
-    out.push({ name, image: imgs[0], checks: { orphans: imgs.reduce((n, img) => n + orphans(img).length, 0) } });
+    out.push({ name, image: imgs[0], spots: orphans(imgs[0]), checks: { orphans: imgs.reduce((n, img) => n + orphans(img).length, 0) } });
   };
   frames('flame', flameFrames(8, 1));
   frames('torch flame', flameFrames(8, 90, 7, 10));
@@ -142,10 +142,37 @@ export function auditArt(atlases: Atlases): Piece[] {
   const house = paintHouse().body.image(), hSpots = orphans(house);
   out.push({ name: 'lab house', image: house, spots: hSpots, checks: { orphans: hSpots.length } });
   prop('machine', machine().body, false);
-  frames('big gear', gearFrames(31, 12, 12, BRONZE));
-  frames('small gear', gearFrames(19, 8, 12, GOLD));
+  const [bigGear, smallGear] = MACHINE.gears, big = gearFrames(bigGear, 12, BRONZE), small = gearFrames(smallGear, 12, GOLD);
+  frames('big gear', big);
+  frames('small gear', small);
+  {
+    // The pair as the machine carries them, frame by frame through the big gear's period: `overlaps` counts pixels
+    // both cover (their teeth clashing), which meshed teeth never do.
+    const x0 = Math.min(...MACHINE.gears.map(g => g.x - (g.d - 1) / 2)), y0 = Math.min(...MACHINE.gears.map(g => g.y - (g.d - 1) / 2));
+    const w = Math.max(...MACHINE.gears.map(g => g.x + (g.d + 1) / 2)) - x0, h = Math.max(...MACHINE.gears.map(g => g.y + (g.d + 1) / 2)) - y0;
+    const cols = 6, sheet = new Raster(cols * (w + 2), Math.ceil(big.length / cols) * (h + 2));
+    let overlaps = 0;
+    big.forEach((_, k) => {
+      const ox = (k % cols) * (w + 2), oy = Math.floor(k / cols) * (h + 2), cover = new Uint8Array(w * h);
+      for (const [g, r] of [[bigGear, big[k % big.length]], [smallGear, small[k % small.length]]] as const) {
+        const gx = g.x - (g.d - 1) / 2 - x0, gy = g.y - (g.d - 1) / 2 - y0;
+        for (let y = 0; y < g.d; y++) for (let x = 0; x < g.d; x++) {
+          const col = r.get(x, y);
+          if (col < 0) continue;
+          if (cover[(gy + y) * w + gx + x]++) overlaps++;
+          sheet.set(ox + gx + x, oy + gy + y, col);
+        }
+      }
+    });
+    out.push({ name: 'gear mesh', image: sheet.image(), checks: { overlaps } });
+  }
   frames('needle', needleFrames(61));
   frames('lever', leverFrames(12));
+  frames('governor', governorFrames().flat());
+  frames('dial needle', dialNeedles(31));
+  prop('fire grate', fireGrate());
+  prop('orb', orbLit(), false);
+  for (const c of ['amber', 'green', 'red'] as const) prop(`console lamp ${c}`, consoleLamp(c));
   for (const c of ['pass', 'fail', 'off'] as const) prop(`bulb ${c}`, lampBulb(c));
   prop('tesla coil', teslaCoil());
   prop('hanging lamp', hangingLamp().r);
