@@ -1,14 +1,17 @@
-import { TilingSprite } from 'pixi.js';
+import { Graphics, TilingSprite } from 'pixi.js';
 import { rng } from '../noise';
 import type { FxFrame, FxHost, FxModule } from './index';
 import { bayer, pixelTexture, PX, snap } from './pixel';
 
 /** The pattern's width in art pixels; it repeats every T across and 2T down. */
 const T = 160;
+const ALPHA = 0.075;
+/** The share of the beams' light that shows over the void, where the black makes them stand out. */
+const OVER_VOID = 0.2;
 
 /**
  * Sunbeams slanting down from the north-west, as the scene is lit: a few shafts of their own widths, two flat
- * levels of light with a dithered edge, drifting slowly across the islands and the void alike.
+ * levels of light with a dithered edge, drifting slowly across the islands and, much fainter, the void.
  */
 export function shafts(host: FxHost): FxModule {
   const rand = rng(77);
@@ -32,22 +35,31 @@ export function shafts(host: FxHost): FxModule {
     }
   });
   texture.source.addressMode = 'repeat';
-  const beams = new TilingSprite({ texture, width: 1, height: 1 });
-  beams.tileScale.set(PX);
-  beams.tint = 0xfff0c2;
-  beams.blendMode = 'add';
-  beams.alpha = 0.075;
-  host.layers.over.addChild(beams);
+  // Two additive copies whose alphas sum to ALPHA over land: one cut to the land, one everywhere.
+  const sheet = (alpha: number) => {
+    const s = new TilingSprite({ texture, width: 1, height: 1 });
+    s.tileScale.set(PX);
+    s.tint = 0xfff0c2;
+    s.blendMode = 'add';
+    s.alpha = alpha;
+    return s;
+  };
+  const land = sheet(ALPHA * (1 - OVER_VOID)), all = sheet(ALPHA * OVER_VOID);
+  const mask = new Graphics(host.coast);
+  land.mask = mask;
+  host.layers.over.addChild(mask, land, all);
 
   return {
     update(f: FxFrame) {
       const v = f.view;
       const x0 = snap(v.x0), y0 = snap(v.y0);
-      beams.position.set(x0, y0);
-      beams.width = v.x1 - x0;
-      beams.height = v.y1 - y0;
-      // World-fixed, drifting east a pixel at a time.
-      beams.tilePosition.set(snap(f.time * 3) - x0, -y0);
+      for (const beams of [land, all]) {
+        beams.position.set(x0, y0);
+        beams.width = v.x1 - x0;
+        beams.height = v.y1 - y0;
+        // World-fixed, drifting east a pixel at a time.
+        beams.tilePosition.set(snap(f.time * 3) - x0, -y0);
+      }
     },
   };
 }
