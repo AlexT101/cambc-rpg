@@ -48,7 +48,7 @@ export function debris(host: FxHost): FxModule {
     update(f: FxFrame) {
       timer -= f.dt;
       if (timer <= 0) {
-        timer = 0.3 + Math.random() * 0.8;
+        timer = 0.75 + Math.random() * 2;
         // A lip on screen, in sight.
         const v = f.view;
         const near = lips.filter(l => l.x > v.x0 && l.x < v.x1 && l.y > v.y0 && l.y < v.y1 && host.visible(Math.floor(l.x / B), Math.floor(l.y / B - 0.5)));

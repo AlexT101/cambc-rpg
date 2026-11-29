@@ -94,7 +94,6 @@ function ChampionMenu({ current, onPick, onClose }: { current: string; onPick: (
           </button>
         ))}
       </div>
-      <div className="champ-keys">Arrows to choose · E or click to select · C to close</div>
     </div>
   );
 }
@@ -244,12 +243,6 @@ export default function App() {
       <div ref={host} className="stage" />
       <div className="vignette" />
       {status && !title && <div className="loading"><span>{status}</span></div>}
-      {!status && !choosing && !title && (
-        <div className="hud">
-          <div className="title">Pantheon <span>· Cambridge Battlecode Autumn 2026</span></div>
-          <div className="keys">WASD to move · Click, right-click and Space to cast · E to talk · C to change champion · F to toggle fog · +/− to zoom</div>
-        </div>
-      )}
       {prompt && !talking && !choosing && !title && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
       {!status && !talking && !choosing && !title && <Abilities abilities={abilities} />}
       {talking && <Dialogue entity={talking} onClose={close} />}

@@ -8,8 +8,10 @@ import { clamp, lerp, periodicFbm } from './noise';
 import { buildCliffs, buildWalls, buildWallShadows } from './terrain';
 import { Body } from './breath';
 import { champion } from './champions';
-import { abilitiesFor, COOLDOWN_STEPS, type Ability, type AbilityState, type DashAbility, type GroundAbility, type SelfAbility, type UnitAbility } from './abilities';
-import { chirp, dashTrail, DASH_MOTION, IMPACT_SHAKE, type Effect, type EffectContext, type Origin, type Point } from './effects';
+import {
+  abilitiesFor, COOLDOWN_STEPS, type Ability, type AbilityState, type AttackAbility, type DashAbility, type GroundAbility, type SelfAbility, type UnitAbility,
+} from './abilities';
+import { chirp, dashTrail, DASH_MOTION, IMPACT_SHAKE, MELEE_RAM, type Effect, type EffectContext, type Origin, type Point } from './effects';
 import { ruinSlam, StunOrbit } from './spells';
 import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
 import { THEMES } from './themes';
@@ -21,7 +23,7 @@ const VOID_COLOR = 0x0d0e12;
 const VIEW_TILES = 11;
 /** Sight is a circle, closer than the game's 17-tile square, so the fog shows on screen. */
 const SIGHT_RADIUS = 6.5;
-const STEP_MS = 180;
+const STEP_MS = 200;
 /** Seconds per breath for creatures standing still. */
 const BREATH_PERIOD = 3.2;
 /** Camps, which the game's area spells hit; the monsters among them also flinch red. */
@@ -29,6 +31,8 @@ const CAMPS = new Set(['wolf', 'elk', 'golem-sprite', 'monolith', 'gem-cluster',
 const MONSTERS = new Set(['wolf', 'elk', 'golem-sprite', 'monolith']);
 /** A stun takes the target's next turn; its stars stay up a few of the cooldown's 0.75 s rounds, long enough to read. */
 const STUN_SECONDS = 2.25;
+/** How far, in tiles, a click may miss a camp's sprite and still target it. */
+const CLICK_LEEWAY = 0.5;
 
 export interface GameCallbacks {
   onStatus(status: string | null): void;
@@ -47,6 +51,9 @@ interface Unit {
   y: number;
   bob: number;
   extra?: Sprite;
+  /** Lift off the ground (a step's hop) and a pixel offset (a melee lunge), both drawn but not where the unit stands. */
+  hop?: number;
+  nudge?: Point;
 }
 
 type Move = { fx: number; fy: number; tx: number; ty: number; t: number; dur: number; dash?: boolean };
@@ -88,7 +95,9 @@ export class Game {
   private readyAt = new Map<string, number>();
   private shown: { character: string; steps: number[] } | null = null;
   /** A cast clicked mid-step, made when the step lands. */
-  private queued: { ability: Ability; tile: Point } | null = null;
+  private queued: { ability: Ability; tile: Point; at?: Point } | null = null;
+  /** Marcella's reset: her next basic attack stuns. */
+  private empowered = false;
   private effects: { effect: Effect; t: number; onImpact?: () => void }[] = [];
   /** Units hit, with the game time the hit landed. */
   private hits = new Map<Unit, number>();
@@ -246,6 +255,7 @@ export class Game {
     p.sprite.scale.set(this.facing * (B / 40), B / 40);
     this.dropUnit(old);
     this.player = p;
+    this.empowered = false;
     this.setPartner(c.partner);
   }
 
@@ -292,14 +302,20 @@ export class Game {
   }
 
   private placeUnit(u: Unit, hop: number) {
-    u.sprite.position.set(u.x, u.y - hop);
+    u.hop = hop;
+    this.positionUnit(u);
     u.sprite.zIndex = u.y;
-    u.shadow.position.set(u.x + B * 0.06, u.y + B * 0.02);
     u.shadow.scale.set(1 - clamp(hop / B, 0, 0.5) * 0.6);
     if (u.extra) {
       u.extra.position.set(u.x, u.y);
       u.extra.zIndex = u.y - 0.5;
     }
+  }
+
+  private positionUnit(u: Unit) {
+    const nx = u.nudge?.x ?? 0, ny = u.nudge?.y ?? 0;
+    u.sprite.position.set(u.x + nx, u.y - (u.hop ?? 0) + ny);
+    u.shadow.position.set(u.x + B * 0.06 + nx, u.y + B * 0.02 + ny);
   }
 
   private buildBackdrop() {
@@ -402,13 +418,18 @@ export class Game {
     const ability = abilitiesFor(this.sprite).find(a => a.button === e.button);
     if (!ability || this.paused) return;
     e.preventDefault();
-    this.trigger(ability, this.tileAt(this.pointer));
+    this.trigger(ability, this.tileAt(this.pointer), this.worldAt(this.pointer));
   };
   private onPointerMove = (e: PointerEvent) => { this.pointer = { x: e.clientX, y: e.clientY }; };
 
-  private tileAt(p: { x: number; y: number }): Point {
+  /** A screen point in tiles, tile (x, y) spanning [x, x + 1). */
+  private worldAt(p: { x: number; y: number }): Point {
     const r = this.app.canvas.getBoundingClientRect(), s = this.camera.scale.x;
-    return { x: Math.floor((p.x - r.left - this.camera.position.x) / s / B), y: Math.floor((p.y - r.top - this.camera.position.y) / s / B) };
+    return { x: (p.x - r.left - this.camera.position.x) / s / B, y: (p.y - r.top - this.camera.position.y) / s / B };
+  }
+  private tileAt(p: { x: number; y: number }): Point {
+    const w = this.worldAt(p);
+    return { x: Math.floor(w.x), y: Math.floor(w.y) };
   }
 
   /** A keyed dash goes the held way, else toward the pointer, else ahead; other keyed spells aim at the pointer. */
@@ -418,9 +439,10 @@ export class Game {
     return this.pointer ? this.tileAt(this.pointer) : { x: x + this.facing * ability.range, y };
   }
 
-  private trigger(ability: Ability, tile: Point) {
-    if (this.move) this.queued = { ability, tile };
-    else this.cast(ability, tile);
+  /** `at`, the exact point clicked, makes unit casts take only a camp near it; keyed casts take the nearest. */
+  private trigger(ability: Ability, tile: Point, at?: Point) {
+    if (this.move) this.queued = { ability, tile, at };
+    else this.cast(ability, tile, at);
   }
 
   private heldDirection(): [number, number] {
@@ -491,7 +513,7 @@ export class Game {
         this.updatePrompt();
         const q = this.queued;
         this.queued = null;
-        if (q && !this.paused) this.cast(q.ability, q.tile);
+        if (q && !this.paused) this.cast(q.ability, q.tile, q.at);
       }
       if (this.move) return;
     }
@@ -584,10 +606,11 @@ export class Game {
   // ------------------------------------------------------------------ abilities
 
   /** Casts toward a tile if the ability is ready; returns whether it went off. */
-  cast(ability: Ability, tile: Point): boolean {
+  cast(ability: Ability, tile: Point, at?: Point): boolean {
     if (this.time < (this.readyAt.get(ability.id) ?? 0)) return false;
     const done = ability.kind === 'ground' ? this.castGround(ability, tile)
-      : ability.kind === 'unit' ? this.castUnit(ability, tile)
+      : ability.kind === 'unit' ? this.castUnit(ability, tile, at)
+      : ability.kind === 'attack' ? this.castAttack(ability, tile, at)
       : ability.kind === 'self' ? this.castSelf(ability)
       : this.dash(ability, tile);
     if (!done) return false;
@@ -623,32 +646,88 @@ export class Game {
     }
   }
 
-  /** The camp in range and in sight nearest the click; with none, the spell fails. */
-  private castUnit(ability: UnitAbility, click: Point): boolean {
+  /**
+   * The camp in range and in sight that the click picks: with `at`, one whose sprite is within CLICK_LEEWAY of it, the
+   * closest (between overlapping sprites, the one centred nearest); else the one nearest the clicked tile.
+   */
+  private targetAt(range: number, click: Point, at?: Point): Unit | null {
     const { x, y } = this.tile, w = this.world;
     let target: Unit | null = null, best = Infinity;
     for (const u of this.units) {
       const e = u.entity;
-      if (!e || !CAMPS.has(e.sprite) || Math.max(Math.abs(e.x - x), Math.abs(e.y - y)) > ability.range || !this.visible[e.y * w.width + e.x]) continue;
-      const d = Math.hypot(e.x - click.x, e.y - click.y);
+      if (!e || !CAMPS.has(e.sprite) || Math.max(Math.abs(e.x - x), Math.abs(e.y - y)) > range || !this.visible[e.y * w.width + e.x]) continue;
+      let d = Math.hypot(e.x - click.x, e.y - click.y);
+      if (at) {
+        const f = u.frame, left = u.x / B - (u.sprite.scale.x < 0 ? f.width - f.anchorX : f.anchorX) / 40, top = u.y / B - f.anchorY / 40;
+        const right = left + f.width / 40, bottom = top + f.height / 40;
+        const gap = Math.hypot(Math.max(left - at.x, 0, at.x - right), Math.max(top - at.y, 0, at.y - bottom));
+        if (gap > CLICK_LEEWAY) continue;
+        d = gap + 1e-3 * Math.hypot((left + right) / 2 - at.x, (top + bottom) / 2 - at.y);
+      }
       if (d < best) { best = d; target = u; }
     }
-    if (!target) return false;
-    const e = target.entity!;
-    if (e.x !== x) this.facing = Math.sign(e.x - x);
-    // Turned now, so the origin is on the side it faces.
+    return target;
+  }
+
+  /** Turns the player toward a unit now, so a spell's origin is on the side it faces. */
+  private faceUnit(u: Unit) {
+    const e = u.entity!;
+    if (e.x !== this.tile.x) this.facing = Math.sign(e.x - this.tile.x);
     this.player.sprite.scale.x = this.facing * Math.abs(this.player.sprite.scale.x);
-    const hit = target;
+  }
+
+  private castUnit(ability: UnitAbility, click: Point, at?: Point): boolean {
+    const target = this.targetAt(ability.range, click, at);
+    if (!target) return false;
+    this.faceUnit(target);
     this.effects.push({
       effect: ability.effect(this.effectContext, this.centre(this.player), this.centre(target)), t: 0,
-      onImpact: () => { if (ability.damage) this.hits.set(hit, this.time); if (ability.stun) this.stun(hit); },
+      onImpact: () => { if (ability.damage) this.hits.set(target, this.time); if (ability.stun) this.stun(target); },
     });
     return true;
+  }
+
+  private castAttack(ability: AttackAbility, click: Point, at?: Point): boolean {
+    const target = this.targetAt(ability.range, click, at);
+    if (!target) return false;
+    this.faceUnit(target);
+    const stun = this.empowered, e = target.entity!;
+    this.empowered = false;
+    const effect = ability.effect ? ability.effect(this.effectContext, this.centre(this.player), this.centre(target)) : this.ram(e);
+    this.effects.push({
+      effect, t: 0,
+      onImpact: () => {
+        this.hits.set(target, this.time);
+        if (stun) this.stun(target);
+        if (ability.splash) for (const u of this.units)
+          if (u !== target && u.entity && CAMPS.has(u.entity.sprite) && Math.max(Math.abs(u.entity.x - e.x), Math.abs(u.entity.y - e.y)) <= 1) this.hits.set(u, this.time);
+      },
+    });
+    return true;
+  }
+
+  /** The visualiser's melee lunge: the player's body eases toward the target, then springs back. */
+  private ram(to: Point): Effect {
+    const c = MELEE_RAM, u = this.player, dx = (to.x - this.tile.x) * B * c.distance, dy = (to.y - this.tile.y) * B * c.distance;
+    const place = (d: number) => {
+      // A champion swapped mid-lunge is gone.
+      if (u !== this.player) return;
+      u.nudge = d ? { x: dx * d, y: dy * d } : undefined;
+      this.positionUnit(u);
+    };
+    return {
+      impactMs: c.impactMs,
+      durationMs: c.impactMs + c.returnMs,
+      sample: ms => place(ms <= c.impactMs ? (Math.max(0, ms) / c.impactMs) ** 2 : (1 - Math.min(1, (ms - c.impactMs) / c.returnMs)) ** 3),
+      dispose: () => place(0),
+    };
   }
 
   private castSelf(ability: SelfAbility): boolean {
     const caster = ability.partner ? this.partner?.unit : this.player;
     if (!caster) return false;
+    if (ability.resets) this.readyAt.delete('attack');
+    if (ability.empowers) this.empowered = true;
     this.effects.push({ effect: ability.effect(this.effectContext, this.centre(caster, true)), t: 0 });
     return true;
   }

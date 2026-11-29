@@ -34,17 +34,23 @@ function combine(effects: Effect[], impactMs: number): Effect {
 
 type PathKind = 'straight' | 'wave' | 'homing' | 'arc' | 'wisp';
 interface FlightConfig { count: number; flightMs: number; launchIntervalMs: number; impactIntervalMs?: number; path: PathKind; height: number; spread: number; cycles: number }
-interface BurstConfig { count: number; durationMs: number; spread: number; scale?: number }
+/** `fall`: how far, in tiles, the sparks sink as they fade. */
+interface BurstConfig { count: number; durationMs: number; spread: number; scale?: number; fall?: number }
 
 const PROJECTILE: FlightConfig = { count: 1, flightMs: 500, launchIntervalMs: 0, path: 'straight', height: 0, spread: 0, cycles: 1.5 };
 const STELLAR_STARS: FlightConfig = { ...PROJECTILE, count: 3, flightMs: 650, launchIntervalMs: 60, path: 'wave', spread: 0.35 };
 const CASSI_STUN_WAVE: FlightConfig = { ...STELLAR_STARS, spread: 0.7 };
 /** `cassiBlue`, which `supportMissiles` (heals and shields) copies. */
 const CASSI_BLUE: FlightConfig = { ...PROJECTILE, count: 7, flightMs: 700, launchIntervalMs: 45, impactIntervalMs: 35, path: 'homing', spread: 2.5, height: 2.5 };
-const TAVI_SLEEP_ARROW: FlightConfig = { ...PROJECTILE, flightMs: 650 / 1.15, path: 'arc', height: 1.3 };
+const TAVI_ARROW: FlightConfig = { ...PROJECTILE, flightMs: 650 / 1.15, path: 'arc', height: 1.3 };
+const TAVI_SLEEP_ARROW: FlightConfig = TAVI_ARROW;
+const CASSI_PURPLE: FlightConfig = { ...PROJECTILE, flightMs: 500 / 1.15 };
+const VESPER_FEATHER: FlightConfig = { ...PROJECTILE, flightMs: 300 };
+const WILLOW_WISPS: FlightConfig = { ...PROJECTILE, count: 3, flightMs: 750, launchIntervalMs: 100, path: 'wisp', height: 0.22 };
 const STELLAR_SHOWER = { count: 10, flightMs: 450, intervalMs: 65, height: 6, diagonal: 3, fadeInMs: 100 };
 const IMPACT_EXPLOSION: BurstConfig = { count: 12, durationMs: 450, spread: 0.55 };
 const BEAM_EXPLOSION: BurstConfig = { ...IMPACT_EXPLOSION, count: 18, scale: 1.7, spread: 0.85 };
+const PRISM_SPARKS: BurstConfig = { count: 14, durationMs: 300, scale: 1.15, spread: 0.7, fall: 0.15 };
 const RESET_FISTS = { height: 0.7, scale: 1.5, spread: 0.65, contact: 0.2, recoil: 0.08, appearMs: 70, bumpMs: 130, holdMs: 65, fadeMs: 180 };
 const SPELL_SLASH = { thickness: 9, curvature: 22, tipSharpness: 0.8, primaryColor: 13429503, coreColor: 16777215, coreWidth: 0.7, sweepMs: 120, trailDelayMs: 15, decayMs: 110 };
 
@@ -212,7 +218,7 @@ function burst(ctx: EffectContext, c: BurstConfig, sprites: Frame[], origin: Ori
     sample(ms) {
       const t = clamp01((ms - startMs) / c.durationMs), out = 1 - (1 - t) ** 3, opacity = ms < startMs || !ctx.visible(origin) ? 0 : (1 - t) ** 2;
       for (const { fx, dx, dy } of parts) {
-        Object.assign(fx, { x: origin.x, y: origin.y, xOffset: origin.offsetX + dx * out, yOffset: origin.offsetY + dy * out, opacity });
+        Object.assign(fx, { x: origin.x, y: origin.y, xOffset: origin.offsetX + dx * out, yOffset: origin.offsetY + dy * out - (c.fall ?? 0) * t * t, opacity });
         fx.draw();
       }
     },
@@ -547,6 +553,18 @@ export const cassiBlueBlast = shot('cassi-blue-blast', CASSI_BLUE, true, true);
 export const cassiStunWave = shot('cassi-stun-wave', CASSI_STUN_WAVE, false, true, 3);
 /** Tavi's stun: a sleep arrow lobbed onto the target. */
 export const taviSleepArrow = shot('tavi-sleep-arrow', TAVI_SLEEP_ARROW, true, false);
+
+// The visualiser's ranged basic attacks; melee ones lunge (effects.ts's MELEE_RAM).
+export const stellarStars = shot('stellar-star', STELLAR_STARS, false, true);
+export const cassiPurpleBlast = shot('cassi-purple-blast', CASSI_PURPLE, true, true);
+export const taviArrow = shot('tavi-arrow', TAVI_ARROW, true, false);
+export const vesperFeather = shot('vesper-vale-feather', VESPER_FEATHER, true, false);
+export const willowWisps = shot('willow-gold-wisp', WILLOW_WISPS, false, true);
+/** Prism's: a bolt of lightning, then crystal sparks falling from the target. */
+export const prismBolt: UnitEffect = (ctx, origin, target) => {
+  const bolt = lightning(ctx, PRISM_LIGHTNING, origin, target);
+  return combine([bolt, burst(ctx, PRISM_SPARKS, withTrail(ctx, 'prism-crystal-barrage').trail.sprites, target, bolt.impactMs)], bolt.impactMs);
+};
 
 /** The visualiser's `Ts`: a beam onto the target, which bursts into the spell's sparks. */
 const beamSpell = (c: BeamConfig, sparks: string): UnitEffect => (ctx, origin, target) => combine([

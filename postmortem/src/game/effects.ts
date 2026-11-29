@@ -21,6 +21,8 @@ export const PRISM_BARRAGE = {
 };
 /** The visualiser's `dashMotion`: a straight 90 ms slide leaving fading afterimages. */
 export const DASH_MOTION = { durationMs: 90, trailIntervalMs: 15, trailLifetimeMs: 180, trailOpacity: 0.4 };
+/** The visualiser's `meleeRam`, every melee basic attack: a lunge `distance` of the way to the target and back. */
+export const MELEE_RAM = { distance: 0.7, impactMs: 90, returnMs: 75 };
 /** The visualiser's hit shake on a damaged unit (its `impactShake*` settings). */
 export const IMPACT_SHAKE = { durationMs: 280, amplitude: 0.45, minDamageFraction: 0.14, startHz: 12, endHz: 26 };
 

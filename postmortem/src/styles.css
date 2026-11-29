@@ -29,10 +29,6 @@ body { color: var(--ink); font-family: var(--serif); -webkit-font-smoothing: ant
 .loading span { animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 
-.hud { position: fixed; left: calc(28 * var(--px)); top: calc(22 * var(--px)); pointer-events: none; }
-.title { font-size: calc(26 * var(--px)); font-weight: 600; letter-spacing: 0.02em; }
-.title span { font-size: calc(16 * var(--px)); color: var(--gold); font-weight: 500; }
-.keys { margin-top: calc(4 * var(--px)); font-family: var(--pixel); font-size: calc(10 * var(--px)); letter-spacing: 0.06em; opacity: 0.55; }
 
 /* At 13% up, unless that would overlap the ability bar (its height, plus the bar's own gap). */
 .prompt {
@@ -95,7 +91,6 @@ kbd {
   --card: clamp(calc(80 * var(--px)), min(calc((96vw - 5 * 18 * var(--px)) / 6), calc((86vh - 230 * var(--px)) / 2.5)), calc(156 * var(--px)));
 }
 .champ-title { font-family: var(--pixel); font-size: calc(15 * var(--px)); letter-spacing: 0.14em; color: var(--gold); text-transform: uppercase; }
-.champ-keys { font-family: var(--pixel); font-size: calc(10 * var(--px)); letter-spacing: 0.06em; opacity: 0.55; }
 .champ-grid {
   display: grid; grid-template-columns: repeat(6, var(--card)); gap: calc(36 * var(--px)) calc(18 * var(--px));
   animation: pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2);

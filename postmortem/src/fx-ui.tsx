@@ -40,8 +40,7 @@ export function TitleCard({ status, onOpen, onDone }: { status: string | null; o
         <div className="tc-kicker">Cambridge Battlecode · Autumn 2026 · Champions</div>
         <h1 className="tc-name">Pantheon</h1>
         <div className="tc-rule"><i /><b /><i /></div>
-        <div className="tc-sub">A postmortem, told on foot</div>
-        <div className={`tc-press${ready ? ' ready' : ''}`}>{status ?? 'Press any key'}</div>
+        <div className="tc-sub">{status ?? 'PRESS ANY KEY'}</div>
       </div>
     </div>
   );
