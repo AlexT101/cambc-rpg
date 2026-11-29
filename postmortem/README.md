@@ -88,7 +88,7 @@ Code: `world.ts`.
 
 | Place | Theme | `?at=` |
 | --- | --- | --- |
-| Start islet, by Tavi (for now the default start is below the coliseum's door: `TEST_START` in `Game.ts`) | meadow | 90,115 |
+| Start islet, by Tavi | meadow | 90,115 |
 | The coliseum's door | meadow | 118,68 |
 | The museum's door, in the meadow south of the altar | meadow | 80,87 |
 | The war room's door, in the south-east meadow between the chasm and the coast | meadow | 124,86 |

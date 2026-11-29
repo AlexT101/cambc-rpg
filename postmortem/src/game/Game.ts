@@ -39,8 +39,6 @@ const VIEW_TILES = 11;
 /** Sight is a circle, closer than the game's 17-tile square, so the fog shows on screen. */
 const SIGHT_RADIUS = 7.5;
 const STEP_MS = 200;
-/** TEMPORARY, for testing the coliseum: start below its door rather than on the start islet. `null` restores the islet. */
-const TEST_START: Point | null = { x: 118, y: 70 };
 /** How dark the shadow under a body's feet is. */
 const FOOT_ALPHA = 0.32;
 /** Seconds per breath for creatures standing still. */
@@ -369,7 +367,7 @@ export class Game {
     }
     this.groupCamps();
     const at = params.get('at')?.split(',').map(Number);
-    this.tile = at?.length === 2 && this.world.walkable(at[0], at[1]) ? { x: at[0], y: at[1] } : { ...(TEST_START ?? this.world.start) };
+    this.tile = at?.length === 2 && this.world.walkable(at[0], at[1]) ? { x: at[0], y: at[1] } : { ...this.world.start };
     this.spawn = { ...this.tile };
     this.player = this.addUnit('prism', this.tile.x, this.tile.y);
     if (params.get('boss') !== '0') this.makeBoss(this.outdoor);
