@@ -7,20 +7,22 @@ import type { LandMask } from '../landmask';
 import type { Entity, World } from '../world';
 
 /**
- * Experimental effects, each behind its own `?fx=` flag (`?fx=all` for every one). With no flag the game builds
+ * Experimental effects, each behind its own `?fx=` flag (`?fx=all` for every one but the title card). With no flag the game builds
  * none of them and renders as before. Each lives in its own module so it can be taken or left alone.
  */
 export const FX_NAMES = [
-  'stars', 'deep', 'debris', 'ambient', 'birds', 'dust', 'rustle', 'glow', 'glints', 'impact', 'idle', 'shafts',
-  'fogedge', 'grade', 'vignette',
+  'deep', 'debris', 'ambient', 'birds', 'dust', 'rustle', 'glow', 'glints', 'impact', 'idle', 'shafts',
+  'fogedge', 'grade',
   // DOM effects, read by App.tsx.
   'title', 'frames',
 ] as const;
 export type FxName = (typeof FX_NAMES)[number];
+const OPT_IN = new Set<FxName>(['title']);
 
 export function parseFx(search = location.search): Set<FxName> {
   const raw = new URLSearchParams(search).get('fx')?.split(',').map(s => s.trim().toLowerCase()) ?? [];
-  if (raw.includes('all')) return new Set(FX_NAMES.filter(n => !raw.includes(`-${n}`)));
+  // `all` leaves out the opt-in ones (the title card, which gets in the way of testing) unless they're named too.
+  if (raw.includes('all')) return new Set(FX_NAMES.filter(n => !raw.includes(`-${n}`) && (!OPT_IN.has(n) || raw.includes(n))));
   return new Set(FX_NAMES.filter(n => raw.includes(n)));
 }
 
@@ -94,7 +96,6 @@ type Factory = (host: FxHost) => FxModule;
 /** Builds the enabled in-canvas effects, in a fixed order so layers stack the same way whatever the flag order. */
 export async function createFx(names: Set<FxName>, host: FxHost): Promise<FxModule[]> {
   const loaders: Partial<Record<FxName, () => Promise<Factory>>> = {
-    stars: async () => (await import('./stars')).stars,
     deep: async () => (await import('./deep')).deep,
     debris: async () => (await import('./debris')).debris,
     ambient: async () => (await import('./ambient')).ambient,
@@ -108,7 +109,6 @@ export async function createFx(names: Set<FxName>, host: FxHost): Promise<FxModu
     shafts: async () => (await import('./shafts')).shafts,
     fogedge: async () => (await import('./fogedge')).fogEdge,
     grade: async () => (await import('./grade')).grade,
-    vignette: async () => (await import('./vignette')).vignette,
   };
   const out: FxModule[] = [];
   for (const name of FX_NAMES) {

@@ -23,19 +23,19 @@ export function birds(host: FxHost): FxModule {
   layer.mask = mask;
   const frames: Texture[] = FRAMES.map(rows => pixelTexture(11, 5, img => rows.forEach((r, y) => [...r].forEach((c, x) => c === 'x' && setPixel(img, x, y, 0x000000)))));
   let flock: { birds: Bird[]; x: number; y: number; vx: number; vy: number; age: number } | null = null;
-  let wait = 3;
+  let wait = 6;
 
   return {
     update(f: FxFrame) {
       if (!flock) {
         wait -= f.dt;
         if (wait > 0) return;
-        wait = 9 + Math.random() * 10;
+        wait = 16 + Math.random() * 14;
         // Enters from the west or east edge of the view, heading across it on a slight diagonal.
         const v = f.view, dir = Math.random() < 0.5 ? 1 : -1;
         const speed = B * (3.2 + Math.random());
         const y = v.y0 + (0.2 + Math.random() * 0.6) * (v.y1 - v.y0);
-        const n = 3 + Math.floor(Math.random() * 4);
+        const n = 2 + Math.floor(Math.random() * 4);
         const list: Bird[] = [];
         for (let i = 0; i < n; i++) {
           const s = new Sprite(frames[0]);

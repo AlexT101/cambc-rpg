@@ -60,7 +60,7 @@ export function glints(host: FxHost): FxModule {
         if (u.x < v.x0 || u.x > v.x1 || u.y < v.y0 || u.y > v.y1) continue;
         src.next -= f.dt;
         if (src.next > 0) continue;
-        src.next = 0.7 + Math.random() * 2.2;
+        src.next = 1.4 + Math.random() * 3;
         if (!host.visible(Math.floor(u.x / B), Math.floor(u.y / B))) continue;
         const [px, py] = src.points[Math.floor(Math.random() * src.points.length)];
         const s = new Sprite(src.frames[0]);

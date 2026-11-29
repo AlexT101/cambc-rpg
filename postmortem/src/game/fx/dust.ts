@@ -8,8 +8,8 @@ import { snap, stepped } from './pixel';
 interface Puff { s: Sprite; x: number; y: number; vx: number; vy: number; age: number; life: number; grow: number; base: number }
 
 /**
- * Dust kicked up at the heels: a couple of the visualiser's smoke puffs (from its gem-dump spell) on each step,
- * tinted to the ground's dusty dirt; a ring of them where a dash sets off and lands. None in bushes.
+ * Dust kicked up by a dash: a ring of the visualiser's smoke puffs (from its gem-dump spell) where it sets off and
+ * lands, tinted to the ground's dusty dirt. None in bushes.
  */
 export function dust(host: FxHost): FxModule {
   const { world, atlases } = host;
@@ -46,13 +46,8 @@ export function dust(host: FxHost): FxModule {
   };
 
   return {
-    move(from: Point, to: Point, kind: MoveKind) {
-      if (inBush(from)) return;
-      if (kind === 'dash') return burst(from, 6, 1.1, 0.55);
-      // Kicked back, away from the direction of travel.
-      const dx = Math.sign(to.x - from.x), dy = Math.sign(to.y - from.y);
-      for (let i = 0; i < 2; i++)
-        puff(from.x - dx * B * 0.12 + (Math.random() - 0.5) * B * 0.2, from.y - dy * B * 0.05, -dx * B * (0.4 + Math.random() * 0.3), -B * 0.25 - dy * B * 0.2, 0.42 + Math.random() * 0.14);
+    move(from: Point, _to: Point, kind: MoveKind) {
+      if (kind === 'dash' && !inBush(from)) burst(from, 6, 1.1, 0.55);
     },
     land(at: Point, kind: MoveKind) {
       if (kind === 'dash' && !inBush(at)) burst(at, 7, 1.3, 0.6);

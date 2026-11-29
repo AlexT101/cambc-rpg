@@ -40,7 +40,7 @@ export function rustle(host: FxHost): FxModule {
       }
     }
     const theme = world.islandAt(t.x + 0.5, t.y + 0.5).theme;
-    const n = 3 + Math.floor(Math.random() * 3 * power);
+    const n = 1 + Math.floor(Math.random() * 2.5 * power);
     for (let i = 0; i < n; i++) {
       const c = mixColor(theme.bushTintMin, theme.bushTintMax, Math.random()), s = dot(mixColor(c, theme.bushBase, 0.25), Math.random() < 0.3 ? 2 : 1);
       layer.addChild(s);

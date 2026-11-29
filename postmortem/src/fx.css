@@ -1,7 +1,5 @@
 /* Styles for the ?fx= experiments, each scoped under its body class so nothing applies without the flag. */
 
-/* vignette: the pixel vignette drawn in the canvas replaces the smooth CSS one. */
-.fx-vignette .vignette { display: none; }
 
 /* ---------------------------------------------------------------- frames
  * Pixel-art panels: a 9-slice of 2 px pixels (outline, gold, inner shadow) with notched corners and a lit stud in

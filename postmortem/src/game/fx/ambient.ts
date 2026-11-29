@@ -63,13 +63,13 @@ export function ambient(host: FxHost): FxModule {
   const drop = pixelTexture(1, 4, img => { setPixel(img, 0, 0, 0x7191ae, 140); setPixel(img, 0, 1, 0xb2cce3, 200); setPixel(img, 0, 2, 0xe2ecf5, 230); setPixel(img, 0, 3, 0xf4f8fb, 255); });
   const flake2 = pixelTexture(2, 2, img => { for (let i = 0; i < 4; i++) setPixel(img, i & 1, i >> 1, 0xffffff, i === 0 ? 255 : 150); });
   const specs: Record<Kind, Spec> = {
-    firefly: { rate: 0.016, life: [4, 8], land: true, textures: [firefly], glow: true },
-    pollen: { rate: 0.02, life: [5, 9], textures: specks([0xe6e8b8, 0xd9cc8c, 0xc9d6a0]) },
-    dust: { rate: 0.035, life: [3, 6], textures: specks([0xe7d295, 0xf1e3b0, 0x9b8058]) },
-    leaf: { rate: 0.035, life: [5, 8], textures: [], weather: true },
-    snow: { rate: 0.12, life: [5, 8], textures: [...specks([0xffffff, 0xeef3f8, 0xdfe8f0]), flake2, flake2], weather: true },
-    petal: { rate: 0.016, life: [5, 8], textures: [], weather: true },
-    drizzle: { rate: 0.16, life: [0.8, 1.2], textures: [drop], weather: true },
+    firefly: { rate: 0.01, life: [4, 8], land: true, textures: [firefly], glow: true },
+    pollen: { rate: 0.012, life: [5, 9], textures: specks([0xe6e8b8, 0xd9cc8c, 0xc9d6a0]) },
+    dust: { rate: 0.022, life: [3, 6], textures: specks([0xe7d295, 0xf1e3b0, 0x9b8058]) },
+    leaf: { rate: 0.022, life: [5, 8], textures: [], weather: true },
+    snow: { rate: 0.075, life: [5, 8], textures: [...specks([0xffffff, 0xeef3f8, 0xdfe8f0]), flake2, flake2], weather: true },
+    petal: { rate: 0.01, life: [5, 8], textures: [], weather: true },
+    drizzle: { rate: 0.1, life: [0.8, 1.2], textures: [drop], weather: true },
   };
   const motes: Mote[] = [];
   const carry = new Map<Kind, number>();
