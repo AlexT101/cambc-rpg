@@ -209,22 +209,25 @@ export function despeckle(labels: Int32Array, w: number, h: number, min: number,
     cluster.length = 0;
     stack.push(start);
     seen[start] = 1;
+    // The 8 neighbours in rows north to south, each west to east, the order the clusters' votes depend on.
     while (stack.length) {
-      const i = stack.pop()!, x = i % w, y = (i / w) | 0;
+      const i = stack.pop()!, y = (i / w) | 0, x = i - y * w;
       cluster.push(i);
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const nx = x + dx, ny = y + dy, j = ny * w + nx;
-        if ((dx || dy) && nx >= 0 && ny >= 0 && nx < w && ny < h && !seen[j] && labels[j] === label) { seen[j] = 1; stack.push(j); }
+      const x0 = x > 0 ? -1 : 0, x1 = x < w - 1 ? 1 : 0;
+      for (let dy = y > 0 ? -1 : 0, dy1 = y < h - 1 ? 1 : 0; dy <= dy1; dy++) for (let dx = x0; dx <= x1; dx++) {
+        const j = i + dy * w + dx;
+        if (!seen[j] && labels[j] === label) { seen[j] = 1; stack.push(j); }
       }
     }
     if (cluster.length >= min || keep(label)) continue;
     const votes = new Map<number, number>();
+    const vote = (l: number) => { if (l !== label && l >= 0) votes.set(l, (votes.get(l) ?? 0) + 1); };
     for (const i of cluster) {
-      const x = i % w, y = (i / w) | 0;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nx = x + dx, ny = y + dy, l = labels[ny * w + nx];
-        if (nx >= 0 && ny >= 0 && nx < w && ny < h && l !== label && l >= 0) votes.set(l, (votes.get(l) ?? 0) + 1);
-      }
+      const y = (i / w) | 0, x = i - y * w;
+      if (x + 1 < w) vote(labels[i + 1]);
+      if (x > 0) vote(labels[i - 1]);
+      if (y + 1 < h) vote(labels[i + w]);
+      if (y > 0) vote(labels[i - w]);
     }
     let best = -1, most = 0;
     for (const [l, n] of votes) if (n > most) { most = n; best = l; }

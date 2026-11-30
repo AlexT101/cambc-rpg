@@ -100,11 +100,13 @@ function bakeWash(facing: Uint8Array, lights: { x: number; y: number; z: number;
   const c = document.createElement('canvas');
   c.width = AW; c.height = AH;
   const g = c.getContext('2d')!, img = g.createImageData(AW, AH), d = img.data, steps = 18, color = FIRE_DEEP.map((v, k) => (v + FIRE_HOT[k]) / 2);
+  // A lantern reaches no pixel further from it across than its reach, as a distance is no less than that.
+  const near = Array.from({ length: AW }, (_, x) => lights.filter(l => Math.abs(x - l.x) <= LANTERN.reach));
   for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) {
     const j = (y * AW + x) * 4;
     d[j + 3] = 255;
     let v = 0;
-    for (const l of lights) {
+    for (const l of near[x]) {
       // On a face the light falls off up and down it; on the floor, foreshortened north to south.
       const dy = facing[y * AW + x] ? (y - l.y) * 0.9 : (y - l.y - l.z) * 1.3, dist = Math.hypot(x - l.x, dy);
       if (dist > LANTERN.reach) continue;

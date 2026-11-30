@@ -131,14 +131,18 @@ function bakeWash(art: HallArt, lights: Light[]): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = CW; c.height = CH;
   const ctx = c.getContext('2d')!, img = ctx.createImageData(CW, CH), d = img.data, steps = 22;
+  // A light reaches no pixel further from it across than its reach, as a distance is no less than that.
+  const near = Array.from({ length: CW }, (_, px) => lights.filter(l => Math.abs(l.x - px) <= l.reach));
   for (let sy = 0; sy < CH; sy++) for (let px = 0; px < CW; px++) {
     const i = sy * CW + px, j = i * 4, gy = art.groundY[i];
     d[j + 3] = 255;
     if (gy < 0) continue;
     const z = art.z[i], top = art.top[i];
     let r = 0, g = 0, b = 0;
-    for (const l of lights) {
-      const dx = l.x - px, dy = l.gy - gy, dz = l.z - z, high = l.z > 300, dist = high ? Math.hypot(dx, dy) : Math.hypot(dx, dy, dz);
+    for (const l of near[px]) {
+      const dy = l.gy - gy;
+      if (Math.abs(dy) > l.reach) continue;
+      const dx = l.x - px, dz = l.z - z, high = l.z > 300, dist = high ? Math.hypot(dx, dy) : Math.hypot(dx, dy, dz);
       if (dist > l.reach) continue;
       const fall = (1 / (1 + (dist / l.half) ** 2)) * smooth((l.reach - dist) / (l.reach * 0.35));
       const turn = high ? 0.75 + 0.25 * top : 0.5 + 0.5 * Math.max(0, (top ? dz : dy) / (dist || 1));
