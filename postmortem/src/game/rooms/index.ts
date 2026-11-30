@@ -12,6 +12,7 @@ import { buildLab, labBuilding, labWorld } from './lab';
 import { buildMuseum, museumBuilding, museumWorld } from './museum';
 import { signpostBuilding } from './signpost';
 import { buildWarRoom, warRoomBuilding, warRoomWorld } from './warroom';
+import { buildWorkshop, workshopBuilding, workshopWorld } from './workshop';
 
 export interface Point { x: number; y: number }
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -127,6 +128,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   lab: { world: labWorld, build: buildLab },
   hall: { world: hallWorld, build: buildHall },
   arena: { world: arenaWorld, build: buildArena },
+  workshop: { world: workshopWorld, build: buildWorkshop },
 };
 
 /** Buildings drawn in place of a character sprite, by `Entity.sprite`: a body sorted with the sprites and a ground shadow. */
@@ -138,4 +140,5 @@ export const BUILDINGS: Record<string, (e: Entity) => { body: Container; shadow:
   lab: labBuilding,
   signpost: signpostBuilding,
   arena: arenaHatch,
+  workshop: workshopBuilding,
 };

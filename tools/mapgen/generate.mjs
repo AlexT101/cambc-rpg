@@ -1658,58 +1658,99 @@ export function sampleSpec(rng, preset, overrides = {}) {
 // The calibration generate() uses unless overrides.calib says otherwise (1: the 2026-10-30 one, as it was).
 export const CALIB = 2;
 
-export function generate(preset, seed, overrides = {}, attempts = 40) {
+// `trace`, if given, is told of each stage of each attempt as it starts, with the grid as the stages before left it:
+// trace(stage, { attempt, spec, g }), and trace('fail', { ..., message }) or trace('done', ...) at its end. It only
+// reads, so it changes nothing generated (postmortem/'s workshop paints the stages from it).
+export function generate(preset, seed, overrides = {}, attempts = 40, trace = null) {
   const { calib = CALIB, ...rest } = overrides;
   overrides = calib >= 2 ? { ...rest, calib } : rest;
   let last;
   for (let attempt = 0; attempt < attempts; attempt++) {
     const rng = makeRng(`${preset}:${seed}:${attempt}`), spec = sampleSpec(rng, preset, overrides);
+    let g = null;
+    const at = trace ? stage => trace(stage, { attempt, spec, g }) : () => {};
     try {
-      const g = new Grid(spec.width, spec.height, spec.symmetry);
+      at('spec');
+      g = new Grid(spec.width, spec.height, spec.symmetry);
       g.picks = spec.picks;
       if (spec.design) {
+        at('design');
         DESIGN_FNS[spec.design](g, rng, spec);
+        at('prune');
         pruneBushes(g, 3, spec.max_bush_clusters);
         // Nothing after the design makes a tile walkable, so its reach on foot bounds the final map's (gate):
         // failing now skips the placement (atoll and archipelago failed most attempts here, 2026-10-29).
+        at('reach');
         if (Math.round(1000 * spawnFields(g, null, 0, 'A').dA.reduce((n, d) => n + (d >= 0), 0) / g.t.length) / 1000 < spec.min_reach)
           throw new GenFail('walkable and reachable area too small');
+        at('sites');
         placeSites(g, rng, spec);
+        at('altars');
         if (spec.altars) placeAltars(g, rng, spec);
+        at('camps');
         placeCamps(g, rng, spec);
+        at('seal');
         sealPockets(g);
-        return finish(g, preset, seed, attempt, overrides, spec);
+        at('evaluate');
+        g = finish(g, preset, seed, attempt, overrides, spec);
+        at('done');
+        return g;
       }
+      at('shape');
       g.mask = shapeMask(g, rng, spec);
+      at('terrain');
       TERRAIN[spec.terrain](g, rng, spec);
       const barrier = spec.border_clear && spec.winding ? new Uint8Array(g.t.length) : null;
+      at('barriers');
       if (spec.winding) barriers(g, rng, spec, barrier);
+      at('mask');
       if (g.mask) applyMask(g, g.mask, spec);
+      at('holes');
       holes(g, rng, spec);
+      at('despeckle');
       despeckle(g);
+      at('border');
       if (spec.border_clear && !g.mask && spec.holes !== 'moat') clearBorder(g, barrier);
+      at('bushes');
       bushes(g, rng, spec);
+      at('mirror');
       g.symmetrize();
+      at('tidy');
       if (spec.unleak || spec.unnarrow) tidy(g, spec);
+      at('reserve');
       if (spec.shared_gems || spec.shared_big) reserveShared(g, rng, spec);
+      at('prune');
       pruneBushes(g, 4, spec.max_bush_clusters);
+      at('spawn');
       if (spec.spawn_mode) placeSpawnMode(g, rng, spec); else placeSpawn(g, rng, spec);
       // Paradigms drawn around the spawns (paradigms.mjs); no other preset sets post_spawn.
+      at('post_spawn');
       if (spec.post_spawn) { PARADIGMS.POST_SPAWN[spec.post_spawn](g, rng, spec); if (spec.unleak || spec.unnarrow) tidy(g, spec); }
+      at('connect');
       connect(g, rng, spec);
+      at('vaults');
       placeVaults(g, rng, spec);
+      at('altars');
       placeAltars(g, rng, spec);
       if (spec.need_shared_altar && !g.t.some((k, i) => k === ALTAR && g.mirror(i) === i)) throw new GenFail('no shared altar');
+      at('camps');
       placeCamps(g, rng, spec);
       if (spec.shared_camp && !sideGroups(g).shared.length) throw new GenFail('shared camp did not fit');
       // dash_cuts: hole lines across narrow passages, a dash's shortcut (and now and then the only way in).
+      at('dash_cuts');
       if (spec.dash_cuts && gaps(g, rng, rng.int(1, 4))) { g.access = LEVELS[Math.max(LEVELS.indexOf(g.access ?? 'walk'), Math.min(1, naturalAccess(g)))]; if (g.access !== 'walk' && !stillConnected(g)) throw new GenFail('dash cuts sealed an objective'); }
+      at('unleak');
       if (spec.unleak) tidy(g, { unleak: true }, g.vaults, true);
+      at('seal');
       sealPockets(g);
-      return finish(g, preset, seed, attempt, overrides, spec);
+      at('evaluate');
+      g = finish(g, preset, seed, attempt, overrides, spec);
+      at('done');
+      return g;
     } catch (e) {
       if (!(e instanceof GenFail)) throw e;
       last = e.message;
+      if (trace) trace('fail', { attempt, spec, g, message: e.message });
     }
   }
   throw new GenFail(`${preset}:${seed} failed after ${attempts} attempts (last: ${last})`);

@@ -5,11 +5,12 @@ import { chromium } from 'playwright-core';
 
 const [query = '', prefix = 'shot', ...moves] = process.argv.slice(2);
 const browser = await chromium.launch({ channel: 'chrome', args: (process.env.SWIFTSHADER ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=d3d11', '--enable-gpu']).concat(['--ignore-gpu-blocklist']) });
-// MOBILE=390x844 emulates a touch-only phone of that viewport (at 3x density), where the game shows its backdrop.
+// MOBILE=390x844 emulates a touch-only phone of that viewport (at 3x density), where the game shows its backdrop;
+// VIEW=1600x900 sets a desktop viewport other than 1440 by 900.
 const phone = process.env.MOBILE?.split('x').map(Number);
 const page = await browser.newPage(phone
   ? { viewport: { width: phone[0], height: phone[1] }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
-  : { viewport: { width: 1440, height: 900 } });
+  : { viewport: process.env.VIEW ? { width: +process.env.VIEW.split('x')[0], height: +process.env.VIEW.split('x')[1] } : { width: 1440, height: 900 } });
 page.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/GPU stall/.test(m.text())) console.log(`[${m.type()}]`, m.text()); });
 page.on('requestfailed', r => console.log('[requestfailed]', r.url()));
 page.on('response', r => { if (r.status() >= 400) console.log('[http', r.status() + ']', r.url()); });

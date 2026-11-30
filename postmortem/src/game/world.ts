@@ -601,6 +601,9 @@ function glacier(w: World, isl: Island, seed: number) {
   camp('wolf', r.x0 + W * 0.14, r.y0 + H * 0.45, [[0, 0], [1, 0], [1, 1]]);
   camp('gold-cluster', r.x0 + W * 0.55, r.y0 + H * 0.62, [[0, 0], [0, 1]]);
   camp('gem-cluster', F.x, F.y, [[0, 0], [1, 0], [-1, 0]]);
+  // The painter's workshop, on open ice west of the watchtower, its door facing south. Placed last, so nothing laid
+  // out before it moves.
+  building(w, 'workshop', tx - 13, ty - 3, 4, 3, { label: 'Workshop', door: 'workshop' });
 }
 
 /**

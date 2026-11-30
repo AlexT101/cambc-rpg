@@ -27,6 +27,16 @@ import { bannerCloth, bannerRod, crossRod, SILVER, standardCloth } from './rooms
 import { plinth as hallPlinth, standingBrazier, torchere } from './rooms/hall';
 import { AX as HALL_AX, paintHall } from './rooms/hallart';
 import { markerArt } from './marker';
+import {
+  canvasBack, chartSheet, easelBack, easelClamp, easelLedge, giltFrame, hearthFire, lectern, paintStudio, plaque as studioPlaque,
+  rosette,
+} from './rooms/studio';
+import { paintStudioHouse } from './rooms/studiohouse';
+import {
+  armchair, brushJar, candle, canvasFront, cat, curtains, fern, hungPlant, logBasket, monstera, plantStand, readingLamp, sideTable,
+  snakePlant, spiderPlant, succulent, taboret, worktable,
+} from './rooms/studio-props';
+import { Board } from './workshop/board';
 
 /**
  * The art we paint in code, rendered and checked against the rules in `pixelart.ts`: `scripts/art.mjs` runs it in
@@ -247,6 +257,47 @@ export function auditArt(atlases: Atlases): Piece[] {
         'line doubles': doubles(img, CONCRETE[5]), gaps: pieces(img, CONCRETE[1]) - 1,
       },
     });
+  }
+
+  // The workshop: its studio (no box, so no mirror check), its house outside, the easel and the furniture, the
+  // plants, the fire, the sign.
+  const studio = image(paintStudio().base), sSpots = orphans(studio);
+  out.push({ name: 'workshop', image: studio, spots: sSpots, checks: { orphans: sSpots.length } });
+  const studioHouse = paintStudioHouse().body.image(), shSpots = orphans(studioHouse);
+  out.push({ name: 'workshop house', image: studioHouse, spots: shSpots, checks: { orphans: shSpots.length } });
+  prop('easel', easelBack());
+  prop('easel ledge', easelLedge(65), false);
+  prop('easel clamp', easelClamp(), false);
+  for (const b of ['ladder', 'paradigms', 'designed'] as const) prop(`lectern ${b}`, lectern(b), false);
+  prop('worktable', worktable().r, false);
+  prop('brush jar', brushJar(1), false);
+  prop('taboret', taboret().r, false);
+  prop('plant stand', plantStand(24).r, false);
+  prop('monstera', monstera(3, 0.6), false);
+  prop('fern', fern(2), false);
+  prop('snake plant', snakePlant(8), false);
+  prop('spider plant', spiderPlant(1), false);
+  ([0, 1, 2] as const).forEach(k => prop(`succulent ${k}`, succulent(k), false));
+  for (const k of ['spider', 'fern', 'pothos'] as const) prop(`hanging ${k}`, hungPlant(k, 4, 30).r, false);
+  prop('canvas back', canvasBack(44, 52));
+  prop('canvas front', canvasFront(30, 24, 2), false);
+  prop('reading lamp', readingLamp().r);
+  prop('candle', candle(11).r, false);
+  prop('log basket', logBasket().r, false);
+  hearthFire(8).slice(0, 2).forEach((r, n) => prop(`hearth fire ${n}`, r, false));
+  prop('armchair', armchair().r, false);
+  prop('side table', sideTable().r, false);
+  prop('sleeping cat', cat(0, 0), false);
+  prop('curtains', curtains(0), false);
+  prop('rosette', rosette(), false);
+  prop('studio plaque', studioPlaque());
+  prop('gilt frame', giltFrame(30, 30));
+  prop('chart', chartSheet([1.34, 0.27, 0.91, 0.15, 0.47, -0.1, 0.37, -0.04], 12, true), false);
+  {
+    const board = new Board();
+    board.show(['CHOOSING SPEC…', '49×39 ROTATIONAL'], 'amber', 0);
+    board.update(10);
+    out.push({ name: 'sign', image: image(board.canvas), checks: {} });
   }
 
   const ring = channelPixels(0.4), img = new ImageData(ring.w, ring.h);
