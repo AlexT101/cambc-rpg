@@ -416,7 +416,8 @@ export class FogOfWar {
     const x = this.ux0, y = this.uy0, w = this.ux1 - this.ux0 + 1, h = this.uy1 - this.uy0 + 1;
     this.ux0 = this.uy0 = 0;
     this.ux1 = this.uy1 = -1;
-    if (!gl) { this.maskSource.update(); return; }
+    // A rect of a wider buffer needs WebGL2's row length and source offset; elsewhere (WebGPU, WebGL1) it goes whole.
+    if (!gl || r.context?.webGLVersion !== 2) { this.maskSource.update(); return; }
     // One byte a texel: rows needn't be padded to 4.
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     // Bound through Pixi, on a unit it then knows holds the mask.
