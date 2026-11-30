@@ -151,17 +151,18 @@ kbd {
 .tp-menu {
   position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(5, 6, 9, 0.66); animation: fade 0.2s ease-out;
-  /* The UI's scale, but only as far up as the column still fits (about 470 px tall at scale 1). */
-  --px: min(calc(1px * var(--ui)), max(1px, calc(88vh / 470)));
+  /* The UI's scale, but only as far up as the column still fits (about 490 px tall at scale 1). */
+  --px: min(calc(1px * var(--ui)), max(1px, calc(88vh / 490)));
 }
 .tp-list {
-  display: flex; flex-direction: column; gap: calc(30 * var(--px)); width: calc(330 * var(--px));
+  display: flex; flex-direction: column; gap: calc(20 * var(--px)); width: calc(330 * var(--px));
   animation: pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
-.tp-section { display: flex; flex-direction: column; gap: calc(16 * var(--px)); }
+/* Places 10 apart, so a focused one's outer ring (9 out) stays clear of its neighbours. */
+.tp-section { display: flex; flex-direction: column; gap: calc(10 * var(--px)); }
 /* A heading between two rules, as the title card's. */
 .tp-head {
-  display: flex; align-items: center; gap: calc(12 * var(--px));
+  display: flex; align-items: center; gap: calc(12 * var(--px)); margin-bottom: calc(2 * var(--px)); line-height: 1;
   font-family: var(--pixel); font-size: calc(13 * var(--px)); letter-spacing: 0.16em; color: var(--gold); text-transform: uppercase;
   text-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 #0d0e12;
 }
@@ -170,7 +171,7 @@ kbd {
 }
 .tp-item {
   position: relative; display: block; width: 100%; margin: 0; cursor: pointer;
-  padding: calc(11 * var(--px)) calc(16 * var(--px)) calc(10 * var(--px)); text-align: center; background: var(--panel);
+  padding: calc(9 * var(--px)) calc(16 * var(--px)) calc(8 * var(--px)); line-height: 1; text-align: center; background: var(--panel);
   border: calc(2 * var(--px)) solid var(--gold-dim);
   box-shadow: 0 0 0 calc(4 * var(--px)) rgba(0, 0, 0, 0.6), inset 0 0 0 var(--px) rgba(201, 168, 106, 0.25);
   font-family: var(--pixel); font-size: calc(13 * var(--px)); letter-spacing: 0.08em; color: var(--gold); text-transform: uppercase; white-space: nowrap;
