@@ -1,4 +1,5 @@
 import { fbm, hash, rng } from './noise';
+import { VAT_PLAQUE } from './rooms/brainvat-plaque';
 import { AUTUMN, BARREN, MEADOW, SLATE, SNOW, type Theme } from './themes';
 
 export const Tile = { Void: 0, Ground: 1, Wall: 2, Bush: 3 } as const;
@@ -205,6 +206,9 @@ export function generateWorld(seed = 7, themes: Theme[] = [MEADOW, BARREN, SNOW,
     // The theme turns over the bridge's open middle; each island's rectangle (its ground image) stretches over it.
     for (const i of [a, b]) cover(i, seam);
   }
+  // The brain in a vat, on the green where the path from the start forks, between two stands of tall grass its cables
+  // run off into. Placed last, so nothing laid out before it moves.
+  building(w, 'brainvat', heart.area.x0 + 42, heart.area.y0 + 50, 2, 2, { label: VAT_PLAQUE.label, lines: VAT_PLAQUE.lines });
   return w;
 }
 

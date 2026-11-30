@@ -11,6 +11,7 @@ import { cavePlan, paintCave, paintMouth, rubble, stalagmite } from './rooms/cav
 import { catStatue, fishStatue } from './rooms/mementos';
 import { banner, brazier, canopy, flameFrames, pennantFrames, statue, tablet, torch } from './rooms/props';
 import { signpost } from './rooms/signpost';
+import { brainFrames, gearFrames as vatGearFrames, paintVat } from './rooms/brainvat';
 import { barrel as pitBarrel, CONCRETE, crate as pitCrate, etchedArrow, hatchArt, lantern, paintPit, slateBoard, spotHousing } from './rooms/pit';
 import { paintChamber, P as WAR_P, W as WAR_W } from './rooms/chamber';
 import { guideLabel, KEEP, paintKeep, pieceArt, plate, scrollEnd, sign, tag } from './rooms/warroom';
@@ -91,6 +92,9 @@ export function auditArt(atlases: Atlases): Piece[] {
   frames('flame', flameFrames(8, 1));
   frames('torch flame', flameFrames(8, 90, 7, 10));
   frames('pennant', pennantFrames(10, TERRA));
+  prop('brain vat', paintVat(true).body);
+  frames('machine brain', brainFrames().frames);
+  frames('brain gear', vatGearFrames());
   for (const hero of ['prism', 'varg']) prop(`statue ${hero}`, statue(atlases.sprite('characters', hero, 0), 0.7).raster, false);
 
   // The museum: its rooms' plan mirrored about the nave, its front about the door, and its furniture.

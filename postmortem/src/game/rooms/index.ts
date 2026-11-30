@@ -5,6 +5,7 @@ import type { Change } from '../lab/changes';
 import type { MarkerDirection } from '../marker';
 import type { Entity, World } from '../world';
 import { arenaHatch, arenaWorld, buildArena } from './arena';
+import { brainVat } from './brainvat';
 import { buildCave, caveMouth, caveWorld } from './cave';
 import { buildColiseum, coliseumBuilding, coliseumWorld } from './coliseum';
 import { buildHall, hallWorld } from './hall';
@@ -144,4 +145,5 @@ export const BUILDINGS: Record<string, (e: Entity) => { body: Container; shadow:
   signpost: signpostBuilding,
   arena: arenaHatch,
   workshop: workshopBuilding,
+  brainvat: brainVat,
 };
