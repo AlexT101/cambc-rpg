@@ -191,14 +191,20 @@ export function paintAmphitheatre(g: Geometry, st: Style, flat = false): Painted
     const u = dx / P, v = dy / (P * k), s = cached >= 0 ? ptS[cached] : Math.max(1e-9, Math.sqrt(u * u + v * v));
     return { u, v, s, th: cached >= 0 ? ptTh[cached] : Math.atan2(v, u), sx: u / (s * P), sy: v / (s * P * k), tx: -v / (s * s * P), ty: u / (s * s * P * k) };
   };
-  /** The heightfield's `pt` per pixel, its radius and angle, for `pt(dx, dy, i)` at that pixel's own offsets. */
+  /**
+   * The heightfield's `pt` per pixel, its radius and angle, for `pt(dx, dy, i)` at that pixel's own offsets. Exact only
+   * while both loops pass the same offsets: change one call's fold or shift and change the other's with it.
+   */
   const ptS = new Float64Array(N), ptTh = new Float64Array(N);
   /** Pixels from the ring of radius r0 (outward positive), and from the ray at angle a (counter-clockwise positive). */
   const arcD = (p: Pt, r0: number) => pxDist(p.s - r0, p.sx, p.sy);
   const rayD = (p: Pt, a: number) => pxDist(-p.u * Math.sin(a) + p.v * Math.cos(a), -Math.sin(a) / P, Math.cos(a) / (P * k));
 
   // ---------------------------------------------------------------- the heightfield, west half mirrored east
-  /** The plane radius past which nothing stands: the outer ring, or a narrow yard's plinth. */
+  /**
+   * The plane radius past which nothing stands: the outer ring, or a narrow yard's plinth. Pixels past it get no angle,
+   * so anything new standing further out must widen this, or it is shaded and faceted as if at angle 0.
+   */
   const drawnR = g.cliff ? R4 : Math.max(R4, R3 + PLINTH);
   for (let gy = 0; gy < H; gy++) for (let x = 0; x < W; x++) {
     const i = gy * W + x, xf = mx.fold(x), dx = xf + 0.5 - AX, tx = dx / P;
@@ -277,7 +283,7 @@ export function paintAmphitheatre(g: Geometry, st: Style, flat = false): Painted
    * to it. A step takes it at most a column west and a row south (`east` and the row step under 1), rising `dz`: so a
    * pixel's bound is its own height, or the next steps' pixels' bounds less `dz`, whichever is higher. A ray at
    * height z meets no more stone once that bound, plus a margin for rounding, is under z. Kept per ray, as made; null
-   * for a ray that steps further, or doesn't step west or climb.
+   * for a ray that steps further, or doesn't step west or climb, which then marches its whole way, as slow as before.
    */
   const reach = new Map<{ length: number; east: number }, Float64Array | null>();
   const reachOf = (ray: { length: number; east: number }) => {
