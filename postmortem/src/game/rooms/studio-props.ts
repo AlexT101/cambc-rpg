@@ -645,6 +645,7 @@ export function candleFlames(): Raster[] {
  * A ginger tabby asleep, curled nose to tail, seen from above and in front, placed pixel by pixel: its head on the
  * west with both ears up and its eyes shut, a white muzzle and paw, its back striped, its tail wrapped round its front
  * with the tip under its chin. `breath` 0 or 1: its flank risen a pixel. `tail` 0 to 2: the tip lifting off the paw.
+ * `awake`: its eyes open, green.
  */
 const CAT = [
   '...oo....oo....................',
@@ -665,7 +666,7 @@ const CAT = [
   '.........oooooooooooooo........',
 ];
 const CAT_INK: Record<string, number> = { o: GINGER[5], e: GINGER[5], d: GINGER[4], s: GINGER[3], m: GINGER[2], l: GINGER[1], h: GINGER[0], p: 0xe9a3a0, w: LINEN[0] };
-export function cat(breath: number, tail: number): Raster {
+export function cat(breath: number, tail: number, awake = false): Raster {
   const w = CAT[0].length, h = CAT.length + 1, r = new Raster(w, h);
   for (let y = 0; y < CAT.length; y++) for (let x = 0; x < w; x++) {
     const c = CAT[y][x];
@@ -683,6 +684,15 @@ export function cat(breath: number, tail: number): Raster {
     for (const [x, y] of [[7, 14], [8, 14]]) r.set(x, y, GINGER[3]);
     const tip = tail === 1 ? [[6, 13], [7, 13]] : [[5, 12], [6, 12], [6, 13]];
     for (const [x, y] of tip) r.set(x, y, GINGER[4]);
+  }
+  // Eyes open: green almonds about a dark slit, the near one the wider.
+  if (awake) {
+    const GREEN_EYE = 0xb4d45c, LIT_EYE = 0xdcef9a, SLIT = 0x2a1810;
+    for (const x of [5, 6, 7]) r.set(x, 7, GREEN_EYE);
+    r.set(5, 7, LIT_EYE);
+    r.set(5, 8, GREEN_EYE); r.set(6, 8, SLIT); r.set(7, 8, GREEN_EYE);
+    r.set(10, 7, LIT_EYE); r.set(11, 7, GREEN_EYE);
+    r.set(10, 8, SLIT); r.set(11, 8, GREEN_EYE);
   }
   return r;
 }

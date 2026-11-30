@@ -26,8 +26,8 @@ import {
  *
  * Alive in small ways, all eased or whole-pixel: hanging plants sway in the window's draught and their shadows sway
  * with them on the floor; dust turns where the sun catches it; the fire flickers and spits embers up the flue; the
- * candles and the lamp breathe; steam curls off the tea; the cat breathes and now and then flicks its tail; the
- * loose curtain's hem stirs.
+ * candles and the lamp breathe; steam curls off the tea; the cat breathes and now and then flicks its tail, and
+ * petted, wakes a moment and purrs; the loose curtain's hem stirs.
  */
 
 /** The ambient at full share: a cool dusk, its blue near its green, so the warm lights read warm against it. */
@@ -41,12 +41,20 @@ const LAMP_AT = { x: 361, gy: 205, z: 40 };
 /** The candles on the mantel: their middles, their wax's height. */
 const CANDLES = [{ x: 428, tall: 11 }, { x: 437, tall: 7 }];
 const MANTEL_TOP = HEARTH.mantelZ[1] + 1;
+/** Ease 0 to 1, held at either end. */
+const smooth = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 
 export interface Dressing {
   update(dt: number, time: number): void;
   /** Light laid on what the easel shows, this frame: rectangles (art pixels) and how strongly they light themselves. */
-  light(rects: { x: number; y: number; w: number; h: number; a: number }[]): void;
+  /** Light these over the dark, in art pixels: a rect, or a shape's silhouette (`tex`, white where lit). */
+  light(rects: { x: number; y: number; w: number; h: number; a: number; tex?: Texture }[]): void;
+  /** Pet the cat: it wakes a moment, blinks, purrs, swishes its tail, and dozes off again. */
+  pet(time: number): void;
 }
+
+/** Where the cat lies, in tiles: the entity to pet it by. */
+export const CAT_TILES = { x: 6, y: 8, w: 2 };
 
 interface Swaying { strips: { s: Sprite; light?: Sprite[]; shadow?: Sprite; x: number; y: number; k: number; sx?: number; sy?: number }[]; phase: number; amp: number; rate: number }
 
@@ -96,7 +104,7 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   put(table, 104, 169, 169, { shade: [50, 6, 0.3] });
   put(flat(monstera(3, 0.6)), 78, 178, 178, { shade: [14, 4, 0.35] });
   // A snake plant tucked into the south-east corner.
-  put(flat(snakePlant(8)), 457, 294, 294, { shade: [9, 3, 0.35] });
+  put(flat(snakePlant(8)), 457, 286, 286, { shade: [9, 3, 0.35] });
   put(flat(canvasStack([
     { r: canvasBack(26, 36), x: 0, fwd: 0 },
     { r: canvasFront(20, 24, 31), x: 9, fwd: 3 },
@@ -108,7 +116,7 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   put(flat(fern(2, TERRA, 58)), 79, 286 - 24 - 5, 280);
 
   // ------------------------------------------------ the middle: the cat in the sun, the taboret, canvases, a snake plant
-  const catFrames = [0, 1].map(b => [0, 1, 2].map(t => cat(b, t).texture()));
+  const catFrames = [false, true].map(awake => [0, 1].map(b => [0, 1, 2].map(t => cat(b, t, awake).texture())));
   const catPiece = flat(cat(0, 0));
   const catSprite = put(catPiece, 160, 226, 226, { shade: [16, 3, 0.22] });
   put(taboret(), 200, 197, 197, { shade: [12, 4, 0.25] });
@@ -356,10 +364,33 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   const CUP = { x: 346 + 19, y: 214 - 27 - 9 };
   let nextEmber = 0, nextSteam = 0;
 
-  /** The cat: breathing slow, and now and then a flick of its tail. */
-  let flickAt = 6 + Math.random() * 6;
+  /** The cat: breathing slow, and now and then a flick of its tail; when petted, awake a moment. */
+  let flickAt = 6 + Math.random() * 6, pettedAt = -1e9;
+  const PET = 4.2;
+  /** A small heart, rose, outlined dark so it reads over the sun and the boards alike, a lit corner. */
+  const heartTex = (() => {
+    const HEART = ['.oo.oo.', 'ohpppPo', 'oppppPo', '.oppPo.', '..oPo..', '...o...'];
+    const ink: Record<string, number> = { o: 0x6e1f3a, h: 0xffd3dc, p: 0xf06a8a, P: 0xc2405f };
+    const r = new Raster(7, 6);
+    HEART.forEach((row, y) => [...row].forEach((c, x) => { if (c !== '.') r.set(x, y, ink[c]); }));
+    return r.texture();
+  })();
+  const hearts: { s: Sprite; x: number; y: number; at: number; sway: number }[] = [];
+  const CAT_HEAD = { x: 160 + 8, y: 226 - 17 };
 
   return {
+    pet(time) {
+      // Petted again while awake, it keeps purring without the hearts starting over all at once.
+      const fresh = time - pettedAt > PET - 1;
+      pettedAt = fresh ? time : time - 0.4;
+      if (!fresh) return;
+      for (let k = 0; k < 3; k++) {
+        const s = sprite(heartTex, 0, 0);
+        s.alpha = 0;
+        night.effects.addChild(s);
+        hearts.push({ s, x: CAT_HEAD.x - 3 + (k - 1) * 6, y: CAT_HEAD.y - 3 - (k % 2) * 2, at: time + 0.35 + k * 0.45, sway: k * 2.1 });
+      }
+    },
     light(list) {
       while (rects.length < list.length) {
         const l = night.lamp(Texture.WHITE);
@@ -370,8 +401,10 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
         const r = list[i];
         s.visible = !!r;
         if (!r) return;
+        const t = r.tex ?? Texture.WHITE;
+        s.texture = t;
         s.position.set(r.x, r.y);
-        s.scale.set(r.w / Texture.WHITE.width, r.h / Texture.WHITE.height);
+        s.scale.set(r.w / t.width, r.h / t.height);
         s.alpha = r.a;
       });
     },
@@ -454,15 +487,31 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
         p.s.alpha = 0.32 * Math.sin(Math.PI * t);
       }
 
-      // The cat: a breath every three and a half seconds; a tail flick now and then.
-      const breath = Math.sin((time / 3.4) * Math.PI * 2) > 0.1 ? 1 : 0;
+      // The cat: a breath every three and a half seconds; a tail flick now and then. Petted, it opens its eyes,
+      // blinks slow once, purrs (its flank fluttering a pixel), swishes its tail twice and dozes off again.
+      const pet = time - pettedAt, petting = pet < PET;
+      let breath = Math.sin((time / 3.4) * Math.PI * 2) > 0.1 ? 1 : 0;
       let tail = 0;
       const since = time - flickAt;
       if (since > 0) {
         tail = since < 0.12 ? 1 : since < 0.42 ? 2 : since < 0.56 ? 1 : 0;
         if (since > 0.6) flickAt = time + 5 + Math.random() * 9;
       }
-      catSprite.texture = catFrames[breath][tail];
+      let awake = false;
+      if (petting) {
+        awake = pet > 0.18 && !(pet > 1.5 && pet < 1.85) && pet < 3.1;
+        if (pet > 0.3 && pet < 3.6) breath = Math.floor(pet / 0.16) % 2;
+        const swish = pet - 0.5;
+        if (swish > 0 && swish < 1.6) { const u = swish % 0.8; tail = u < 0.15 ? 1 : u < 0.5 ? 2 : u < 0.65 ? 1 : 0; }
+      }
+      catSprite.texture = catFrames[awake ? 1 : 0][breath][tail];
+      for (let i = hearts.length - 1; i >= 0; i--) {
+        const h = hearts[i], u = (time - h.at) / 1.8;
+        if (u < 0) { h.s.alpha = 0; continue; }
+        if (u >= 1) { h.s.destroy(); hearts.splice(i, 1); continue; }
+        h.s.position.set(Math.round(h.x + Math.sin(u * 5 + h.sway) * 1.5) * px, Math.round(h.y - 18 * smooth(u)) * px);
+        h.s.alpha = smooth(u / 0.15) * (1 - smooth((u - 0.6) / 0.4));
+      }
       // The loose curtain's hem in the draught.
       curtainSprite.texture = curtainFrames[Math.max(0, Math.min(2, Math.round(1 + (draught - 0.6) * 4 * Math.sin(time * 0.5))))];
 

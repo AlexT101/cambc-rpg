@@ -140,6 +140,8 @@ export function bake(s: Surfaces, lights: Light[]): Baked {
       if (s.gy[i] < 0) continue;
       if (s.glass[i]) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255; continue; }
       const x = i % CW, y = (i / CW) | 0, c = quantize(lightSum(lights, x, s.gy[i], s.z[i], s.n[i * 3], s.n[i * 3 + 1], s.n[i * 3 + 2]), x, y);
+      // The low south wall, cut away at the front of the room, kept light: the oak reads as the house's outside.
+      if (s.gy[i] >= SOUTH.y0 && (x < SOUTH.door[0] || x >= SOUTH.door[1])) for (const [j, w] of [0.3, 0.27, 0.22].entries()) c[j] = Math.min(1, c[j] + w);
       d[i * 4] = Math.round(255 * c[0]); d[i * 4 + 1] = Math.round(255 * c[1]); d[i * 4 + 2] = Math.round(255 * c[2]);
     }
   });

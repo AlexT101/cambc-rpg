@@ -2,6 +2,7 @@ import { hash, valueNoise } from '../noise';
 import { despeckle, Raster } from '../pixelart';
 import { BLUE, BRONZE, DARK, GOLD, MARBLE, TERRA } from './amphitheatre';
 import { GEM, GREEN, IRON } from './apparatus';
+import { WOOD as OUTSIDE } from './chamber';
 
 /**
  * The painter's workshop painted at the ground's 25 art pixels a tile, as solids drawn from the front in the game's
@@ -44,8 +45,8 @@ export const SIDE = [85, 490] as const;
 const THICK = 10;
 /** The north wall's face row and height. */
 export const NORTH = { face: 149, h: 140 };
-/** The low south wall and its door. */
-export const SOUTH = { y0: 300, y1: 312, door: [250, 325] as const, h: 12 };
+/** The low south wall, a band of light oak planks as the house's outside, and its door. */
+export const SOUTH = { y0: 300, y1: 308, door: [250, 325] as const, h: 1 };
 /** The beadboard's height. */
 const WAINSCOT = 34;
 /** The window's glass (ends exclusive), the frame round it, and its bars: two each way, each 2 wide. */
@@ -362,9 +363,15 @@ export function paintStudio(flat = false): StudioArt {
         if (x >= SIDE[0] && x < SIDE[1]) return northFace(x, z);
         return z < 4 ? OAK[5] : OAK[4];
       }
-      case Part.Low:
-        if (top) return OAK[1];
-        return z === SOUTH.h - 1 ? OAK[2] : step(SAGE, SAGE.indexOf(beadboard(x, z)), 1);
+      case Part.Low: {
+        // Planks laid along it, butted every so often, the edge to the room catching the light, a grain here and there.
+        if (x === SOUTH.door[0] - 1 || x === SOUTH.door[1]) return OUTSIDE[3];
+        const v = gy - SOUTH.y0, row = v < 4 ? 0 : 1, joint = (x + row * 23) % 47 === 0;
+        if (!top || v === SOUTH.y1 - SOUTH.y0 - 1) return OUTSIDE[2];
+        if (v === 0) return OUTSIDE[0];
+        if (joint || v === 4) return OUTSIDE[2];
+        return valueNoise(x / 16, gy * 1.9, 71) > 0.7 ? OUTSIDE[2] : OUTSIDE[1];
+      }
       case Part.Sill:
         if (top) return gy === NORTH.face + 1 ? SASH[2] : gy === NORTH.face + SILL.d ? SASH[0] : SASH[1];
         return z === SILL.z1 ? SASH[1] : z === SILL.z0 ? SASH[3] : SASH[2];
@@ -439,7 +446,7 @@ export function paintStudio(flat = false): StudioArt {
     if (gy < 0) continue;
     const z = zs[i];
     let k = 1;
-    if (owner[i] === Part.Low) k = 0.5;
+    if (owner[i] === Part.Low) k = 1;
     if (owner[i] === Part.Wall) k = x < SIDE[0] || x >= SIDE[1] ? 0.55 : 1 - 0.4 * Math.min(1, z / NORTH.h) ** 1.2;
     else if (owner[i] === Part.Floor) {
       const near = Math.min(gy - NORTH.face, x - SIDE[0], SIDE[1] - 1 - x, SOUTH.y0 - gy);

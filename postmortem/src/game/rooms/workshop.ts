@@ -10,7 +10,7 @@ import { PALETTES, Sketch } from '../workshop/sketch';
 import type { MinigameFrame, RoomContext, RoomScene } from './index';
 import { middle, placeX } from './props';
 import { AX, chartSheet, EASEL, easelBack, easelClamp, easelLedge, giltFrame, H, lectern, NORTH_FACE, P, paintStudio, plaque, rosette, W } from './studio';
-import { dressStudio } from './studio-dressing';
+import { CAT_TILES, dressStudio, type Dressing } from './studio-dressing';
 import { studioHouse } from './studiohouse';
 
 /**
@@ -99,6 +99,8 @@ export function workshopWorld(): World {
   block(12, 15, 6, 7); block(14, 17, 7, 9); block(18, 19, 7, 8); block(18, 19, 11, 12);
   block(EASEL_TILES.x - 1, EASEL_TILES.x + EASEL_TILES.w + 1, EASEL_TILES.y + 1, EASEL_TILES.y + 2);
   w.add({ sprite: 'easel', x: EASEL_TILES.x, y: EASEL_TILES.y, w: EASEL_TILES.w, h: 1, label: 'Easel' });
+  // The cat before the books, so where a tile reaches both, the book's prompt wins.
+  w.add({ sprite: 'cat', x: CAT_TILES.x, y: CAT_TILES.y, w: CAT_TILES.w, h: 1, label: 'Pet Cat' });
   for (const b of BOOKS) w.add({ sprite: `book-${b.family}`, x: b.x, y: b.y, label: b.label });
   for (const p of PLAQUES) w.add({ sprite: 'plaque', x: p.x, y: 5, label: p.label, lines: p.lines });
   return w;
@@ -228,7 +230,13 @@ export function buildWorkshop(ctx: RoomContext): RoomScene {
   easel.addChild(art(board.texture, 0, 0, placeX(AX, BOARD.w) - middle(BOARD.w), BOARD_Y));
   const effects = new Container();
   easel.addChild(effects);
-  const rosetteTex = rosette().texture(), glintTex = glint();
+  const rosetteArt = rosette(), rosetteTex = rosetteArt.texture(), glintTex = glint();
+  // The rosette's silhouette in white, to light it in full over the dark wherever it hangs past its canvas.
+  const rosetteLit = (() => {
+    const m = new Raster(rosetteArt.w, rosetteArt.h);
+    for (let i = 0; i < m.w * m.h; i++) if (rosetteArt.alpha[i]) m.set(i % m.w, (i / m.w) | 0, 0xffffff);
+    return m.texture();
+  })();
   const glints: { s: Sprite; age: number; life: number }[] = [];
   const canvasX0 = (cw: number) => placeX(AX, cw) - middle(cw);
 
@@ -323,7 +331,7 @@ export function buildWorkshop(ctx: RoomContext): RoomScene {
 
   const updateRun = (time: number) => {
     const r = run;
-    if (!r) { board.show(['PANTHEON', 'MAP STUDIO'], 'amber', time); pushTo = 0; return; }
+    if (!r) { board.show(['CUSTOM MAP', 'GENERATOR'], 'amber', time); pushTo = 0; return; }
     const p = r.painting;
     if (r.phase === 'wait') {
       // The try is set on once the last canvas is clear of the easel.
@@ -386,6 +394,7 @@ export function buildWorkshop(ctx: RoomContext): RoomScene {
       bounds: { x0: 0, y0: 0, x1: W * B, y1: H * B },
     },
     use(e: Entity) {
+      if (e.sprite === 'cat') { dressing.pet(ctx.time()); return true; }
       const book = BOOKS.find(b => e.sprite === `book-${b.family}`);
       if (!book && e.sprite !== 'easel') return false;
       const time = ctx.time();
@@ -440,9 +449,16 @@ export function buildWorkshop(ctx: RoomContext): RoomScene {
         l.c.sprite.alpha = 1 - e;
       }
       // The sign and the canvases light themselves a little: the sign's a lit board, a canvas catches the room's light.
-      const lit = [{ x: placeX(AX, BOARD.w) - middle(BOARD.w), y: BOARD_Y, w: BOARD.w, h: BOARD.h, a: 1 }];
+      const lit: Parameters<Dressing['light']>[0] = [{ x: placeX(AX, BOARD.w) - middle(BOARD.w), y: BOARD_Y, w: BOARD.w, h: BOARD.h, a: 1 }];
       const onEasel = [idle, run?.canvas, ...leaving.map(l => l.c)].filter((k): k is Canvas => !!k);
       for (const k of onEasel) lit.push({ x: k.sprite.position.x / PX, y: k.sprite.position.y / PX, w: k.cw, h: k.ch, a: 0.55 * k.sprite.alpha });
+      for (const k of onEasel) {
+        const ro = k.rosette;
+        if (!ro) continue;
+        // On the easel it hangs in the effects at room coordinates; set aside, it rides on its canvas.
+        const inCanvas = ro.parent === k.sprite, x = (inCanvas ? k.sprite.position.x / PX + ro.position.x : ro.position.x / PX), y = (inCanvas ? k.sprite.position.y / PX + ro.position.y : ro.position.y / PX);
+        lit.push({ x, y, w: rosetteArt.w, h: rosetteArt.h, a: ro.alpha * k.sprite.alpha, tex: rosetteLit });
+      }
       dressing.light(lit);
       for (let i = glints.length - 1; i >= 0; i--) {
         const g = glints[i];
