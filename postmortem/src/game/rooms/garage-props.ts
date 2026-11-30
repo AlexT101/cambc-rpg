@@ -761,7 +761,7 @@ export function boxes(): Raster {
 
 
 /**
- * A trouble light, the caged work lamp on a lead, lying on its side on the floor: a rubber handle to the west, a wire
+ * A trouble light, the caged work lamp, lying on its side on the floor: a rubber handle to the west, a wire
  * cage round the bulb, its hook. 13 by 7; the bulb's pixels lit.
  */
 export function troubleLight(): { r: Raster; glow: { x: number; y: number }[] } {

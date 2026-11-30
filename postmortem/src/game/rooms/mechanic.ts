@@ -303,18 +303,8 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
   put(bin(), 366, 244, 244, { shade: [8, 3, 0.3] });
   put(tyres(), 358, 297, 297, { shade: [13, 4, 0.4] });
   put(flat(boxes(), false), 327, 297, 297);
-  // On the floor, under whoever walks over it: the extension lead from the bench's socket strip across to the trouble
-  // light by the engine, a loop of slack where it was kicked.
+  // On the floor by the engine, under whoever walks over it: the trouble light, left lying where it was used.
   {
-    const lead = new Raster(CW, CH), pts: [number, number][] = [];
-    for (let t = 0; t <= 1; t += 0.004) {
-      // From the socket strip under the bench's east end, down and across in a loose S to the trouble light.
-      const x = 244 + (TROUBLE.x + 12 - 244) * t + Math.sin(t * Math.PI * 2) * 12, y = 148 + (TROUBLE.y + 3 - 148) * t;
-      pts.push([Math.round(x), Math.round(y)]);
-    }
-    for (const [x, y] of pts) { lead.set(x, y, 0xd07a2a); if (!lead.alpha[(y + 1) * CW + x]) lead.set(x, y + 1, 0x6e3a18, 160); }
-    for (const [x, y] of pts) lead.set(x, y, 0xd07a2a);
-    ground.addChild(art(lead.texture(), 0, 0));
     const lamp = troubleLight();
     ground.addChild(art(lamp.r.texture(), TROUBLE.x, TROUBLE.y));
     for (const g of lamp.glow) room.glow.push({ x: TROUBLE.x + g.x, y: TROUBLE.y + g.y });
@@ -691,7 +681,7 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
       // The gold head's eyes breathe.
       eyes.forEach(e => { if (e && e.h.name === 'charybdis') e.l.core!.alpha = 0.7 + 0.3 * Math.sin(time * 1.4); });
 
-      // The engine: run after it's read, its belt's pulleys spinning and the whole of it shaking a pixel.
+      // The engine: run after it's read, its belt's pulleys spinning, exhaust puffing from its flanks.
       turn += dt * (running ? 9 + 40 * rev : 0);
       const tq = Math.floor(turn * 2);
       if (tq !== lastTurn) {
@@ -704,9 +694,6 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
         }
         pulleyPaint.flush();
       }
-      const shake = running ? (Math.sin(run * 60) > 0 ? 1 : 0) * (rev > 0.3 ? 1 : 0) : 0;
-      engAt.s.position.y = (engAt.y0 - shake) * PX;
-      pulleySprite.position.y = (engAt.y0 - shake) * PX;
       if (running && rev > 0.2 && time >= nextPuff) {
         nextPuff = time + 0.12 + Math.random() * 0.12;
         const smoke = atlases.sprite('effects', 'smoke', Math.floor(Math.random() * 4));
@@ -730,8 +717,6 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
         p.s.scale.set(((6 + 16 * t) * PX) / p.s.texture.frame.width);
         p.s.alpha = 0.3 * (1 - smooth(t)) * KEY.k;
       }
-      if (running && run > 0.2 && run < 0.3 && !kicked) { kicked = true; ctx.shake(0.04); }
-      if (!running) kicked = false;
 
       // Dust in the cone.
       for (const m of motes) {
@@ -784,7 +769,7 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
       night.update(dt, bodies, sources, 1);
     },
   };
-  let turn = 0, lastTurn = -1, nextPuff = 0, kicked = false, rippleAt = -1e9;
+  let turn = 0, lastTurn = -1, nextPuff = 0, rippleAt = -1e9;
   const puffs: { s: Sprite; x: number; y: number; vx: number; vy: number; age: number; life: number }[] = [];
   return scene;
 }
