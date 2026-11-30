@@ -6,8 +6,8 @@ import { GEM, GREEN, IRON } from './apparatus';
 /**
  * The garage painted at the ground's 25 art pixels a tile, as solids drawn from the front in the game's projection (a
  * height of z draws z higher), as the workshop and the lab are: a block-walled shop at night, its lower walls painted a
- * tired green to the waist and chipped, a steel beam along the top, a sealed concrete floor cut into slabs, stained with
- * oil under the engine and worn pale on the walks from the door. On the north wall, painted in: the pegboard over the
+ * tired green to the waist and chipped, a steel beam along the top, a sealed concrete floor cut into slabs, worn pale on
+ * the walks from the door. On the north wall, painted in: the pegboard over the
  * workbench with its tools hung on their outlines (two outlines empty: those tools are out on the engine), the radio's
  * QSL cards pinned in the corner over its desk with the coax up the wall, a shelf of manuals over the terminals, a
  * clock at five past three, a calendar, a breaker box and its conduit. Painted in full colour, flat-lit:
@@ -122,7 +122,7 @@ const TOOLS: { kind: 'wrench' | 'hammer' | 'driver' | 'pliers' | 'saw' | 'square
   { kind: 'square', x: 140, z: 50, size: 0 },
 ];
 
-/** The garage painted. `flat`: no wear, stains or noise, for the audit. */
+/** The garage painted. `flat`: no wear or noise, for the audit. */
 export function paintGarage(flat = false): GarageArt {
   const out = new Raster(CW, CH);
   const groundY = new Int16Array(CW * CH).fill(-1), zs = new Int16Array(CW * CH), normal = new Float32Array(CW * CH * 3);
@@ -136,19 +136,6 @@ export function paintGarage(flat = false): GarageArt {
       return Math.max(0, 1 - Math.hypot(x - ax - t * dx, gy - ay - t * dy) / r);
     };
     return Math.max(seg(218, 300, 222, 185, 26), seg(222, 175, 150, 165, 20), seg(222, 175, 330, 165, 20), seg(222, 200, 222, 262, 22) * 0.7);
-  };
-  /** An oil stain's strength at a point: blobs warped by noise, darkest at their cores. */
-  const STAINS = [
-    { x: 165, y: 232, rx: 30, ry: 12, k: 1 }, { x: 196, y: 246, rx: 10, ry: 5, k: 0.8 }, { x: 214, y: 282, rx: 20, ry: 8, k: 0.7 },
-    { x: 70, y: 274, rx: 14, ry: 7, k: 0.9 }, { x: 318, y: 214, rx: 8, ry: 4, k: 0.6 }, { x: 108, y: 230, rx: 7, ry: 4, k: 0.6 },
-  ];
-  const stain = (x: number, gy: number) => {
-    let s = 0;
-    for (const o of STAINS) {
-      const d = Math.hypot((x - o.x) / o.rx, (gy - o.y) / o.ry) + (valueNoise(x / 5, gy / 3, 60 + o.x) - 0.5) * 0.7;
-      s = Math.max(s, (1 - d) * o.k);
-    }
-    return s;
   };
   /** The slab's saw cuts: lines down the room every three tiles, symmetric about its middle, and one across. */
   const cutX = (x: number) => x === 137 || x === 287;
@@ -188,10 +175,6 @@ export function paintGarage(flat = false): GarageArt {
     // Grime toward the walls.
     const near = Math.min(x - SIDE[0], SIDE[1] - 1 - x, gy - NORTH.face, SOUTH.y0 - gy);
     if (near < 14 && valueNoise(x / 5, gy / 5, 66) > near / 14) tone++;
-    const s = stain(x, gy);
-    if (s > 0.5) tone = 7;
-    else if (s > 0.25) tone = Math.max(tone + 2, 5);
-    else if (s > 0.08) tone++;
     return CONCRETE[Math.min(7, tone)];
   };
 
@@ -460,16 +443,6 @@ export function paintGarage(flat = false): GarageArt {
     for (let i = 0; i < CW * CH; i++) if (owner[i] === Part.Wall && (PAINT.includes(out.rgb[i]) || BLOCK.includes(out.rgb[i])) && zs[i] < WAINSCOT) labels[i] = out.rgb[i];
     despeckle(labels, CW, CH, 3, l => l === PAINT[5] || l === BLOCK[6]);
     for (let i = 0; i < CW * CH; i++) if (labels[i] >= 0) out.rgb[i] = labels[i];
-    // A floor drain east of the engine: a round grate in a dished collar.
-    {
-      const cx = 238, cy = 236;
-      for (let gy = cy - 5; gy <= cy + 5; gy++) for (let x = cx - 7; x <= cx + 7; x++) {
-        const d = Math.hypot((x + 0.5 - cx) / 7, (gy + 0.5 - cy) / 4.4);
-        if (d > 1.15) continue;
-        const i = gy * CW + x;
-        out.rgb[i] = d > 0.95 ? CONCRETE[gy < cy ? 6 : 2] : d > 0.8 ? IRON[3] : x % 2 ? DARK[3] : IRON[4];
-      }
-    }
   }
 
   const lift = (part: Part, r: { x0: number; x1: number; y0: number; y1: number; h: number }): Occluder => {

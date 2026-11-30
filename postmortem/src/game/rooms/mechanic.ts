@@ -12,7 +12,7 @@ import { bake, surfaces, type Light, type Placed } from './garage-light';
 import {
   bin, BLACK, boxes, broom, can, crane, drum, ENGINE, engine, fridge, headphones, jerrycan, keyboard, logbook, microphone, monitor, mug,
   fixture, officeChair, pendant, pizzaBox, PULLEYS, RACK, radio, RADIO_DESK, radioDesk, serverRack, TERM_DESK,
-  terminalDesk, toolChest, tyres, WORKBENCH, workbench, CASE, desktopCase, troubleLight,
+  terminalDesk, toolChest, tyres, WORKBENCH, workbench, CASE, desktopCase,
 } from './garage-props';
 import { garageHouse } from './garagehouse';
 import type { RoomContext, RoomScene } from './index';
@@ -56,8 +56,6 @@ const HEAD_X = 137, HEAD_BACK = 9;
 const FIXTURES = [{ x: 162, z: 80 }, { x: 212, z: 80 }];
 const FIXTURE_LIGHT = [1, 0.84, 0.46];
 
-/** The trouble light on the floor by the engine: its raster's top-left; its bulb, low on the floor. */
-const TROUBLE = { x: 196, y: 244 };
 
 /** The teammates, west to east along the terminals. */
 const TEAM = ['alext', 'osteo', 'skyenxt', 'herbertthebird'];
@@ -303,12 +301,6 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
   put(bin(), 366, 244, 244, { shade: [8, 3, 0.3] });
   put(tyres(), 358, 297, 297, { shade: [13, 4, 0.4] });
   put(flat(boxes(), false), 327, 297, 297);
-  // On the floor by the engine, under whoever walks over it: the trouble light, left lying where it was used.
-  {
-    const lamp = troubleLight();
-    ground.addChild(art(lamp.r.texture(), TROUBLE.x, TROUBLE.y));
-    for (const g of lamp.glow) room.glow.push({ x: TROUBLE.x + g.x, y: TROUBLE.y + g.y });
-  }
 
   // ------------------------------------------------ light
   const lights: Light[] = [
@@ -322,8 +314,6 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
     ...FIXTURES.map(f => ({ x: f.x, gy: NORTH.face + 7, z: f.z - 2, power: 0.62, half: 30, reach: 100, color: FIXTURE_LIGHT })),
     // The gold head's eyes.
     { x: HEAD_X + 100, gy: WALL_ROW - HEAD_BACK, z: WORKBENCH.h + 20, power: 0.12, half: 8, reach: 30, color: [1, 0.55, 0.95] },
-    // The trouble light, low on the floor: a small warm pool round it and the engine's flank.
-    { x: TROUBLE.x + 8, gy: TROUBLE.y + 6, z: 3, power: 0.42, half: 11, reach: 48, color: [1, 0.82, 0.55] },
     // Night through the door: faint and cool on the floor before it.
     { x: 212, gy: CH + 6, z: 400, power: 0.38, half: 40, reach: 110, color: NIGHT_SKY },
   ];

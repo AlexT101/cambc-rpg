@@ -759,25 +759,6 @@ export function boxes(): Raster {
   return r;
 }
 
-
-/**
- * A trouble light, the caged work lamp, lying on its side on the floor: a rubber handle to the west, a wire
- * cage round the bulb, its hook. 13 by 7; the bulb's pixels lit.
- */
-export function troubleLight(): { r: Raster; glow: { x: number; y: number }[] } {
-  const r = new Raster(13, 7), glow: { x: number; y: number }[] = [];
-  for (let x = 0; x < 5; x++) for (let y = 2; y < 6; y++) r.set(x, y, y === 2 ? BLACK[0] : y === 5 ? BLACK[4] : x === 4 ? BLACK[3] : BLACK[1]);
-  for (let x = 5; x < 12; x++) for (let y = 1; y < 7; y++) {
-    const d = Math.hypot((x - 8.5) / 3.6, (y - 3.8) / 2.9);
-    if (d > 1) continue;
-    const wire = d > 0.78 || x === 7 || x === 10 || y === 4;
-    if (wire) r.set(x, y, d > 0.78 && y < 3 ? CHROME[2] : CHROME[4]);
-    else { r.set(x, y, d < 0.35 ? 0xffffff : 0xfff0c0); glow.push({ x, y }); }
-  }
-  r.set(12, 3, CHROME[3]); r.set(12, 2, CHROME[2]);
-  return { r, glow };
-}
-
 /**
  * A light fixture on the wall, aimed down: a dark steel trapezoid shade, narrow at its top where a short arm holds it
  * out from the wall, open and lit along its wide underside. 19 by 9; the lit underside's pixels in `glow`.

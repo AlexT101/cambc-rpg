@@ -333,7 +333,6 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('pendant', G.pendant().r);
   prop('fixture', G.fixture().r);
   prop('boxes', G.boxes(), false);
-  prop('trouble light', G.troubleLight().r, false);
   prop('mug', G.mug(BLUE), false);
   prop('can', G.can(BLUE), false);
   for (const h of garageHeads()) prop(`head ${h.name}`, h.r, false);
