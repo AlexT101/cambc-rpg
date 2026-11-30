@@ -380,7 +380,8 @@ export class FogOfWar {
       const i = gy * gw + gx;
       data[i * 4 + 3] = cover[i] * 255;
     }
-    const sctx = this.small.getContext('2d')!;
+    // Kept on the CPU, as the large canvas it is drawn into is: from a GPU canvas, every draw waited on a read back.
+    const sctx = this.small.getContext('2d', { willReadFrequently: true })!;
     sctx.putImageData(img, 0, 0, sx0, sy0, sx1 - sx0 + 1, sy1 - sy0 + 1);
 
     // The large canvas only blurs: each redraw clears and redraws its region before reading it back.

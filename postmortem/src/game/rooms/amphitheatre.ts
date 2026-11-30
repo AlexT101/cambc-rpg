@@ -186,19 +186,32 @@ export function paintAmphitheatre(g: Geometry, st: Style, flat = false): Painted
    * it: round-number radii would otherwise put a ring's extremes on pixel centres or edges, a tie that leaves a
    * one-pixel nub on the flat run there.
    */
-  const pt = (dx: number, dy: number): Pt => {
+  const pt = (dx: number, dy: number, cached = -1): Pt => {
     dx -= Math.sign(dx) * QUARTER; dy -= Math.sign(dy) * QUARTER;
-    const u = dx / P, v = dy / (P * k), s = Math.max(1e-9, Math.hypot(u, v));
-    return { u, v, s, th: Math.atan2(v, u), sx: u / (s * P), sy: v / (s * P * k), tx: -v / (s * s * P), ty: u / (s * s * P * k) };
+    const u = dx / P, v = dy / (P * k), s = cached >= 0 ? ptS[cached] : Math.max(1e-9, Math.sqrt(u * u + v * v));
+    return { u, v, s, th: cached >= 0 ? ptTh[cached] : Math.atan2(v, u), sx: u / (s * P), sy: v / (s * P * k), tx: -v / (s * s * P), ty: u / (s * s * P * k) };
   };
+  /** The heightfield's `pt` per pixel, its radius and angle, for `pt(dx, dy, i)` at that pixel's own offsets. */
+  const ptS = new Float64Array(N), ptTh = new Float64Array(N);
   /** Pixels from the ring of radius r0 (outward positive), and from the ray at angle a (counter-clockwise positive). */
   const arcD = (p: Pt, r0: number) => pxDist(p.s - r0, p.sx, p.sy);
   const rayD = (p: Pt, a: number) => pxDist(-p.u * Math.sin(a) + p.v * Math.cos(a), -Math.sin(a) / P, Math.cos(a) / (P * k));
 
   // ---------------------------------------------------------------- the heightfield, west half mirrored east
+  /** The plane radius past which nothing stands: the outer ring, or a narrow yard's plinth. */
+  const drawnR = g.cliff ? R4 : Math.max(R4, R3 + PLINTH);
   for (let gy = 0; gy < H; gy++) for (let x = 0; x < W; x++) {
     const i = gy * W + x, xf = mx.fold(x), dx = xf + 0.5 - AX, tx = dx / P;
-    const p = pt(dx, gy + 0.5 - AY), s = p.s, th = p.th;
+    // `pt`'s radius and angle, as its mirror image's if that came first; no angle past all that is drawn, where none is read.
+    const dy = gy + 0.5 - AY, v = (dy - Math.sign(dy) * QUARTER) / (P * k), m = gy * W + xf;
+    let s: number, th: number;
+    if (xf < x && xf >= 0) { s = ptS[m]; th = ptTh[m]; }
+    else {
+      const u = (dx - Math.sign(dx) * QUARTER) / P;
+      s = Math.max(1e-9, Math.sqrt(u * u + v * v));
+      th = s >= drawnR ? 0 : Math.atan2(v, u);
+    }
+    ptS[i] = s; ptTh[i] = th;
     S[i] = s;
     T[i] = mx.flipped(x) ? (th > 0 ? Math.PI - th : -Math.PI - th) : th;
     let b: number = Band.Void, h = -1;
@@ -219,8 +232,8 @@ export function paintAmphitheatre(g: Geometry, st: Style, flat = false): Painted
     // A building stands on a low plinth, a step proud of the ground.
     else if (!g.cliff && s < R3 + PLINTH) { b = Band.Plaza; h = Math.round(P * 0.07); }
     else if (s < R4) { b = g.cliff ? Band.Plaza : Band.Yard; h = 0; }
-    if (g.passage && p.v > 0 && s >= R0 && s < R4 && -tx < g.passage) { b = Band.Passage; h = 0; }
-    if (g.box && p.v < 0 && -tx < g.box && s >= R1 && s < R1 + boxRows * tierDepth) { b = Band.Box; h = r.tierTop(boxRows - 1); }
+    if (g.passage && v > 0 && s >= R0 && s < R4 && -tx < g.passage) { b = Band.Passage; h = 0; }
+    if (g.box && v < 0 && -tx < g.box && s >= R1 && s < R1 + boxRows * tierDepth) { b = Band.Box; h = r.tierTop(boxRows - 1); }
     band[i] = b;
     hmap[i] = h;
     if (h > hmax) hmax = h;
@@ -259,21 +272,44 @@ export function paintAmphitheatre(g: Geometry, st: Style, flat = false): Painted
     }
   }
 
-  const hAt = (x: number, gy: number) => (x < 0 || gy < 0 || x >= W || gy >= H ? -1 : hmap[(gy | 0) * W + (x | 0)]);
+  /**
+   * For a ray toward the sun, a bound per pixel on the stone it can still meet from there, less what it climbs to get
+   * to it. A step takes it at most a column west and a row south (`east` and the row step under 1), rising `dz`: so a
+   * pixel's bound is its own height, or the next steps' pixels' bounds less `dz`, whichever is higher. A ray at
+   * height z meets no more stone once that bound, plus a margin for rounding, is under z. Kept per ray, as made; null
+   * for a ray that steps further, or doesn't step west or climb.
+   */
+  const reach = new Map<{ length: number; east: number }, Float64Array | null>();
+  const reachOf = (ray: { length: number; east: number }) => {
+    if (reach.has(ray)) return reach.get(ray)!;
+    const dz = SUN / ray.length, still = ray.east < 1;
+    const t = !(ray.east > 0 && ray.east <= 1 && dz > 0 && 0.8 * k < 1) ? null : new Float64Array(N);
+    if (t) for (let x = 0; x < W; x++) for (let gy = H - 1; gy >= 0; gy--) {
+      const i = gy * W + x;
+      let next = -Infinity;
+      if (x > 0) next = gy < H - 1 ? Math.max(t[i - 1], t[i - 1 + W]) : t[i - 1];
+      if (still && gy < H - 1) next = Math.max(next, t[i + W]);
+      t[i] = Math.max(hmap[i], next - dz);
+    }
+    reach.set(ray, t);
+    return t;
+  };
   /**
    * Whether a point (art pixels; z up) has stone between it and the sun. A face's point passes `own`: its band and
    * plane angle and its panel's angular width. The ray from a face whose foot steps rows between columns grazes its
-   * own wall's next column, so stone of the same band within the panel doesn't count.
+   * own wall's next column, so stone of the same band within the panel doesn't count. The ray stops once it has
+   * risen past all the stone it can still meet (`reachOf`).
    */
   const shadowed = (x: number, gy: number, z: number, own?: { b: number; th: number; span: number }, ray = SUN_RAY) => {
-    const dy = 0.8 * k;
+    const dy = 0.8 * k, dz = SUN / ray.length, bound = reachOf(ray);
     z += 0.6;
     for (;;) {
-      x -= ray.east; gy += dy; z += SUN / ray.length;
+      x -= ray.east; gy += dy; z += dz;
       if (z > hmax) return false;
-      const h = hAt(x, gy);
+      const inside = x >= 0 && gy >= 0 && x < W && gy < H, i = (gy | 0) * W + (x | 0);
+      if (inside && bound && bound[i] + 0.01 <= z) return false;
+      const h = inside ? hmap[i] : -1;
       if (h > z && own) {
-        const i = (gy | 0) * W + (x | 0);
         if (band[i] === own.b && Math.abs(mod(T[i] - own.th + Math.PI, 2 * Math.PI) - Math.PI) < own.span) continue;
       }
       if (h > z) return true;
@@ -799,7 +835,7 @@ export function paintAmphitheatre(g: Geometry, st: Style, flat = false): Painted
     if (i < 0) continue;
     const x = j % W, sy = (j / W) | 0, gy = (i / W) | 0, b = band[i], s = S[i], th = T[i];
     // The plan's tops are painted on the west half and mirrored; their light and shadow are not.
-    const p = pt(mx.fold(x) + 0.5 - AX, gy + 0.5 - AY);
+    const p = pt(mx.fold(x) + 0.5 - AX, gy + 0.5 - AY, i);
     const h = hmap[i], z = gy - sy;
     let m: Mat;
     if (!st.mini && b !== Band.Yard) {

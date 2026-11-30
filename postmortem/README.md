@@ -389,6 +389,7 @@ Code: `fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and `?fx=` fla
 - Stopped background Vite servers can survive: kill the PID holding the port (`netstat -ano | grep :PORT`).
 - A branch switch can leave a server serving stale code: restart it with `--force`.
 - Experiments stay on their own branch until reviewed.
+- Pixi is pinned at 8.23.0, as `zorder.ts` leans on its internals (`_zIndex`, the setter on `Container.prototype`, sorting only through `sortChildren`, re-adding a child not setting `sortDirty`): before an upgrade, check that a few children set by `zIndex` still sort as Pixi would.
 
 ## Open work
 
@@ -396,13 +397,12 @@ Known, not yet done. Strike an item off when it lands; add one when a change lea
 
 **Performance** (measured with `scripts/prof.mjs`, `glcount.mjs` and first-entry timings; see [Running it](#running-it)):
 
-- First entry to the coliseum (~870 ms) and the cave (~790 ms), under the iris: `paintAmphitheatre`'s shadow march and its per-pixel `hypot` and `atan2`; `paintCave`'s body (~220 ms, spread through it) and `segDist` (~85 ms, where a bound-based skip that is exact might save ~40).
+- First entry to the cave (~790 ms), under the iris: `paintCave`'s body (~220 ms, spread through it), its scattered `fbm` calls (a full-grid loop's could move to `fbmGrid`, bit-identical) and `segDist` (~85 ms, where a bound-based skip that is exact might save ~40).
 - No automated check that the fog comes back pixel for pixel after a lost WebGL context (checked by eye only: a deterministic version hung inside `detshot.mjs`).
 - Pixi's GPU probe (`getTestContext`, ~130 ms) and shader compiles (`generateProgram`, ~70 ms) at load.
-- Fights: spells' `Fx` and `Strip` sprites, made and destroyed per cast, still rebuild the outdoor level's draw order (most of what remains in a fight).
+- Fights: the outdoor level's draw order rebuilds on about a third of a fight's frames (~22 ms each at 4x throttle), mostly from spells' sprites moving in depth past the blades they overlap, each frame of a flight; making and destroying them per cast adds little (pooling the `Fx` sprites changed neither the count nor the frame times). Only a cheaper rebuild would help, as splitting the sorted layer into render groups by row bands would.
 - Each swaying blade's transform and repack is the outdoors' floor (~10–15% at 4x throttle); an `_updateSkew` override would save two of its four trig calls but leans on Pixi's internals.
-- The fog's region redraw still reads its canvas back (`getImageData`, 2–6% outdoors).
 - Glints add and destroy a sprite every few seconds per source in view, rebuilding the level; the outdoor `over` effects group rebuilds ~15 times a second from ambient and rustle spawns (a small group).
 - Each fighter's night lift is a filter: one small offscreen pass apiece.
 
-- `zorder.ts` leans on Pixi 8.23's internals (`_zIndex`, the setter on `Container.prototype`, sorting only through `sortChildren`, re-adding a child not setting `sortDirty`), and `package.json` allows `^8.23.0`: pin Pixi exactly, or check at start that a few children set by `zIndex` sort as Pixi would, so an upgrade can't change the draw order unnoticed.
+- The arena's `detshot.mjs` shots differ between two runs of one build (thousands of pixels in its first shot), so they can't check a change there.

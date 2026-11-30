@@ -155,7 +155,12 @@ function bakeWash(lit: ImageData, fires: { u: number; v: number; w: number }[]):
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const ctx = c.getContext('2d')!, img = ctx.createImageData(w, h), d = img.data;
-  const sum = (u: number, v: number) => fires.reduce((t, f) => t + f.w / (1 + (Math.hypot(u - f.u, v - f.v) / WASH_HALF) ** 2), 0);
+  const fu = fires.map(f => f.u), fv = fires.map(f => f.v), fw = fires.map(f => f.w), n = fires.length;
+  const sum = (u: number, v: number) => {
+    let t = 0;
+    for (let i = 0; i < n; i++) { const a = u - fu[i], b = v - fv[i]; t += fw[i] / (1 + (a * a + b * b) / (WASH_HALF * WASH_HALF)); }
+    return t;
+  };
   const middle = sum(0, 0), steps = 28;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const j = (y * w + x) * 4;
