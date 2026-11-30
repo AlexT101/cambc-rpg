@@ -82,6 +82,13 @@ URL options (all but `?fx=` and `?ui=` are [dev features](#dev-features)):
 | `wait:MS`, `shot` | Wait; shot now. |
 | `eval:<js>` | Print the result. |
 
+**Performance.** Each takes scenes as `name|query|steps`, or `@scripts/perf-scenes.txt` (the islands, two fights and every room), with `PORT=N`:
+
+- `node scripts/detshot.mjs OUT @scripts/perf-scenes.txt` takes deterministic screenshots: `Math.random` seeded, timers on a fake clock, Pixi's ticker stepped at exactly 1/60 s and CSS transitions off, so two runs of one build match pixel for pixel. Take a baseline from a worktree of the commit before (its own port), then `node scripts/pixdiff.mjs BASE OUT [DIFFS]` counts the pixels that differ.
+- `node scripts/prof.mjs OUT SCENES` samples the CPU while walking (`THROTTLE=4` slows it, `SECS=8`), printing frame times, idle share and the top functions; `STRUCT=1` adds what rebuilt a render group's draw order, by caller.
+- `node scripts/glcount.mjs SCENES` counts WebGL calls a frame: draws, texture binds and uploads, framebuffer switches.
+- Setting a sorted child's `zIndex`, toggling `visible` or `renderable`, or adding or removing a child rebuilds its whole render group's draw order on the next render, the outdoor sorted layer's thousands of blades included.
+
 `window.game` is exposed for `eval:` in dev builds, private fields included:
 
 - **Anywhere:** `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.units`, `game.camera`, `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile, walkable or not), `game.teleport('fish')` (no menu; ids in `TELEPORTS`, `teleport.ts`), `game.revealed.add('coliseum')` to skip its reveal. A camp's screen centre is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`.

@@ -1,0 +1,21 @@
+# Scenes for scripts/detshot.mjs (pixel diffs) and scripts/prof.mjs / glcount.mjs (profiles): name|query|steps.
+# Outdoors: dense bush, coasts and fog opening as the player walks, every theme, a dash (dust) and spells.
+grove|?at=70,54|d:500;shot;w:400;shot;a:600;shot;s:500
+spawn|?at=90,115|w:800;shot;w+d:700;shot;Space:300
+coldoor|?at=118,68|a:700;shot;d:900
+glacier|?at=109,19|a:700;shot;s:600
+west|?at=24,90|w:700;shot;s:700
+mesa|?at=178,68|w:600;shot;d:600
+shoals|?at=196,112|a:600;shot;w:600
+wolves|?at=98,86|run:300;click:900,420;run:400;shot;rclick:900,450;run:350;shot;q:200;run:500;shot;run:800
+fish|?at=26,66|eval:game.revealed.add('outdoor');a:700;shot;run:900;shot;rclick:600,450;run:600;shot;run:1200
+# Rooms: a walk inside each, from its door.
+coliseum|?room=coliseum|w:900;shot;a:600
+colnight|?room=coliseum|eval:game.level.room.night(true, true);w:900;shot;d:600
+museum|?room=museum|w:900;shot;a:600
+cave|?room=cave|w:900;shot;d:600
+warroom|?room=warroom|w:900;shot;a:600
+lab|?room=lab|w:900;shot;d:600
+arena|?room=arena|w:900;shot;a:600
+workshop|?room=workshop|w:700;shot;a:600
+hall|?room=hall|w:900;shot;d:600
