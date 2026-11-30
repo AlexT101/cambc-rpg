@@ -10,6 +10,7 @@ import type { RoomContext, RoomScene } from './index';
 import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type LitBody } from './night';
 import { CAT_PLAQUE, catStatue } from './mementos';
 import { flameFrames, middle, placeX, torch } from './props';
+import { packTextures } from '../sheet';
 
 /**
  * The cave under the mesa, where BattleCats bank their gems: a chamber of packed earth under a roof of rock, an apse at
@@ -219,7 +220,7 @@ export function buildCave(ctx: RoomContext): CaveScene {
     while (y > 0 && plan.floor[(y - 1) * W + tx]) y--;
     sconces.push({ x: (tx + 0.5) * P, y: y * P });
   }
-  const torchFrames = (seed: number) => flameFrames(8, seed, 7, 10).map(r => r.texture());
+  const torchFrames = (seed: number) => packTextures(flameFrames(8, seed, 7, 10).map(r => r.texture()));
   const addFire = (x: number, top: number, gy: number, z: number, seed: number) => {
     const frames = torchFrames(seed), flame = new Sprite(frames[0]);
     flame.anchor.set(middle(7) / 7, 1);
@@ -322,7 +323,7 @@ export function buildCave(ctx: RoomContext): CaveScene {
   const live: { s: Sprite; frames: Texture[]; age: number }[] = [];
 
   // Drips from the roof into the pools, and a ripple where each lands.
-  const ripples = rippleFrames();
+  const ripples = packTextures(rippleFrames());
   const drips: { s: Sprite; x: number; y: number; t: number; fall: number; ring: Sprite | null; age: number }[] = [];
   let nextDrip = 1;
 
@@ -361,7 +362,7 @@ export function buildCave(ctx: RoomContext): CaveScene {
   // A cat in black stone falls down the shaft onto the floor under it once BattleCats are beaten: grit trickles down
   // the beam and its shadow gathers, then it drops, lands with a quake, and its gem eyes light themselves.
   const cat = catStatue(), cw = cat.carving.w, ch = cat.carving.h;
-  const catFrames = cat.carving.shineFrames().map(r => r.texture());
+  const catFrames = packTextures(cat.carving.shineFrames().map(r => r.texture()));
   const catSprite = new Sprite(catFrames[0]);
   catSprite.anchor.set(cat.ax / cw, cat.ay / ch);
   catSprite.scale.set(PX);

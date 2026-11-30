@@ -4,6 +4,7 @@ import { valueNoise } from '../noise';
 import { AUTUMN, BARREN, LAVENDER, MEADOW, RIFT, SLATE, SNOW, type Theme } from '../themes';
 import type { FxFrame, FxHost, FxModule } from './index';
 import { pixelTexture, PX, setPixel, snap, stepped } from './pixel';
+import { packTextures } from '../sheet';
 
 type Kind = 'firefly' | 'pollen' | 'dust' | 'leaf' | 'snow' | 'petal' | 'drizzle';
 
@@ -58,8 +59,8 @@ export function ambient(host: FxHost): FxModule {
     }
   });
   // Autumn's reds and its dark shade read against its orange grass.
-  const leafSets = leaves([AUTUMN.bushTintMin, AUTUMN.palette.shade, AUTUMN.palette.flowerA, 0x9c2a1c, AUTUMN.palette.highlight]);
-  const petalSets = leaves([0xecd3ef, 0xdab7de, LAVENDER.bushTintMax]);
+  let leafSets = leaves([AUTUMN.bushTintMin, AUTUMN.palette.shade, AUTUMN.palette.flowerA, 0x9c2a1c, AUTUMN.palette.highlight]);
+  let petalSets = leaves([0xecd3ef, 0xdab7de, LAVENDER.bushTintMax]);
   const drop = pixelTexture(1, 4, img => { setPixel(img, 0, 0, 0x7191ae, 140); setPixel(img, 0, 1, 0xb2cce3, 200); setPixel(img, 0, 2, 0xe2ecf5, 230); setPixel(img, 0, 3, 0xf4f8fb, 255); });
   const flake2 = pixelTexture(2, 2, img => { for (let i = 0; i < 4; i++) setPixel(img, i & 1, i >> 1, 0xffffff, i === 0 ? 255 : 150); });
   const specs: Record<Kind, Spec> = {
@@ -71,6 +72,13 @@ export function ambient(host: FxHost): FxModule {
     petal: { rate: 0.01, life: [5, 8], textures: [], weather: true },
     drizzle: { rate: 0.1, life: [0.8, 1.2], textures: [drop], weather: true },
   };
+  // Every mote's textures on one sheet, so the motes batch together and a leaf turning never rebuilds its layer.
+  {
+    const all = Object.values(specs), [l, p, ...t] = packTextures([leafSets, petalSets, ...all.map(a => a.textures)]);
+    leafSets = l as Texture[][];
+    petalSets = p as Texture[][];
+    all.forEach((a, i) => { a.textures = t[i] as Texture[]; });
+  }
   const motes: Mote[] = [];
   const carry = new Map<Kind, number>();
 

@@ -12,6 +12,7 @@ import type { RoomContext, RoomScene } from './index';
 import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type Lamp, type LitBody } from './night';
 import { banner, brazier, canopy, flameFrames, middle, pennantFrames, placeX, statue, tablet, torch } from './props';
 import { trophy } from './trophy';
+import { packTextures } from '../sheet';
 
 /**
  * The coliseum: a marble amphitheatre on its own island, entered from a small coliseum on the first island. Its
@@ -327,7 +328,7 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
    * over a prop `under` texels wide, centred as it is.
    */
   const fire = (x: number, y: number, gy: number, zIndex: number, torch: boolean, rasters: Raster[], size: number, under: number) => {
-    const frames = rasters.map(r => r.texture());
+    const frames = packTextures(rasters.map(r => r.texture()));
     const flame = artSprite(frames[0], middle(frames[0].width), frames[0].height - 1);
     flame.position.set(propX(x, under), snap(y) * B);
     flame.zIndex = zIndex + 0.1;
@@ -706,7 +707,7 @@ export function coliseumBuilding(e: Entity): { body: Container; shadow: Containe
     const art = paintAmphitheatre(g, BUILDING_STYLE);
     buildingArt = {
       body: canvasTexture(art.base), shadow: canvasTexture(art.shadow),
-      flags: [pennantFrames(10, BLUE).map(r => r.texture()), pennantFrames(10, TERRA).map(r => r.texture())], glow: glowTexture(39, 18, 3, 1.4),
+      flags: [packTextures(pennantFrames(10, BLUE).map(r => r.texture())), packTextures(pennantFrames(10, TERRA).map(r => r.texture()))], glow: glowTexture(39, 18, 3, 1.4),
     };
   }
   const art = buildingArt;

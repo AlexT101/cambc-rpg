@@ -1,6 +1,7 @@
 import { Container, Sprite } from 'pixi.js';
 import type { Atlases, Frame } from './atlas';
 import { B } from './foliage';
+import { mover } from './zorder';
 
 // Ports of the official visualiser's animations. Points are in tiles with tile centres on whole numbers; offsets
 // lift a sprite off its ground point, in tiles (x right, y up); sprite scales are multiples of the art's 40 px tile.
@@ -41,6 +42,8 @@ export class Fx {
     // Hidden by its alpha rather than `visible`, whose every toggle rebuilds the layer's draw order.
     this.sprite.alpha = 0;
     layer.addChild(this.sprite);
+    // A shot's depth can lag past the blades it flies clear of (zorder.ts).
+    mover(this.sprite);
   }
   draw() {
     const s = this.sprite;

@@ -137,13 +137,22 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   mechanic: { world: mechanicWorld, build: buildMechanic },
 };
 
+type Building = (e: Entity) => { body: Container; shadow: Container; update?(time: number): void };
+
+/**
+ * A building whose parts come and go (the lab's arcs shown one at a time, the cave mouth's glints added and
+ * destroyed), as its own render group, so they rebuild its own few sprites' draw order rather than the islands'.
+ * The rest stay plain, so their sprites batch with the blades round them.
+ */
+const grouped = (build: Building): Building => e => { const b = build(e); b.body.isRenderGroup = true; return b; };
+
 /** Buildings drawn in place of a character sprite, by `Entity.sprite`: a body sorted with the sprites and a ground shadow. */
-export const BUILDINGS: Record<string, (e: Entity) => { body: Container; shadow: Container; update?(time: number): void }> = {
+export const BUILDINGS: Record<string, Building> = {
   coliseum: coliseumBuilding,
   museum: museumBuilding,
-  cave: caveMouth,
+  cave: grouped(caveMouth),
   warroom: warRoomBuilding,
-  lab: labBuilding,
+  lab: grouped(labBuilding),
   signpost: signpostBuilding,
   arena: arenaHatch,
   workshop: workshopBuilding,

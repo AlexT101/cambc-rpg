@@ -1,6 +1,8 @@
 import { Container, Sprite, Texture } from 'pixi.js';
 import type { Atlases } from './atlas';
 import { hash, mixColor, rng } from './noise';
+import { Sheet } from './sheet';
+import { fixed } from './zorder';
 import { Tile, type Island, type World } from './world';
 
 /** World pixels per tile; characters are drawn at 40 source pixels per tile, as in the visualiser. */
@@ -8,6 +10,8 @@ export const B = 50;
 const CHAR_SCALE = B / 40;
 /** A chunk's side in world pixels: with `cull`, the layer holds only the chunks the view reaches. */
 const CHUNK = 6 * B;
+/** How far from the player a blade is pressed aside, in world pixels (vertical distance counting 1.4 times). */
+const REACH = B * 0.95;
 
 interface Blade {
   sprite: Sprite;
@@ -21,13 +25,15 @@ interface Blade {
   push: number;
   pushDir: number;
   inBush: boolean;
+  /** Where the gusts' wave reaches it: (x + 0.6 y) / 9 tiles. */
+  waveAt: number;
 }
 
 /**
- * Pre-tinted blade textures. The visualiser tints each white blade and fades it toward the bush's base colour
- * near the root: weight = (1 - height)^curve.
+ * Pre-tinted blade frames, added to `sheet` (their indices returned, by frame then tint). The visualiser tints each
+ * white blade and fades it toward the bush's base colour near the root: weight = (1 - height)^curve.
  */
-function bakeBlades(image: HTMLImageElement | ImageBitmap, atlases: Atlases, tints: number[], fade: number, curve: number): Texture[][] {
+function bakeBlades(image: HTMLImageElement | ImageBitmap, atlases: Atlases, sheet: Sheet, tints: number[], fade: number, curve: number): number[][] {
   const frames = atlases.shrubs();
   const src = document.createElement('canvas');
   src.width = image.width;
@@ -58,9 +64,7 @@ function bakeBlades(image: HTMLImageElement | ImageBitmap, atlases: Atlases, tin
       c.width = f.width;
       c.height = f.height;
       c.getContext('2d')!.putImageData(out, 0, 0);
-      const t = Texture.from(c);
-      t.source.scaleMode = 'nearest';
-      return t;
+      return sheet.add(c);
     });
   });
 }
@@ -78,7 +82,20 @@ export class Foliage {
    */
   constructor(world: World, atlases: Atlases, shrubImage: HTMLImageElement | ImageBitmap, private layer: Container, seed = 3, cull = false) {
     if (cull) this.chunks = new Map();
-    for (const island of world.islands) this.plant(world, island, atlases, shrubImage, layer, seed);
+    // Every island's blades on one sheet, so the layer's blades batch together whatever their island, frame or tint.
+    const sheet = new Sheet(), steps = 8;
+    const baked = world.islands.map(island => {
+      const { theme } = island, pal = theme.palette;
+      const bushTints = Array.from({ length: steps }, (_, i) => mixColor(theme.bushTintMin, theme.bushTintMax, i / (steps - 1)));
+      // Loose tufts on open grass, between the painted grass's shade and highlight.
+      const tuftTints = Array.from({ length: 4 }, (_, i) => mixColor(pal.grass, pal.highlight, 0.35 + i * 0.2));
+      return {
+        bush: bakeBlades(shrubImage, atlases, sheet, bushTints, theme.bushBase, atlases.data.constants.BUSH_FADE_CURVE),
+        tufts: bakeBlades(shrubImage, atlases, sheet, tuftTints, pal.shade, 3),
+      };
+    });
+    const textures = sheet.build(), of = (rows: number[][]) => rows.map(r => r.map(i => textures[i]));
+    world.islands.forEach((island, n) => this.plant(world, island, atlases, of(baked[n].bush), of(baked[n].tufts), layer, seed));
   }
 
   /** With `cull`, puts the chunks the view reaches in the layer and takes out those it has left. */
@@ -100,16 +117,10 @@ export class Foliage {
   }
 
   /** One island's bushes and tufts, tinted by its theme as the visualiser's bush factory tints them. */
-  private plant(world: World, island: Island, atlases: Atlases, shrubImage: HTMLImageElement | ImageBitmap, layer: Container, seed: number) {
+  private plant(world: World, island: Island, atlases: Atlases, bush: Texture[][], tufts: Texture[][], layer: Container, seed: number) {
     const C = atlases.data.constants;
-    const { theme } = island, pal = theme.palette;
     const frames = atlases.shrubs();
-    const steps = 8;
-    const bushTints = Array.from({ length: steps }, (_, i) => mixColor(theme.bushTintMin, theme.bushTintMax, i / (steps - 1)));
-    const bush = bakeBlades(shrubImage, atlases, bushTints, theme.bushBase, C.BUSH_FADE_CURVE);
-    // Loose tufts on open grass, between the painted grass's shade and highlight.
-    const tuftTints = Array.from({ length: 4 }, (_, i) => mixColor(pal.grass, pal.highlight, 0.35 + i * 0.2));
-    const tufts = bakeBlades(shrubImage, atlases, tuftTints, pal.shade, 3);
+    const steps = bush[0].length;
     const X0 = island.x0, Y0 = island.y0, X1 = X0 + island.width, Y1 = Y0 + island.height;
     const mine = (tx: number, ty: number) => world.islandAt(tx + 0.5, ty + 0.5) === island;
     // Seeded per tile, so a tile's blades don't change when an island's rectangle grows.
@@ -124,13 +135,18 @@ export class Foliage {
       s.scale.set(CHAR_SCALE * scale * flip, CHAR_SCALE * scale);
       s.position.set(x, y);
       s.zIndex = y;
+      // Whatever its sway: skew leans the blade about its root by up to its height either way.
+      if (this.chunks) {
+        const w = Math.abs(s.scale.x) * f.width * Math.max(s.anchor.x, 1 - s.anchor.x), h = s.scale.y * f.height * Math.max(s.anchor.y, 1 - s.anchor.y);
+        fixed(s, { x0: x - w - h - 1, y0: y - h - 1, x1: x + w + h + 1, y1: y + h + 1 });
+      }
       const blade: Blade = {
         sprite: s, x, y, baseScaleX: s.scale.x,
         // The visualiser's ranges, in tile units at the blade tip, as an angle.
         amplitude: (0.025 + rand() * 0.025) * 1.6,
         speed: 0.3 + rand() * 0.4,
         timeOffset: rand() * 20,
-        push: 0, pushDir: 0, inBush,
+        push: 0, pushDir: 0, inBush, waveAt: (x + y * 0.6) / (B * 9),
       };
       this.blades.push(blade);
       const chunks = this.chunks;
@@ -187,36 +203,35 @@ export class Foliage {
       this.cull(view);
       const r = this.shown;
       for (let cy = r.y0; cy <= r.y1; cy++) for (let cx = r.x0; cx <= r.x1; cx++)
-        for (const b of this.chunks.get(chunkKey(cx, cy)) ?? []) if (!b.sprite.destroyed) this.sway(b, time, k, player, view, false);
+        for (const b of this.chunks.get(chunkKey(cx, cy)) ?? []) if (!b.sprite.destroyed) this.sway(b, time, k, player, view);
       return;
     }
-    for (const b of this.blades) this.sway(b, time, k, player, view, true);
+    for (const b of this.blades) this.sway(b, time, k, player, view);
   }
 
   /**
-   * One blade's frame: outside the view it rests, hidden where `hide` (with `cull`, off-screen blades of a chunk in the
-   * layer are left showing, as toggling them would rebuild the draw order).
+   * One blade's frame: outside the view it rests, still drawn, as toggling `visible` would rebuild the draw order
+   * (the view reaches a tile past the screen, two below, farther than a blade, so a resting one is never seen).
    */
-  private sway(b: Blade, time: number, k: number, player: { x: number; y: number }, view: { x0: number; y0: number; x1: number; y1: number }, hide: boolean) {
-    if (b.x < view.x0 || b.x > view.x1 || b.y < view.y0 || b.y > view.y1) {
-      if (hide) b.sprite.visible = false;
-      return;
-    }
-    if (hide) b.sprite.visible = true;
-    const wave = Math.sin(time * 0.55 - (b.x + b.y * 0.6) / (B * 9));
-    const gust = 1 + 2.2 * Math.pow(Math.max(0, wave), 4);
+  private sway(b: Blade, time: number, k: number, player: { x: number; y: number }, view: { x0: number; y0: number; x1: number; y1: number }) {
+    if (b.x < view.x0 || b.x > view.x1 || b.y < view.y0 || b.y > view.y1) return;
+    const wave = Math.sin(time * 0.55 - b.waveAt);
+    const gust = wave > 0 ? 1 + 2.2 * Math.pow(wave, 4) : 1;
     const phase = (time + b.timeOffset) * b.speed * Math.PI * 2;
     let skew = b.amplitude * gust * Math.sin(phase) + 0.03 * (gust - 1);
 
-    const dx = b.x - player.x, dy = b.y - player.y;
-    const near = Math.max(0, 1 - Math.hypot(dx, dy * 1.4) / (B * 0.95));
-    b.push += (near - b.push) * k;
-    if (near > 0) b.pushDir = dx >= 0 ? 1 : -1;
-    skew += b.push * 0.55 * b.pushDir;
+    // Out of reach on either axis, the distance needn't be measured: nothing presses.
+    const dx = b.x - player.x, dy = (b.y - player.y) * 1.4;
+    const near = dx < REACH && dx > -REACH && dy < REACH && dy > -REACH ? Math.max(0, 1 - Math.hypot(dx, dy) / REACH) : 0;
+    if (near > 0 || b.push !== 0) {
+      b.push += (near - b.push) * k;
+      if (near > 0) b.pushDir = dx >= 0 ? 1 : -1;
+      skew += b.push * 0.55 * b.pushDir;
+    }
     // Positive skew.x moves the tip right (anchor at the root).
     b.sprite.skew.x = skew;
-    // Bushes thin out round a champion inside them, like the visualiser's bush windows.
-    b.sprite.alpha = b.inBush ? 1 - 0.6 * b.push : 1;
+    // Bushes thin out round a champion inside them, like the visualiser's bush windows; a tuft stays at 1.
+    if (b.inBush) b.sprite.alpha = 1 - 0.6 * b.push;
   }
 }
 

@@ -11,6 +11,7 @@ import { AX, CH, CW, DAIS_H, H, NICHE, NORTH_FACE, P, paintHall, PANEL_D, pierFa
 import { VIEW_TILES, type RoomContext, type RoomScene } from './index';
 import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type LitBody } from './night';
 import { brazier, flameFrames, middle, placeX, torch } from './props';
+import { packTextures } from '../sheet';
 
 /**
  * The hall of banners, behind the coliseum's north gate: open once Mite is beaten. A long, dim nave of the
@@ -264,7 +265,7 @@ export function buildHall(ctx: RoomContext): RoomScene {
   // ------------------------------------------------ fire
   const lights: Light[] = [], fires: Fire[] = [];
   const addFire = (x: number, flameFoot: number, gy: number, z: number, seed: number, big: boolean, depth: number, light = big ? BRAZIER : TORCH, size = big ? [11, 15] : [7, 10]) => {
-    const frames = flameFrames(8, seed, size[0], size[1]).map(f => f.texture());
+    const frames = packTextures(flameFrames(8, seed, size[0], size[1]).map(f => f.texture()));
     const flame = stand(frames[0], x, flameFoot, depth + 0.1);
     const f: Fire = { flame, frames, x: flame.position.x, y: flameFoot * PX, gx: x * PX, gy: gy * PX, seed, lamp: null, flick: 1, pool: big ? POOL.brazier : POOL.torch };
     fires.push(f);

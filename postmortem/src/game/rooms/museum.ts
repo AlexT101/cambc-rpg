@@ -14,6 +14,7 @@ import {
 } from './gallery';
 import { banner, middle, placeX, statue } from './props';
 import { BRONZE, MARBLE, TERRA } from './amphitheatre';
+import { packTextures } from '../sheet';
 
 /**
  * The museum: a foyer, and through a pillared doorway a hall of exhibits, each an object from the game on a plinth
@@ -461,7 +462,7 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
         break;
       }
       case 'hourglass': {
-        const frames = hourglassFrames().map(r => r.texture()), s = art(frames[0], 5, 18);
+        const frames = packTextures(hourglassFrames().map(r => r.texture())), s = art(frames[0], 5, 18);
         s.position.set(placeX(x, 11) * PX, (top + 1) * PX);
         s.zIndex = z;
         sorted.addChild(s);

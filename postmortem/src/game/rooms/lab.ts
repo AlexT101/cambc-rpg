@@ -15,6 +15,7 @@ import { CW, CH, H, P, paintLab, W, type LabArt } from './laboratory';
 import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type LitBody } from './night';
 import { labHouse } from './labhouse';
 import { middle, placeX } from './props';
+import { packTextures } from '../sheet';
 
 /**
  * The lab: a cellar where our bot's changes were tried. Benches of glassware line its north wall under shelves of
@@ -244,13 +245,13 @@ export function buildLab(ctx: RoomContext): RoomScene {
     const reach = new Raster(g.d, g.d);
     for (const r of rasters) for (let y = 0; y < g.d; y++) for (let x = 0; x < g.d; x++) if (r.get(x, y) >= 0) reach.set(x, y, 0);
     standUp(room, reach, MX0 + g.x - c, MY0 + g.y - c, FOOT);
-    const frames = rasters.map(r => r.texture());
+    const frames = packTextures(rasters.map(r => r.texture()));
     return { s: part(frames[0], c, c, g.x, g.y, 4), frames };
   });
   const rod = part(pistonRod(18).texture(), 4, 0, MACHINE.piston.x, MACHINE.piston.y0 - 4, 0.5);
-  const needles = needleFrames(61).map(r => r.texture()), g = MACHINE.gauge;
+  const needles = packTextures(needleFrames(61).map(r => r.texture())), g = MACHINE.gauge;
   const needle = part(needles[0], (g.d - 1) / 2, (g.d - 1) / 2, g.x, g.y, 4);
-  const levers = leverFrames().map(r => r.texture()), lever = part(levers[0], LEVER.ox, LEVER.oy, MACHINE.lever.x, MACHINE.lever.y, 4);
+  const levers = packTextures(leverFrames().map(r => r.texture())), lever = part(levers[0], LEVER.ox, LEVER.oy, MACHINE.lever.x, MACHINE.lever.y, 4);
   const bulbTex = { pass: lampBulb('pass').texture(), fail: lampBulb('fail').texture(), off: lampBulb('off').texture() };
   const bulbs = MACHINE.lamps.map(l => {
     part(bulbTex.off, 2, 2, l.x, l.y, 4);
@@ -260,9 +261,9 @@ export function buildLab(ctx: RoomContext): RoomScene {
   });
   // The boiler's governor turning on its dome, its dial's needle, the water in its sight glass; the console's lamps;
   // the orb in the bell jar; the fire behind the firebox grate.
-  const govFrames = governorFrames().map(row => row.map(r => r.texture()));
+  const govFrames = packTextures(governorFrames().map(row => row.map(r => r.texture())));
   const governor = part(govFrames[0][0], (GOVERNOR.w - 1) / 2, GOVERNOR.h - 1, MACHINE.governor.x, MACHINE.governor.y, 4);
-  const dv = MACHINE.dial, dialTex = dialNeedles(31).map(r => r.texture());
+  const dv = MACHINE.dial, dialTex = packTextures(dialNeedles(31).map(r => r.texture()));
   const dial = part(dialTex[0], (dv.d - 1) / 2, (dv.d - 1) / 2, dv.x, dv.y, 4);
   const sv = MACHINE.sight, sight = new Painted(sv.x1 - sv.x0 + 1, sv.y1 - sv.y0 + 1);
   part(sight.texture, 0, 0, sv.x0, sv.y0, 1);

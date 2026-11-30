@@ -9,6 +9,7 @@ import type { Point } from '../world';
 import { BRONZE, GOLD, STONE } from './amphitheatre';
 import { GEM } from './cavern';
 import { middle, placeX } from './props';
+import { packTextures } from '../sheet';
 
 /**
  * Mementos of the fights won outside the coliseum, each a sculpture on a plinth with a plaque read with E: a pair of
@@ -436,7 +437,7 @@ const SHINE = 1.1, SHINE_EVERY = 6;
 
 /** A shine running over a carving now and then, eased, a pixel a frame of the band; starts once `begin` is called. */
 function shiner(carving: Carving, sprite: Sprite) {
-  const frames = carving.shineFrames().map(r => r.texture());
+  const frames = packTextures(carving.shineFrames().map(r => r.texture()));
   sprite.texture = frames[0];
   let next = Infinity;
   return {

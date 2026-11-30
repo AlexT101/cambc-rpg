@@ -13,6 +13,7 @@ import {
   LINEN, logBasket, monstera, plantStand, pot, pothosVines, readingLamp, shelf, sideTable, snakePlant, succulent, taboret, worktable,
   type Piece,
 } from './studio-props';
+import { packTextures } from '../sheet';
 
 /**
  * The workshop's furnishings, plants and light (`studio.ts` paints the room, `studio-props.ts` the pieces,
@@ -96,7 +97,7 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   const hang = (r: Raster, x0: number, y0: number) => { const s = sprite(r.texture(), x0, y0); wall.addChild(s); return s; };
 
   // ------------------------------------------------ the west bay: the window, its table, the monstera, canvases
-  const curtainFrames = [0, 1, 2].map(k => curtains(k).texture());
+  const curtainFrames = packTextures([0, 1, 2].map(k => curtains(k).texture()));
   const curtainY = NORTH.face - (WINDOW.z1 + WINDOW.frame) - 4;
   const curtainSprite = sprite(curtainFrames[1], WINDOW.x0 - 12, curtainY);
   wall.addChild(curtainSprite);
@@ -120,7 +121,7 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   put(flat(fern(2, TERRA, 58)), 79, 286 - 24 - 5, 280);
 
   // ------------------------------------------------ the middle: the cat in the sun, the taboret, canvases, a snake plant
-  const catFrames = [false, true].map(awake => [0, 1].map(b => [0, 1, 2].map(t => cat(b, t, awake).texture())));
+  const catFrames = packTextures([false, true].map(awake => [0, 1].map(b => [0, 1, 2].map(t => cat(b, t, awake).texture()))));
   const catPiece = flat(cat(0, 0));
   const catSprite = put(catPiece, 160, 226, 226, { shade: [16, 3, 0.22] });
   put(taboret(), 200, 197, 197, { shade: [12, 4, 0.25] });
@@ -236,11 +237,11 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   sway(pothosVines(9, 3, 18, 4), 440, NORTH.face + 3 - MANTEL_TOP - 4, NORTH.face + 3, sorted, 0.8, 4.1, false);
 
   // ------------------------------------------------ the fire and the lamp's and candles' flames
-  const fireFrames = hearthFire(8), fireTex = fireFrames.map(f => f.texture());
+  const fireFrames = hearthFire(8), fireTex = packTextures(fireFrames.map(f => f.texture()));
   const fireX = HEARTH.open[0], fireY = NORTH.face - fireFrames[0].h;
   const fireSprite = sprite(fireTex[0], fireX, fireY);
   ground.addChild(fireSprite);
-  const flameTex = candleFlames().map(r => r.texture());
+  const flameTex = packTextures(candleFlames().map(r => r.texture()));
   const flames = candleSprites.map(({ c, top }) => {
     const s = sprite(flameTex[0], c.x - 1, top - 1);
     s.zIndex = (NORTH.face + 3.02) * px;
@@ -394,10 +395,10 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   /** Snow drifting past the window, outside: only seen through the glass. */
   const snowTex = [dot(SNOW[0]), dot(0xffffff)];
   const snow = Array.from({ length: 30 }, (_, k) => {
-    const s = sprite(snowTex[k % 2], 0, 0);
-    s.alpha = k % 3 ? 0.75 : 0.95;
+    const s = sprite(snowTex[k % 2], 0, 0), a = k % 3 ? 0.75 : 0.95;
+    s.alpha = a;
     ground.addChildAt(s, ground.getChildIndex(wall));
-    return { s, x: WINDOW.x0 + Math.random() * (WINDOW.x1 - WINDOW.x0), y: NORTH.face - WINDOW.z1 + Math.random() * (WINDOW.z1 - WINDOW.z0), v: 5 + Math.random() * 7 + (k % 5 === 0 ? 6 : 0), ph: Math.random() * 6 };
+    return { s, a, x: WINDOW.x0 + Math.random() * (WINDOW.x1 - WINDOW.x0), y: NORTH.face - WINDOW.z1 + Math.random() * (WINDOW.z1 - WINDOW.z0), v: 5 + Math.random() * 7 + (k % 5 === 0 ? 6 : 0), ph: Math.random() * 6 };
   });
 
   /** Embers up the flue, wisps off the tea. */
@@ -494,7 +495,8 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
         f.y += f.v * dt;
         if (f.y >= NORTH.face - WINDOW.z0) { f.y = NORTH.face - WINDOW.z1 - Math.random() * 6; f.x = WINDOW.x0 + Math.random() * (WINDOW.x1 - WINDOW.x0); }
         const x = Math.round(f.x + Math.sin(time * 0.8 + f.ph) * 2), y = Math.round(f.y);
-        f.s.visible = pane(x, NORTH.face - y);
+        // Hidden by its alpha off the glass, as toggling `visible` rebuilds the room's draw order.
+        f.s.alpha = pane(x, NORTH.face - y) ? f.a : 0;
         f.s.position.set(x * px, y * px);
       }
 

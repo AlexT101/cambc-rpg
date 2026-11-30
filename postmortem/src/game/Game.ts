@@ -1,4 +1,5 @@
 import { Application, Container, Graphics, GraphicsContext, Sprite, Texture, TilingSprite } from 'pixi.js';
+import { mover, settleDepths } from './zorder';
 import { Atlases, type Frame } from './atlas';
 import { B, Foliage } from './foliage';
 import { FogOfWar } from './fog';
@@ -232,7 +233,9 @@ export class Game {
   private fogEnabled = true;
   private clouds!: TilingSprite;
   private motes: { g: Graphics; x: number; y: number; vx: number; vy: number; phase: number; depth: number }[] = [];
-  private sparkles: { g: Graphics; x: number; y: number; life: number; vy: number }[] = [];
+  private sparkles: { g: Graphics; slots: Graphics[]; k: number; x: number; y: number; life: number; vy: number }[] = [];
+  /** Each cluster's sparkles in the sorted layer, lit or spent (transparent), in the order they were made. */
+  private sparkleSlots = new Map<Unit, Graphics[]>();
   /** Game time (s) each ability is ready again, by id. */
   private readyAt = new Map<string, number>();
   private shown: { character: string; steps: number[] } | null = null;
@@ -351,7 +354,9 @@ export class Game {
     const stage = this.app.stage;
     // Effect layers exist only when an effect is on, so the plain game's scene is untouched.
     const fxOn = this.fxNames.size > 0;
-    const layer = (parent: Container) => { const c = new Container(); if (fxOn) parent.addChild(c); return c; };
+    // Each its own render group, so the particles the effects add and remove every few frames rebuild only their
+    // layer's draw order, not the level's.
+    const layer = (parent: Container) => { const c = new Container({ isRenderGroup: true }); if (fxOn) parent.addChild(c); return c; };
     stage.addChild(this.camera);
     const view = this.outdoor.view;
 
@@ -571,6 +576,7 @@ export class Game {
     shadow.addChild(blob);
     level.shadows.addChild(shadow);
     level.sorted.addChild(sprite);
+    mover(sprite);
     const unit: Unit = { entity, sprite, shadow, frame, x: (x + 0.5) * B, y: (y + 0.72) * B, bob: Math.random() * 10 };
     // The altar is two sprites: a floating top over a fixed base.
     if (name === 'altar') {
@@ -707,6 +713,10 @@ export class Game {
       explored: new Uint8Array(n), visible: new Uint8Array(n), telegraphs: new Telegraphs(),
     };
     level.sorted.sortableChildren = true;
+    // The layers whose Graphics are redrawn as they change (health bars, warnings, channel rings), or whose children
+    // come and go, each their own render group: Pixi rebuilds the draw order of a batched Graphics' whole group when
+    // it is redrawn, and this keeps that to the layer rather than the level, its sorted thousands included.
+    level.shadows.isRenderGroup = level.bars.isRenderGroup = level.telegraphs.view.isRenderGroup = true;
     // Its own render group, so the camera's moves reach the GPU as one transform rather than recomputing every
     // node's, and a change of order inside it rebuilds only its own instructions.
     level.view.isRenderGroup = true;
@@ -930,6 +940,8 @@ export class Game {
       const f = { dt, time: this.time, view, scale: this.camera.scale.x, player: { x: this.player.x, y: this.player.y } };
       for (const m of this.fx) if (outdoors || m.name === 'grade') m.update(f);
     }
+    // Last, once everything has moved.
+    settleDepths();
   }
 
   // ------------------------------------------------------------------ levels
@@ -2308,12 +2320,22 @@ export class Game {
       if ((name !== 'gem-cluster' && name !== 'gold-cluster') || u.dead) continue;
       if (u.x < view.x0 || u.x > view.x1 || u.y < view.y0 || u.y > view.y1) continue;
       if (Math.random() > dt * 2.2) continue;
-      const g = new Graphics().rect(-1.5, -1.5, 3, 3).fill(name === 'gem-cluster' ? 0xff9df2 : 0xffd56a);
-      g.rotation = Math.PI / 4;
-      const s = { g, x: u.x + (Math.random() - 0.5) * B * 0.7, y: u.y - Math.random() * B * 0.9, life: 1, vy: -B * (0.25 + Math.random() * 0.3) };
+      // A cluster's sparkles stay in the layer, transparent once spent, at its depth: reusing one changes nothing in
+      // the layer's draw order, where adding and destroying them rebuilt it. They lie in the order they were made, so
+      // the next is the one after the newest still lit, drawn over the rest as a new one was.
+      const slots = this.sparkleSlots.get(u) ?? this.sparkleSlots.set(u, []).get(u)!;
+      let k = 0;
+      for (const o of this.sparkles) if (o.slots === slots) k = Math.max(k, o.k + 1);
+      if (k === slots.length) {
+        const g = new Graphics().rect(-1.5, -1.5, 3, 3).fill(name === 'gem-cluster' ? 0xff9df2 : 0xffd56a);
+        g.rotation = Math.PI / 4;
+        g.zIndex = u.y + 1;
+        this.sorted.addChild(g);
+        slots.push(g);
+      }
+      const g = slots[k];
+      const s = { g, slots, k, x: u.x + (Math.random() - 0.5) * B * 0.7, y: u.y - Math.random() * B * 0.9, life: 1, vy: -B * (0.25 + Math.random() * 0.3) };
       g.position.set(s.x, s.y);
-      g.zIndex = u.y + 1;
-      this.sorted.addChild(g);
       this.sparkles.push(s);
     }
     for (let i = this.sparkles.length - 1; i >= 0; i--) {
@@ -2321,8 +2343,9 @@ export class Game {
       s.life -= dt * 0.9;
       s.y += s.vy * dt;
       s.g.position.set(s.x, s.y);
+      // 0 once spent.
       s.g.alpha = Math.sin(Math.PI * clamp(s.life, 0, 1));
-      if (s.life <= 0) { s.g.destroy(); this.sparkles.splice(i, 1); }
+      if (s.life <= 0) this.sparkles.splice(i, 1);
     }
   }
 }

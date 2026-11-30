@@ -85,9 +85,10 @@ URL options (all but `?fx=` and `?ui=` are [dev features](#dev-features)):
 **Performance.** Each takes scenes as `name|query|steps`, or `@scripts/perf-scenes.txt` (the islands, two fights and every room), with `PORT=N`:
 
 - `node scripts/detshot.mjs OUT @scripts/perf-scenes.txt` takes deterministic screenshots: `Math.random` seeded, timers on a fake clock, Pixi's ticker stepped at exactly 1/60 s and CSS transitions off, so two runs of one build match pixel for pixel. Take a baseline from a worktree of the commit before (its own port), then `node scripts/pixdiff.mjs BASE OUT [DIFFS]` counts the pixels that differ.
-- `node scripts/prof.mjs OUT SCENES` samples the CPU while walking (`THROTTLE=4` slows it, `SECS=8`), printing frame times, idle share and the top functions; `STRUCT=1` adds what rebuilt a render group's draw order, by caller.
+- `node scripts/prof.mjs OUT SCENES` samples the CPU while walking (`THROTTLE=4` slows it, `SECS=8`), printing frame times, idle share and the top functions; `STRUCT=1` adds how often each render group's draw order was rebuilt and what changed it, by caller (a sprite's or Graphics' change its pipe couldn't apply in place included).
 - `node scripts/glcount.mjs SCENES` counts WebGL calls a frame: draws, texture binds and uploads, framebuffer switches.
-- Setting a sorted child's `zIndex`, toggling `visible` or `renderable`, or adding or removing a child rebuilds its whole render group's draw order on the next render, the outdoor sorted layer's thousands of blades included.
+- Toggling `visible` or `renderable`, adding or removing a child, redrawing a (batched) Graphics, or giving a sprite a texture from another source than its batch's rebuilds its whole render group's draw order on the next render, the outdoor sorted layer's thousands of blades included. So hide by alpha; pack an animation's frames on one sheet (`packTextures`, `sheet.ts`; the blades are all on one); and give what churns a render group of its own, as the effect layers, the buildings, the shadows, warnings and health bars have.
+- A `zIndex` that leaves a child where it already sits among its sorted siblings rebuilds nothing (`zorder.ts`, patched on every container). A `mover` (a unit, a spell's sprite) may also keep its place past `fixed` siblings (the blades) clear of it, its true depth waiting aside until they would overlap (`settleDepths`, at the end of each update), so walking down through open grass rebuilds only where the order would show.
 
 `window.game` is exposed for `eval:` in dev builds, private fields included:
 

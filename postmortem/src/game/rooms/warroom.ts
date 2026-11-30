@@ -22,6 +22,7 @@ import { cellSize, SIZES } from '../table/sizes';
 import { reasons, withoutPrism, type Reason } from '../table/why';
 import PRESET_DATA from '../table/presets.json';
 import draftWasm from '../table/draft.wasm?url';
+import { packTextures } from '../sheet';
 
 /**
  * The war room: a hall with a great table in the middle holding a map, edited in miniature, and along the north
@@ -330,7 +331,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     return s;
   };
   {
-    const fire = flameFrames(8, 5, 7, 10).map(r => r.texture()), t = torch(9, true).texture();
+    const fire = packTextures(flameFrames(8, 5, 7, 10).map(r => r.texture())), t = torch(9, true).texture();
     [TORCH_X, W * P - 1 - TORCH_X].forEach((x, i) => {
       const s = art(t, 3, 0);
       s.position.set(placeX(x, 6) * PX, 48 * PX);
@@ -347,7 +348,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
   }
   // Candles on the table's far corners, their light on the map.
   {
-    const fire = flameFrames(6, 9, 5, 7).map(r => r.texture()), stick = new Raster(5, 12);
+    const fire = packTextures(flameFrames(6, 9, 5, 7).map(r => r.texture())), stick = new Raster(5, 12);
     for (let y = 0; y < 12; y++) for (let x = 0; x < 5; x++) {
       if (y < 8 && (x === 0 || x === 4)) continue;
       r5(stick, x, y);
@@ -1280,7 +1281,7 @@ let keepArt: { body: Texture; shadow: Texture; flags: Texture[]; glow: Texture }
 export function warRoomBuilding(e: Entity): { body: Container; shadow: Container; update(time: number): void } {
   if (!keepArt) {
     const k = paintKeep();
-    keepArt = { body: k.body.texture(), shadow: k.shadow.texture(), flags: pennantFrames(10, BLUE).map(r => r.texture()), glow: glowTexture(30, 14, 3, 1.4) };
+    keepArt = { body: k.body.texture(), shadow: k.shadow.texture(), flags: packTextures(pennantFrames(10, BLUE).map(r => r.texture())), glow: glowTexture(30, 14, 3, 1.4) };
   }
   const a = keepArt, body = new Container(), shadow = new Container();
   body.addChild(art(a.body, 0, KEEP.oy, KEEP.P));

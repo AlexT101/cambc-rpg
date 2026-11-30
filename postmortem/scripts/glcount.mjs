@@ -40,6 +40,8 @@ await browser.close();
 async function step(page, m) {
   if (m.startsWith('eval:')) { await page.evaluate(m.slice(5)); return; }
   if (m.startsWith('wait:')) { await page.waitForTimeout(+m.slice(5)); return; }
+  const click = /^(r?click|hover):(\d+),(\d+)$/.exec(m);
+  if (click) { if (click[1] === 'hover') await page.mouse.move(+click[2], +click[3]); else await page.mouse.click(+click[2], +click[3], { button: click[1] === 'rclick' ? 'right' : 'left' }); return; }
   const [keys, ms] = m.split(':');
   for (const k of keys.split('+')) await page.keyboard.down(k);
   await page.waitForTimeout(+ms || 1000);

@@ -2,8 +2,9 @@
 // A scene is "name|query|steps", or "@FILE" (as scripts/detshot.mjs); steps (';'-separated) are KEYS:MS, wait:MS,
 // press:KEY and eval:JS, looped until SECS; "pre:STEP" runs once before sampling. Prints rAF frame times, the share of
 // idle, and the top functions by self time; writes OUTDIR/NAME.cpuprofile (open in DevTools' Performance panel).
-// STRUCT=1 then counts, over one more loop of the steps, what rebuilt a render group's draw order (visible,
-// renderable, blendMode and zIndex changes; children added or removed), by caller.
+// Steps may also be click:X,Y, rclick:X,Y and hover:X,Y. STRUCT=1 then counts, over one more loop of the steps, each
+// render group's rebuilds of its draw order and what changed it (visible, renderable, blendMode and zIndex changes;
+// children added or removed; renderables their pipe couldn't update in place), by caller.
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 
@@ -48,7 +49,24 @@ for (const spec of scenes) {
         let o = C; while (o && !Object.getOwnPropertyDescriptor(o, prop)) o = Object.getPrototypeOf(o);
         if (!o) { let q = window.game.app.stage; while (q && !Object.getOwnPropertyDescriptor(q, prop)) q = Object.getPrototypeOf(q); o = q; }
         const d = Object.getOwnPropertyDescriptor(o, prop);
-        Object.defineProperty(o, prop, { ...d, set(v) { const before = d.get.call(this); d.set.call(this, v); if (window.__countOn && this.parentRenderGroup && d.get.call(this) !== before) where(); } });
+        // A zIndex counts only where it left a sort pending (an order-preserving one doesn't, src/game/zorder.ts).
+        Object.defineProperty(o, prop, { ...d, set(v) { const before = d.get.call(this); d.set.call(this, v); if (window.__countOn && this.parentRenderGroup && d.get.call(this) !== before && (prop !== 'zIndex' || this.parent?.sortDirty)) where(); } });
+      }
+      // The rebuilds themselves, by render group (its root's label or class, and children).
+      const rgs = window.game.app.renderer.renderGroup, build = rgs._buildInstructions, builds = window.__builds = new Map();
+      rgs._buildInstructions = function (g, r) {
+        if (window.__countOn) { const k = `${g.root.label || g.root.constructor.name} (${g.root.children.length} children)`; builds.set(k, (builds.get(k) ?? 0) + 1); }
+        return build.call(this, g, r);
+      };
+      // And a renderable whose change its pipe can't apply in place (a texture its batch lacks, a Graphics re-batched).
+      for (const [id, pipe] of Object.entries(window.game.app.renderer.renderPipes)) {
+        if (!pipe?.validateRenderable) continue;
+        const v = pipe.validateRenderable;
+        pipe.validateRenderable = function (c) {
+          const r = v.call(this, c);
+          if (r && window.__countOn) { const g = c.parentRenderGroup?.root, k = `validate ${id}: ${c.label || c.constructor.name} ${c.texture?.frame?.width}x${c.texture?.frame?.height} in group ${g?.label || g?.constructor.name} (${g?.children.length} children)`; hits.set(k, (hits.get(k) ?? 0) + 1); }
+          return r;
+        };
       }
       for (const fn of ['addChild', 'removeChild', 'addChildAt', 'removeChildAt', 'removeChildren']) {
         let o = C; while (o && !Object.prototype.hasOwnProperty.call(o, fn)) o = Object.getPrototypeOf(o);
@@ -57,7 +75,8 @@ for (const spec of scenes) {
       window.__frames0 = window.game.app.ticker.lastTime; window.__countOn = true; window.__n0 = performance.now();
     });
     for (const m of loop) await step(page, m);
-    const hits = await page.evaluate(() => { window.__countOn = false; const s = (performance.now() - window.__n0) / 1000; return [s, [...window.__hits].sort((a, b) => b[1] - a[1]).slice(0, 15)]; });
+    const hits = await page.evaluate(() => { window.__countOn = false; const s = (performance.now() - window.__n0) / 1000; return [s, [...window.__hits].sort((a, b) => b[1] - a[1]).slice(0, 15), [...window.__builds].sort((a, b) => b[1] - a[1])]; });
+    console.log(`  rebuilds over ${hits[0].toFixed(1)} s:`); for (const [k, v] of hits[2]) console.log(`    ${String(v).padStart(6)}  ${k}`);
     console.log(`  structure changes over ${hits[0].toFixed(1)} s:`); for (const [k, v] of hits[1]) console.log(`    ${String(v).padStart(6)}  ${k}`);
   }
   fs.writeFileSync(`${out}/${name}.cpuprofile`, JSON.stringify(profile));
@@ -73,6 +92,8 @@ await browser.close();
 async function step(page, m) {
   if (m.startsWith('eval:')) { await page.evaluate(m.slice(5)); return; }
   if (m.startsWith('wait:')) { await page.waitForTimeout(+m.slice(5)); return; }
+  const click = /^(r?click|hover):(\d+),(\d+)$/.exec(m);
+  if (click) { if (click[1] === 'hover') await page.mouse.move(+click[2], +click[3]); else await page.mouse.click(+click[2], +click[3], { button: click[1] === 'rclick' ? 'right' : 'left' }); return; }
   if (m.startsWith('press:')) { await page.keyboard.press(m.slice(6)); await page.waitForTimeout(400); return; }
   const [keys, ms] = m.split(':');
   for (const k of keys.split('+')) await page.keyboard.down(k);

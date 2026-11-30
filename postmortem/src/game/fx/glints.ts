@@ -3,13 +3,22 @@ import type { Frame } from '../atlas';
 import { B } from '../foliage';
 import type { FxFrame, FxHost, FxModule, FxUnit } from './index';
 import { pixelTexture, setPixel } from './pixel';
+import { packTextures } from '../sheet';
 
 /** World pixels per sprite pixel: characters are drawn at 40 to the tile. */
 const SPX = B / 40;
 const SHINY: Record<string, number> = { 'gem-cluster': 0xffc4f0, 'gold-cluster': 0xfff0b0, altar: 0xe8d4ff, monolith: 0xcfe0ff };
 
-/** A glint's frames, grown and shrunk: a point, a small cross, a long four-point star. */
+const glintSheets = new Map<number, Texture[]>();
+
+/** A glint's frames, grown and shrunk: a point, a small cross, a long four-point star; made once a tint. */
 export function glintFrames(tint: number): Texture[] {
+  let frames = glintSheets.get(tint);
+  if (!frames) glintSheets.set(tint, (frames = paintGlint(tint)));
+  return frames;
+}
+
+function paintGlint(tint: number): Texture[] {
   const point = pixelTexture(7, 7, img => setPixel(img, 3, 3, 0xffffff));
   const small = pixelTexture(7, 7, img => {
     setPixel(img, 3, 3, 0xffffff);
@@ -21,7 +30,8 @@ export function glintFrames(tint: number): Texture[] {
     for (const [x, y] of [[1, 3], [5, 3], [3, 1], [3, 5]]) setPixel(img, x, y, tint);
     for (const [x, y] of [[0, 3], [6, 3], [3, 0], [3, 6]]) setPixel(img, x, y, tint, 120);
   });
-  return [point, small, big, big, small, point];
+  // On one sheet, so stepping through them never rebuilds the draw order.
+  return packTextures([point, small, big, big, small, point]);
 }
 
 /** Opaque pixels in the top two thirds of a frame, where light catches a crystal's facets. */

@@ -2,6 +2,7 @@ import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { B } from '../foliage';
 import type { FxFrame, FxHost, FxModule } from './index';
 import { pixelTexture, PX, setPixel, snap } from './pixel';
+import { packTextures } from '../sheet';
 
 /** A gull's shadow in three wingbeats, seen from above and heading down the page: wings swept, level, down. */
 const FRAMES = [
@@ -21,7 +22,8 @@ export function birds(host: FxHost): FxModule {
   const mask = new Graphics(host.coast);
   host.layers.ground.addChild(mask, layer);
   layer.mask = mask;
-  const frames: Texture[] = FRAMES.map(rows => pixelTexture(11, 5, img => rows.forEach((r, y) => [...r].forEach((c, x) => c === 'x' && setPixel(img, x, y, 0x000000)))));
+  // On one sheet, so a wingbeat never rebuilds the layer's draw order.
+  const frames: Texture[] = packTextures(FRAMES.map(rows => pixelTexture(11, 5, img => rows.forEach((r, y) => [...r].forEach((c, x) => c === 'x' && setPixel(img, x, y, 0x000000))))));
   let flock: { birds: Bird[]; x: number; y: number; vx: number; vy: number; age: number } | null = null;
   let wait = 6;
 

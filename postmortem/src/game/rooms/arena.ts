@@ -17,6 +17,7 @@ import {
   AH, AW, barrel, chalkTally, crate, H, HATCH, hatchArt, lantern, lanternFlames, NEAR_TOP, P, paintPit, seats, slateBoard, spotHousing, W, walkway,
 } from './pit';
 import { middle, placeX } from './props';
+import { packTextures } from '../sheet';
 
 /**
  * The fight pit under the mesa, where fights from our tournament games are staged for a crowd that bets on them: down a
@@ -222,7 +223,7 @@ export function buildArena(ctx: RoomContext): RoomScene {
   const lights: { x: number; y: number; z: number; power: number }[] = [];
   const fires: { flame: Sprite; frames: Texture[]; seed: number; gx: number; gy: number; lamp: ReturnType<Night['lamp']> | null; at: { x: number; y: number }; flick: number }[] = [];
   const addLantern = (x: number, top: number, floorY: number, z: number, seed: number) => {
-    const cage = lantern(top >= 0 ? 0 : 0), frames = lanternFlames(seed).map(r => r.texture());
+    const cage = lantern(top >= 0 ? 0 : 0), frames = packTextures(lanternFlames(seed).map(r => r.texture()));
     const s = new Sprite(cage.texture());
     s.anchor.set(middle(cage.w) / cage.w, 0);
     s.scale.set(PX);

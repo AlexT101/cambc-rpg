@@ -4,6 +4,7 @@ import type { Atlases, Frame } from '../atlas';
 import { B } from '../foliage';
 import { stepped } from '../fx/pixel';
 import { BRONZE, GOLD, STONE } from './amphitheatre';
+import { packTextures } from '../sheet';
 
 /**
  * The trophy: Prism cast in gold on a stone plinth, dropped onto the middle of the floor once the bracket reset is
@@ -125,7 +126,7 @@ export interface Trophy {
 
 /** The trophy over a tile's middle; nothing shows until it drops. */
 export function trophy(atlases: Atlases, sorted: Container, shadows: Container, tile: { x: number; y: number }, at: { x: number; y: number }): Trophy {
-  const frames = castFrames(atlases.sprite('characters', 'prism', 0));
+  const frames = packTextures(castFrames(atlases.sprite('characters', 'prism', 0)));
   const frame = atlases.sprite('characters', 'prism', 0);
   const plinth = plinthTexture();
   const body = new Container();
