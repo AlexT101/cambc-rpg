@@ -576,10 +576,10 @@ export function canvasBack(w: number, h: number): Raster {
 
 /**
  * The studio easel, behind its canvas: two front legs splayed from a mast, the mast running up behind the canvas to
- * hold the sign, and the back leg's foot. `mast` its height over the feet, `spread` the legs' half-spread at the feet.
- * Anchored at its feet's middle, (`w` / 2 floored, h - 1).
+ * hold the sign, and the back leg's foot. `mast` its height over the feet, `spread` the legs' half-spread at the feet,
+ * `feet` the ground row it stands on in the room. Anchored at its feet's middle, (`w` / 2 floored, h - 1).
  */
-export const EASEL = { w: 63, mast: 200, spread: 30, ledge: 32 };
+export const EASEL = { w: 63, mast: 200, spread: 30, ledge: 32, feet: 245 };
 export function easelBack(): Raster {
   const { w, mast, spread } = EASEL, h = mast + 1, c = (w - 1) / 2, r = new Raster(w, h);
   // The mast: 4 wide, lit on its west, a slot down its middle where the clamp runs.

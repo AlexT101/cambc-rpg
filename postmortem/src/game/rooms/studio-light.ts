@@ -12,6 +12,10 @@ import type { Piece } from './studio-props';
  * stand, not as whatever wall is behind them. The shafts in the air are drawn as an artist would rather than traced
  * (traced, in this projection every pane's light lies over every other's): one from each column of panes along the
  * sun's slant on screen to where that column's light lands, narrower than the pane, so the bars leave dark between.
+ *
+ * The roof's glazed north slope lets the same sun in, fainter, from overhead and out of sight: a band of its panes laid
+ * across the front of the room between the rafters' shadows, a faint shaft down to each, and a soft fill from above
+ * (the lights `dressStudio` gives the bake) that lifts the room's ambient.
  */
 
 export interface Light { x: number; gy: number; z: number; power: number; half: number; reach: number; color: readonly number[] }
@@ -22,6 +26,16 @@ export interface Placed { piece: Piece; x0: number; y0: number; gy: number; rise
 /** The sun's colour, and its pools' strength over the ambient. */
 export const SUN_COLOR = [1, 0.79, 0.5];
 const SUN_POWER = 1.05;
+/**
+ * The north light's sun on the floor, drawn rather than traced from the glass's real height (a sun this low through a
+ * roof that high would land past the south wall): where the light through each bay between the rafters lands (ground
+ * rows `y0` to `y1`, columns per bay, ends exclusive), the glazing bar's rows across it, its colour (paler than the
+ * window's, the sky's light in it) and its strength over the ambient, and its shafts'.
+ */
+export const ROOF = {
+  y0: 250, y1: 292, bays: [[262, 304], [312, 354], [362, 404], [412, 452]] as readonly (readonly [number, number])[],
+  bar: [270, 272] as const, color: [1, 0.9, 0.74], power: 0.18, shaft: 0.13,
+};
 /** Steps the warm lights fall off in. */
 const STEPS = 20;
 
@@ -49,6 +63,29 @@ function sunAt(x: number, gy: number, z: number): number {
   let n = 0;
   for (const [jx, jz] of [[-0.035, 0.03], [0.035, -0.03], [0.02, 0.045], [-0.02, -0.045]]) if (sunlit(x, gy, z, jx, jz)) n++;
   return n / 4;
+}
+
+/** Whether the north light's sun reaches a point: the line along the sun from it lands in a bay's patch on the floor. */
+export function roofLit(x: number, gy: number, z: number, jx = 0, jy = 0): boolean {
+  const u = x + 0.5 + SUN.sx * z + jx, v = gy + 0.5 + SUN.sy * z + jy;
+  if (v < ROOF.y0 || v >= ROOF.y1 || (v >= ROOF.bar[0] && v < ROOF.bar[1])) return false;
+  return ROOF.bays.some(([a, b]) => u >= a && u < b);
+}
+
+/**
+ * Offsets the north light's edge is sampled at: a disc of 7 pixels, its source higher and further, so its patch blurs
+ * into the boards as its shafts do into the air, far softer than the window's.
+ */
+const ROOF_JITTER = Array.from({ length: 24 }, (_, k) => {
+  const r = 7 * Math.sqrt((k + 0.5) / 24), a = k * 2.39996;
+  return [r * Math.cos(a), r * Math.sin(a)];
+});
+
+/** How much of a point the north light lights, 0 to 1. */
+function roofAt(x: number, gy: number, z: number): number {
+  let n = 0;
+  for (const [jx, jy] of ROOF_JITTER) if (roofLit(x, gy, z, jx, jy)) n++;
+  return n / ROOF_JITTER.length;
 }
 
 /** What each screen pixel shows: where its surface is, which way it faces, its share of the ambient, whether it glows. */
@@ -127,6 +164,8 @@ export interface Baked {
   wash: HTMLCanvasElement;
   /** The sun where it falls, its alpha how much. */
   sun: HTMLCanvasElement;
+  /** The north light's sun where it falls, likewise. */
+  roof: HTMLCanvasElement;
 }
 
 export function bake(s: Surfaces, lights: Light[]): Baked {
@@ -158,7 +197,19 @@ export function bake(s: Surfaces, lights: Light[]): Baked {
       d[i * 4 + 3] = Math.round(255 * Math.min(1, q * SUN_POWER));
     }
   });
-  return { ambient, wash, sun };
+  const roof = canvas(d => {
+    for (let i = 0; i < N; i++) {
+      if (s.gy[i] < 0 || s.glass[i] || s.gy[i] <= NORTH.face || s.gy[i] >= SOUTH.y0) continue;
+      const turn = (s.n[i * 3] * TO_SUN[0] + s.n[i * 3 + 1] * TO_SUN[1] + s.n[i * 3 + 2] * TO_SUN[2]) / FLOOR_SUN;
+      if (turn <= 0) continue;
+      const x = i % CW, y = (i / CW) | 0, k = roofAt(x, s.gy[i], s.z[i]) * Math.min(1.25, turn);
+      const q = Math.floor(k * 6 + bayer(x, y) - 0.5) / 6;
+      if (q <= 0) continue;
+      d[i * 4] = Math.round(255 * ROOF.color[0]); d[i * 4 + 1] = Math.round(255 * ROOF.color[1]); d[i * 4 + 2] = Math.round(255 * ROOF.color[2]);
+      d[i * 4 + 3] = Math.round(255 * Math.min(1, q * ROOF.power));
+    }
+  });
+  return { ambient, wash, sun, roof };
 }
 
 /**
@@ -230,4 +281,38 @@ export function shafts(): HTMLCanvasElement[] {
       d[i] = 255; d[i + 1] = Math.round(255 * 0.86); d[i + 2] = Math.round(255 * 0.62); d[i + 3] = Math.round(255 * q);
     }
   }));
+}
+
+/**
+ * The north light's shafts, one a bay, each split where it passes the row `split`: the part further back (`back`) is
+ * what something standing there (the easel's sign and canvas) hides, the rest (`front`) passes in front of it. Each is
+ * drawn as a sheet through its bay's middle row: at a screen row it stands at one depth, and wherever the room or a
+ * piece of furniture is nearer there, it is hidden. From the wall's top, faded in out of the dark above, along the
+ * sun's slant to its patch, as wide as the bay and a little over, brightest down its middle and fading softly out to
+ * either side (a high glass, haze in the air), fading out onto the floor, in dithered steps.
+ */
+export function roofShafts(s: Surfaces, split: number): { back: HTMLCanvasElement; front: HTMLCanvasElement }[] {
+  const land = (ROOF.y0 + ROOF.y1) / 2, top = NORTH.face - NORTH.h;
+  return ROOF.bays.map(([a, b]) => {
+    const parts = [new Float32Array(CW * CH), new Float32Array(CW * CH)];
+    for (let y = top; y < land; y++) for (let x = 0; x < CW; x++) {
+      const i = y * CW + x;
+      // Its height and depth at this row: the sheet runs down from the glass a row south for each it falls.
+      const z = (land - y) / 2, gy = (land + y) / 2;
+      if (s.gy[i] < 0 || s.gy[i] > gy) continue;
+      const u = x + 0.5 + SUN.sx * z, edge = Math.min(u - a, b - u) + 4;
+      if (edge <= 0) continue;
+      const along = (y - top) / (land - top);
+      parts[gy < split ? 0 : 1][i] = smooth(edge / 18) * smooth(along / 0.3) * (1 - smooth((along - 0.6) / 0.42));
+    }
+    const [back, front] = parts.map(p => canvas(d => {
+      for (let i = 0; i < CW * CH; i++) {
+        if (!p[i]) continue;
+        const q = Math.floor(p[i] * 6 + bayer(i % CW, (i / CW) | 0) - 0.5) / 6;
+        if (q <= 0) continue;
+        d[i * 4] = 255; d[i * 4 + 1] = Math.round(255 * 0.9); d[i * 4 + 2] = Math.round(255 * 0.76); d[i * 4 + 3] = Math.round(255 * q);
+      }
+    }));
+    return { back, front };
+  });
 }

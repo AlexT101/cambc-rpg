@@ -28,7 +28,7 @@ import { studioHouse } from './studiohouse';
 const PX = B / P;
 
 /** The easel's feet, and the top of its ledge, where a canvas's foot rests (art pixels on screen); the sign's top. */
-const FEET = 245, LEDGE = FEET - EASEL.ledge, BOARD_Y = 48;
+const FEET = EASEL.feet, LEDGE = FEET - EASEL.ledge, BOARD_Y = 48;
 /** Seconds: a canvas set on the easel, one lifted aside, the gap before the next is set on, a rejected one scraped. */
 const ARRIVE = 0.55, LIFT = 0.5, OVERLAP = 0.2, SCRAPE = 0.5;
 /** Seconds a rejection's reason holds, at full speed and fast; an abandoned seed's notice. */
@@ -452,15 +452,15 @@ export function buildWorkshop(ctx: RoomContext): RoomScene {
         l.c.sprite.alpha = 1 - e;
       }
       // The sign and the canvases light themselves a little: the sign's a lit board, a canvas catches the room's light.
-      const lit: Parameters<Dressing['light']>[0] = [{ x: placeX(AX, BOARD.w) - middle(BOARD.w), y: BOARD_Y, w: BOARD.w, h: BOARD.h, a: 1 }];
+      const lit: Parameters<Dressing['light']>[0] = [{ x: placeX(AX, BOARD.w) - middle(BOARD.w), y: BOARD_Y, w: BOARD.w, h: BOARD.h, a: 1, cover: 1 }];
       const onEasel = [idle, run?.canvas, ...leaving.map(l => l.c)].filter((k): k is Canvas => !!k);
-      for (const k of onEasel) lit.push({ x: k.sprite.position.x / PX, y: k.sprite.position.y / PX, w: k.cw, h: k.ch, a: 0.55 * k.sprite.alpha });
+      for (const k of onEasel) lit.push({ x: k.sprite.position.x / PX, y: k.sprite.position.y / PX, w: k.cw, h: k.ch, a: 0.55 * k.sprite.alpha, cover: k.sprite.alpha });
       for (const k of onEasel) {
         const ro = k.rosette;
         if (!ro) continue;
         // On the easel it hangs in the effects at room coordinates; set aside, it rides on its canvas.
         const inCanvas = ro.parent === k.sprite, x = (inCanvas ? k.sprite.position.x / PX + ro.position.x : ro.position.x / PX), y = (inCanvas ? k.sprite.position.y / PX + ro.position.y : ro.position.y / PX);
-        lit.push({ x, y, w: rosetteArt.w, h: rosetteArt.h, a: ro.alpha * k.sprite.alpha, tex: rosetteLit });
+        lit.push({ x, y, w: rosetteArt.w, h: rosetteArt.h, a: ro.alpha * k.sprite.alpha, cover: ro.alpha * k.sprite.alpha, tex: rosetteLit });
       }
       dressing.light(lit);
       for (let i = glints.length - 1; i >= 0; i--) {

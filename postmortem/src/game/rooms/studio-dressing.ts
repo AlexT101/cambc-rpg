@@ -6,8 +6,8 @@ import { BLUE, GOLD, TERRA } from './amphitheatre';
 import { GEM, IRON } from './apparatus';
 import type { RoomContext } from './index';
 import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight } from './night';
-import { CH, CW, HEARTH, hearthFire, NORTH, OAK, pane, SNOW, SUN, WINDOW, type StudioArt } from './studio';
-import { bake, castShadow, lightPiece, shafts, sunlit, surfaces, type Light, type Placed } from './studio-light';
+import { CH, CW, EASEL, HEARTH, hearthFire, NORTH, OAK, pane, SNOW, SUN, WINDOW, type StudioArt } from './studio';
+import { bake, castShadow, lightPiece, ROOF, roofLit, roofShafts, shafts, sunlit, surfaces, type Light, type Placed } from './studio-light';
 import {
   armchair, books, candle, candleFlames, canvasBack, canvasFront, canvasStack, cat, CURTAINS, curtains, dressWorktable, fern, flatPiece, hungPlant,
   LINEN, logBasket, monstera, plantStand, pot, pothosVines, readingLamp, shelf, sideTable, snakePlant, succulent, taboret, worktable,
@@ -33,6 +33,8 @@ import {
 /** The ambient at full share: a cool dusk, its blue near its green, so the warm lights read warm against it. */
 const AMBIENT = [0.36, 0.35, 0.45];
 const WARM = FIRE_DEEP.map((v, k) => (v + FIRE_HOT[k]) / 2), LAMP = [1, 0.84, 0.58], SKY_LIGHT = [0.96, 0.84, 0.86], BOUNCE = [1, 0.78, 0.5];
+/** The north light's daylight from overhead: pale, a little warm with the sunset. */
+const NORTH_LIGHT = [0.98, 0.93, 0.86];
 
 /** The fire's place: the middle of its opening on the hearth. */
 const FIRE = { x: (HEARTH.open[0] + HEARTH.open[1]) / 2, gy: NORTH.face + 3 };
@@ -46,9 +48,11 @@ const smooth = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * 
 
 export interface Dressing {
   update(dt: number, time: number): void;
-  /** Light laid on what the easel shows, this frame: rectangles (art pixels) and how strongly they light themselves. */
-  /** Light these over the dark, in art pixels: a rect, or a shape's silhouette (`tex`, white where lit). */
-  light(rects: { x: number; y: number; w: number; h: number; a: number; tex?: Texture }[]): void;
+  /**
+   * Light these over the dark, in art pixels: a rect, or a shape's silhouette (`tex`, white where lit), `a` how strongly
+   * it lights itself; `cover` how much of the north light's shafts behind it it hides (the sign's, the canvases').
+   */
+  light(rects: { x: number; y: number; w: number; h: number; a: number; cover?: number; tex?: Texture }[]): void;
   /** Pet the cat: it wakes a moment, blinks, purrs, swishes its tail, and dozes off again. */
   pet(time: number): void;
 }
@@ -252,6 +256,9 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
     ...[122, 148, 174].map(x => ({ x, gy: NORTH.face + 4, z: 80, power: 0.24, half: 34, reach: 150, color: SKY_LIGHT })),
     // The sun's patch on the floor throws warm light back up round it.
     { x: 190, gy: 236, z: 4, power: 0.45, half: 46, reach: 190, color: BOUNCE },
+    // The north light: daylight from the glazing overhead, soft over the whole room, and the bounce off its patch.
+    ...[170, 290, 410].map(x => ({ x, gy: 225, z: 160, power: 0.1, half: 130, reach: 380, color: NORTH_LIGHT })),
+    { x: 352, gy: 271, z: 4, power: 0.16, half: 50, reach: 170, color: NORTH_LIGHT },
   ];
   const surf = surfaces(room, placed), baked = bake(surf, lights);
   const night = new Night(
@@ -293,6 +300,12 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   const sunLight = night.lamp(sunRT);
   sunLight.pool.anchor.set(0);
   sunLight.pool.position.set(0, 0);
+  // The north light's patch.
+  const roofTex = Texture.from(baked.roof);
+  roofTex.source.scaleMode = 'nearest';
+  const roofLight = night.lamp(roofTex);
+  roofLight.pool.anchor.set(0);
+  roofLight.pool.position.set(0, 0);
 
   // The fire, the lamp and the candles light themselves over the dark and pool light that flickers.
   const fireLamp = night.lamp(fireTexture(64, 34), fireTex[0]);
@@ -324,8 +337,20 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   bloom.scale.set(px);
   bloom.blendMode = 'add';
   bloom.alpha = 0.16;
+  // The north light's shafts: what passes behind the easel is cut where its sign and canvases stand, each frame.
+  const texOf = (c: HTMLCanvasElement) => { const t = Texture.from(c); t.source.scaleMode = 'nearest'; return t; };
+  const roofBeams = roofShafts(surf, EASEL.feet).map(({ back, front }) => {
+    const b = new Sprite(texOf(back)), f = sprite(texOf(front), 0, 0);
+    f.blendMode = 'add';
+    return { back: b, front: f };
+  });
+  const behindRT = RenderTexture.create({ width: CW, height: CH, scaleMode: 'nearest' }), behindScene = new Container(), covers = new Container();
+  behindScene.addChild(...roofBeams.map(r => r.back), covers);
+  const behind = new Sprite(behindRT);
+  behind.scale.set(px);
+  behind.blendMode = 'add';
   const air = new Container();
-  over.addChild(night.overlay, bloom, ...beams, air, night.effects);
+  over.addChild(night.overlay, bloom, ...beams, behind, ...roofBeams.map(r => r.front), air, night.effects);
 
   const dot = (c: number) => { const r = new Raster(1, 1); r.set(0, 0, c); return r.texture(); };
   const moteTex = dot(0xfff1d0);
@@ -336,7 +361,18 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
     air.addChild(s);
     return { s, x: 0, gy: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0, life: 0, a: 0 };
   });
+  /** How brightly the sun shows a mote at a point: in full in the window's light, less in the north light's. */
+  const moteLit = (x: number, gy: number, z: number) => (z <= 1 ? 0 : sunlit(x, gy, z) ? 1 : roofLit(x, gy, z) ? 0.6 : 0);
   const spawnMote = (m: (typeof motes)[number], age = 0) => {
+    // A few turn in the north light's shafts: up the sun's line from somewhere in its patch.
+    if (Math.random() < 0.3) {
+      const [a, b] = ROOF.bays[Math.floor(Math.random() * ROOF.bays.length)];
+      const z = 6 + Math.random() * 90, x = a + Math.random() * (b - a) - SUN.sx * z, gy = ROOF.y0 + Math.random() * (ROOF.y1 - ROOF.y0) - SUN.sy * z;
+      if (roofLit(x, gy, z)) {
+        Object.assign(m, { x, gy, z, vx: (Math.random() - 0.5) * 2.4, vy: (Math.random() - 0.5) * 1.6, vz: (Math.random() - 0.4) * 1.6, age, life: 7 + Math.random() * 8 });
+        return;
+      }
+    }
     for (let tries = 0; tries < 20; tries++) {
       const u = WINDOW.x0 + Math.random() * (WINDOW.x1 - WINDOW.x0), v = WINDOW.z0 + Math.random() * (WINDOW.z1 - WINDOW.z0), s = 4 + Math.random() * 100;
       const x = u + SUN.sx * s, gy = NORTH.face + SUN.sy * s, z = v - s;
@@ -397,15 +433,21 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
         l.pool.anchor.set(0);
         rects.push(l.pool);
       }
+      while (covers.children.length < list.length) {
+        const c = new Sprite(Texture.WHITE);
+        c.blendMode = 'erase';
+        covers.addChild(c);
+      }
       rects.forEach((s, i) => {
-        const r = list[i];
-        s.visible = !!r;
+        const r = list[i], c = covers.children[i] as Sprite;
+        s.visible = c.visible = !!r;
         if (!r) return;
         const t = r.tex ?? Texture.WHITE;
-        s.texture = t;
-        s.position.set(r.x, r.y);
-        s.scale.set(r.w / t.width, r.h / t.height);
+        s.texture = c.texture = t;
+        s.position.set(r.x, r.y); c.position.set(r.x, r.y);
+        s.scale.set(r.w / t.width, r.h / t.height); c.scale.copyFrom(s.scale);
         s.alpha = r.a;
+        c.alpha = r.cover ?? 1;
       });
     },
     update(dt, time) {
@@ -426,12 +468,15 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
       bloom.alpha = 0.16 * sky;
       // Each shaft brightens and dims on its own, as haze drifts through it.
       beams.forEach((b, k) => { b.alpha = 0.3 * sky * (0.7 + 0.45 * valueNoise(time * 0.19, k * 5.3, 14)); });
+      roofLight.pool.alpha = sky;
+      roofBeams.forEach((r, k) => { r.back.alpha = r.front.alpha = ROOF.shaft * sky * (0.7 + 0.45 * valueNoise(time * 0.17, k * 4.1 + 30, 14)); });
+      ctx.renderer.render({ container: behindScene, target: behindRT, clear: true });
       for (const m of motes) {
         m.age += dt;
         if (m.age >= m.life) { spawnMote(m); continue; }
         const w = valueNoise(time * 0.3, m.life * 13, 13) - 0.5;
         m.x += (m.vx + w * 1.5) * dt; m.gy += m.vy * dt; m.z += (m.vz + Math.sin(time * 0.7 + m.life) * 0.6) * dt;
-        const lit = m.z > 1 && sunlit(m.x, m.gy, m.z) ? 1 : 0;
+        const lit = moteLit(m.x, m.gy, m.z);
         m.a += (lit - m.a) * Math.min(1, dt * 3);
         const fade = Math.min(1, m.age / 1.2, (m.life - m.age) / 1.2);
         m.s.position.set(Math.round(m.x) * px, Math.round(m.gy - m.z) * px);
