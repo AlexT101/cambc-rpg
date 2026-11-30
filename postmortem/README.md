@@ -389,3 +389,18 @@ Code: `fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and `?fx=` fla
 - Stopped background Vite servers can survive: kill the PID holding the port (`netstat -ano | grep :PORT`).
 - A branch switch can leave a server serving stale code: restart it with `--force`.
 - Experiments stay on their own branch until reviewed.
+
+## Open work
+
+Known, not yet done. Strike an item off when it lands; add one when a change leaves something behind.
+
+**Performance** (measured with `scripts/prof.mjs`, `glcount.mjs` and first-entry timings; see [Running it](#running-it)):
+
+- First entry to the coliseum (~870 ms) and the cave (~790 ms), under the iris: `paintAmphitheatre`'s shadow march and its per-pixel `hypot` and `atan2`; `paintCave`'s body (~220 ms, spread through it) and `segDist` (~85 ms, where a bound-based skip that is exact might save ~40).
+- No automated check that the fog comes back pixel for pixel after a lost WebGL context (checked by eye only: a deterministic version hung inside `detshot.mjs`).
+- Pixi's GPU probe (`getTestContext`, ~130 ms) and shader compiles (`generateProgram`, ~70 ms) at load.
+- Fights: spells' `Fx` and `Strip` sprites, made and destroyed per cast, still rebuild the outdoor level's draw order (most of what remains in a fight).
+- Each swaying blade's transform and repack is the outdoors' floor (~10–15% at 4x throttle); an `_updateSkew` override would save two of its four trig calls but leans on Pixi's internals.
+- The fog's region redraw still reads its canvas back (`getImageData`, 2–6% outdoors).
+- Glints add and destroy a sprite every few seconds per source in view, rebuilding the level; the outdoor `over` effects group rebuilds ~15 times a second from ambient and rustle spawns (a small group).
+- Each fighter's night lift is a filter: one small offscreen pass apiece.
