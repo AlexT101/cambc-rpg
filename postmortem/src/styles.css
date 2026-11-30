@@ -151,8 +151,8 @@ kbd {
 .tp-menu {
   position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(5, 6, 9, 0.66); animation: fade 0.2s ease-out;
-  /* The UI's scale, but only as far up as the column still fits (about 490 px tall at scale 1). */
-  --px: min(calc(1px * var(--ui)), max(1px, calc(88vh / 490)));
+  /* The UI's scale, but only as far up as the column still fits (about 572 px tall at scale 1). */
+  --px: min(calc(1px * var(--ui)), max(1px, calc(88vh / 572)));
 }
 .tp-list {
   display: flex; flex-direction: column; gap: calc(20 * var(--px)); width: calc(330 * var(--px));
