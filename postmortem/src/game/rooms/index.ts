@@ -103,6 +103,9 @@ export interface RoomScene {
   leave?(): void;
   /** The button at the minigame that steps back from it (`leave`), for players who don't think to walk away. */
   leaveLabel?: string;
+  /** At the minigame: a second button, opposite the leave button, that runs it again (`again`). */
+  againLabel?: string;
+  again?(): void;
   /** At the minigame: what the camera frames. */
   frame?(): MinigameFrame | null;
   /** What `present` showed was closed. */

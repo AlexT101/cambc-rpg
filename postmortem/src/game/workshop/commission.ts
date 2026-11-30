@@ -43,7 +43,7 @@ const SEEDS = 1e6;
 export interface Spec {
   width: number; height: number; symmetry: 'rotational' | 'horizontal' | 'vertical'; picks: number;
   terrain?: string; holes?: string; bushes?: string; design?: string; post_spawn?: string; winding?: boolean; shape?: string;
-  altar_mode?: string; spawn_min?: number; need_access?: string; min_reach?: number; gem_min?: number; gem_max?: number;
+  altar_mode?: string; need_access?: string; min_reach?: number;
 }
 
 /** The grid as a stage left it: tiles (`T`), every camp [type, x, y], both spawns [x, y, w, h] (team A's first). */
@@ -62,7 +62,7 @@ export interface Painting {
   family: Family; preset: string; seed: number;
   /** The attempts the generator made on this seed that the easel shows (`easelFits`), in order: all failed but the last, unless the seed was abandoned. */
   tries: Attempt[];
-  /** Seeds passed over before this one, their kept map a size the easel doesn't show well; failed attempts not shown. */
+  /** Seeds passed over before this one (their kept map a size the easel doesn't show well, or none of their attempts shown); failed attempts not shown (a size it doesn't show well, or set aside: `painter.worker.js`'s `setAside`). */
   passed: number; hidden: number;
   result: 'accepted' | 'abandoned';
 }
@@ -148,18 +148,14 @@ const pct = (v: number) => `${Math.round(100 * v)}%`;
 
 /**
  * A failure in plain words, keeping its numbers: each of the generator's `GenFail` messages (generate.mjs's gate and
- * validate, and the placement and design steps) matched to two short lines.
+ * validate, and the placement and design steps) matched to two short lines. The ones the worker sets aside (spawns too
+ * close, the camp density and the gem counts) never reach the sign; `spawns N apart` reaches it only when too far.
  */
 export function failLines(a: Attempt): Lines {
   const f = a.fail!, m = f.message, spec = a.spec;
   let g: RegExpMatchArray | null;
   if (f.reach !== undefined) return ['TOO LITTLE GROUND', `${pct(f.reach)} REACHED, NEEDS ${pct(spec.min_reach ?? 0)}`];
-  if ((g = m.match(/^([\d.]+) camps per 100 tiles$/))) return ['TOO MANY CAMPS', `${g[1]} PER 100 TILES`];
-  if ((g = m.match(/^only (\d+) gems per side$/))) return ['TOO FEW GEMS', `${g[1]} A SIDE, NEEDS ${spec.gem_min}`];
-  if ((g = m.match(/^(\d+) gems per side$/))) return ['TOO MANY GEMS', `${g[1]} A SIDE, MAX ${spec.gem_max}`];
-  if ((g = m.match(/^spawns too close \((-?\d+)\)$/))) return ['SPAWNS TOO CLOSE', `${g[1]} TILES APART`];
-  if ((g = m.match(/^spawns (\d+) apart on foot$/))) return ['SPAWNS TOO FAR', `${g[1]} STEPS ON FOOT`];
-  if ((g = m.match(/^spawns (\d+) apart$/))) return +g[1] < (spec.spawn_min ?? 0) ? ['SPAWNS TOO CLOSE', `${g[1]} STEPS, NEEDS ${Math.ceil(spec.spawn_min!)}`] : ['SPAWNS TOO FAR', `${g[1]} STEPS ON FOOT`];
+  if ((g = m.match(/^spawns (\d+) apart( on foot)?$/))) return ['SPAWNS TOO FAR', `${g[1]} STEPS ON FOOT`];
   if ((g = m.match(/^only (\d+)% walkable and reachable$/))) return ['TOO LITTLE GROUND', `${g[1]}% REACHED, NEEDS ${pct(spec.min_reach ?? 0)}`];
   if ((g = m.match(/^shape leaves (\d+)% playable$/))) return ['SHAPE TOO TIGHT', `${g[1]}% PLAYABLE`];
   if ((g = m.match(/^nearest altar in zone (\w+)$/))) {

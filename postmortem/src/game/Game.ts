@@ -490,6 +490,9 @@ export class Game {
   /** The label of the button that steps back from the room's minigame, while at it, if the room has one. */
   get leaveLabel(): string | null { return (this.engaged && this.level.room?.leaveLabel) || null; }
   leaveRoom() { if (this.engaged) this.level.room?.leave?.(); }
+  /** The label of the button that runs the room's minigame again, while at it, if the room has one. */
+  get againLabel(): string | null { return (this.engaged && this.level.room?.againLabel) || null; }
+  roomAgain() { if (this.engaged) this.level.room?.again?.(); }
 
   setPaused(paused: boolean, reason: string) {
     if (paused) this.pauses.add(reason);

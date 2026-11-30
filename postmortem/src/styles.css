@@ -566,5 +566,6 @@ kbd {
   font-family: var(--pixel); font-size: calc(12 * var(--px)); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
   color: var(--gold); animation: rise-here 0.25s ease-out;
 }
+.room-leave.left { right: auto; left: 2%; }
 .room-leave:focus { outline: none; }
 .room-leave:hover { border-color: var(--gold); color: var(--ink); }

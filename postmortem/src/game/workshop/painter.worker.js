@@ -7,7 +7,19 @@ import { GenFail, generate, spawnFields } from '../../../../tools/mapgen/generat
 const KEEP = new Set(['spec', 'mirror', 'evaluate']);
 
 /** The spec's fields the workshop shows or reads a failure by. */
-const SPEC_KEYS = ['width', 'height', 'symmetry', 'picks', 'terrain', 'holes', 'bushes', 'design', 'post_spawn', 'winding', 'shape', 'altar_mode', 'spawn_min', 'need_access', 'min_reach', 'gem_min', 'gem_max'];
+const SPEC_KEYS = ['width', 'height', 'symmetry', 'picks', 'terrain', 'holes', 'bushes', 'design', 'post_spawn', 'winding', 'shape', 'altar_mode', 'need_access', 'min_reach'];
+
+/**
+ * Failures the easel doesn't show: checks on what the generator itself just placed, which on the sign read as though
+ * it could simply have placed otherwise: spawns too close (the spawn's position is rolled, then its straight-line gap
+ * checked; or the gate's walking floor), too many camps and too few or too many gems. A failure the terrain causes
+ * (too little ground, an intent broken, no room) is the point of the checks and stays.
+ */
+const setAside = (message, spec) => {
+  if (/^spawns too close \(/.test(message) || /^[\d.]+ camps per 100 tiles$/.test(message) || /^(only )?\d+ gems per side$/.test(message)) return true;
+  const m = message.match(/^spawns (\d+) apart$/);
+  return !!m && +m[1] < (spec.spawn_min ?? 0);
+};
 
 /** The grid as it stands: its tiles, every camp (both sides), and both spawns' rectangles. */
 function snapshot(g) {
@@ -56,6 +68,7 @@ function paint(preset, seed, overrides) {
     if (st === 'fail') {
       close(info.g, true);
       cur.fail = { stage, message: info.message };
+      if (setAside(info.message, info.spec)) cur.aside = true;
       // The early reach check fails with no number in its message: the same measure, for the sign.
       if (stage === 'reach' && info.g) {
         const d = spawnFields(info.g, null, 0, 'A').dA;
@@ -81,22 +94,24 @@ function paint(preset, seed, overrides) {
 /**
  * A commission: the generator run on the seed. The easel shows only maps it shows well (`fits`): a seed whose kept
  * map doesn't fit is passed over for the next (`passed` counts them), and of a seed's failed attempts only those that
- * fit are shown.
+ * fit and aren't set aside (`setAside`) are shown; an abandoned seed none of whose attempts would show is passed over
+ * too.
  */
 self.onmessage = e => {
   const { id, preset, overrides, box } = e.data, t0 = performance.now();
+  const shows = t => !t.aside && fits(box, t.spec.width, t.spec.height);
   let seed = e.data.seed, passed = 0, run;
   try {
     for (;;) {
       run = paint(preset, seed, overrides);
       const final = run.tries[run.tries.length - 1];
-      const shown = run.result === 'accepted' ? fits(box, final.spec.width, final.spec.height) : run.tries.some(t => fits(box, t.spec.width, t.spec.height));
+      const shown = run.result === 'accepted' ? shows(final) : run.tries.some(shows);
       if (shown || passed >= 50) break;
       passed++;
       seed = 1 + ((seed * 48271) % 999999);
     }
   } catch (err) { self.postMessage({ id, error: String(err?.stack ?? err) }); return; }
-  const tries = run.tries.filter(t => fits(box, t.spec.width, t.spec.height));
+  const tries = run.tries.filter(shows);
   const buffers = tries.flatMap(t => t.frames.map(f => f.t.buffer));
   self.postMessage({ id, preset, seed, overrides, result: run.result, tries, passed, hidden: run.tries.length - tries.length, ms: performance.now() - t0 }, buffers);
 };

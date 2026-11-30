@@ -411,6 +411,9 @@ export function buildWorkshop(ctx: RoomContext): RoomScene {
       ctx.engage(false);
     },
     leaveLabel: 'Exit Easel',
+    againLabel: 'Draw Again',
+    // A fresh commission of the last family, as its book would start: one still painting gives way to it.
+    again() { commission(last, ctx.time()); },
     frame: () => (engaged ? frameAt() : null),
     update({ dt, time }) {
       dressing.update(dt, time);
