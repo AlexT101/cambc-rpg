@@ -621,6 +621,10 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     b.zIndex = STATUE_ROW * PX;
     sorted.addChild(b);
     const p = art(plinthTex, middle(19), PLINTH_H - 1), pm = new Graphics(), sm = new Graphics(), gm = new Graphics();
+    // Held by whole texels, not a fractional anchor, so its edges fall exactly on the mask's and letting the mask go
+    // once it has risen changes no pixel.
+    p.anchor.set(0);
+    p.pivot.set(middle(19), PLINTH_H - 1);
     b.addChild(p, pm, sm, gm);
     p.mask = pm;
     const sh = new Sprite(plinthShadow);
@@ -640,7 +644,8 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     const reach = { side: 0, up: 0, down: 0 };
     for (const p of parts) {
       const a = cast(p.s, p.k), s = new Sprite(a.tex);
-      s.anchor.set(a.ax / a.tex.width, a.ay / a.tex.height);
+      // By whole texels, as the plinth, so a settled statue's edges fall exactly where its mask's would.
+      s.pivot.set(a.ax, a.ay);
       s.scale.set(CPX);
       s.position.x = Math.round(p.dx * PX / CPX) * CPX;
       if (tint !== undefined) { s.tint = tint; s.blendMode = 'add'; }
