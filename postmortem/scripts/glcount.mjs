@@ -22,7 +22,7 @@ for (const spec of expand(process.argv.slice(2))) {
       const o = gl[f]; if (!o) continue;
       gl[f] = function (...a) {
         c.calls[f] = (c.calls[f] ?? 0) + 1;
-        if (f === 'texImage2D' || f === 'texSubImage2D') { const src = a.find(x => x && typeof x === 'object' && 'width' in x); const w = src ? src.width : (f === 'texImage2D' ? a[3] : a[4]), h = src ? src.height : (f === 'texImage2D' ? a[4] : a[5]); c.upBytes += (w * h * 4) || 0; (c.ups ??= {})[`${w}x${h}`] = ((c.ups ??= {})[`${w}x${h}`] ?? 0) + 1; }
+        if (f === 'texImage2D' || f === 'texSubImage2D') { const src = a.find(x => x && typeof x === 'object' && 'width' in x); const w = src ? src.width : (f === 'texImage2D' ? a[3] : a[4]), h = src ? src.height : (f === 'texImage2D' ? a[4] : a[5]); const fmt = src ? a[f === 'texImage2D' ? 3 : 4] : a[6], type = src ? a[f === 'texImage2D' ? 4 : 5] : a[7]; c.upBytes += (w * h * ({ 6403: 1, 33319: 2, 6407: 3 }[fmt] ?? 4) * ({ 5126: 4, 5131: 2 }[type] ?? 1)) || 0; (c.ups ??= {})[`${w}x${h}`] = ((c.ups ??= {})[`${w}x${h}`] ?? 0) + 1; }
         return o.apply(this, a);
       };
     }
