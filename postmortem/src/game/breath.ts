@@ -73,6 +73,8 @@ export class Body extends Container {
   private geometry?: MeshGeometry;
   /** Mesh rows, top down: each one's rest y in frame pixels and its torso weight (0 at the hips, 1 at the shoulders). */
   private rows: { y: number; w: number }[] = [];
+  /** Each row's breath as the mesh last drew it. */
+  private drawn: number[] = [];
   private anchorX = 0;
   private width0 = 0;
   /** Sprite pixels the shoulders rise at full breath. */
@@ -115,16 +117,21 @@ export class Body extends Container {
   breathe(phase: number): number {
     const g = this.geometry;
     if (!g) return 0;
-    const p = phase - Math.floor(phase), pos = g.positions, ax = this.anchorX;
-    this.rows.forEach(({ y, w }, i) => {
-      const q = p - LAG * w, b = breathCurve(q - Math.floor(q));
+    const p = phase - Math.floor(phase), pos = g.positions, ax = this.anchorX, rows = this.rows;
+    let changed = false;
+    for (let i = 0; i < rows.length; i++) {
+      const { y, w } = rows[i], q = p - LAG * w, b = breathCurve(q - Math.floor(q));
+      // Resting between breaths, the mesh stays as it was.
+      if (b === this.drawn[i]) continue;
+      this.drawn[i] = b;
+      changed = true;
       // The chest swells most at mid-torso and not at all at the hips, so the feet never slide.
       const k = 1 + this.swell * b * 4 * w * (1 - w);
       pos[i * 4] = ax - ax * k;
       pos[i * 4 + 2] = ax + (this.width0 - ax) * k;
       pos[i * 4 + 1] = pos[i * 4 + 3] = y - this.amplitude * w * b;
-    });
-    g.getBuffer('aPosition').update();
+    }
+    if (changed) g.getBuffer('aPosition').update();
     return breathCurve(p);
   }
 }

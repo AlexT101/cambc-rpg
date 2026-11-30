@@ -66,6 +66,11 @@ export class FogOfWar {
   private dy1 = -1;
   private smallImage: ImageData;
   private maskSprite: Sprite;
+  /** Per cell: land (fixed), hidden land, hidden land in the row two either side, and distance; for `retarget`. */
+  private land: Uint8Array;
+  private hidden: Uint8Array;
+  private rows: Uint8Array;
+  private dist: Float32Array;
 
   constructor(private world: World, parent: Container) {
     this.gw = world.width + 2 * MARGIN;
@@ -74,6 +79,12 @@ export class FogOfWar {
     this.cover = new Float32Array(n);
     this.target = new Float32Array(n);
     this.wobble = new Float32Array(n);
+    this.land = new Uint8Array(n);
+    this.hidden = new Uint8Array(n);
+    this.rows = new Uint8Array(n);
+    this.dist = new Float32Array(n);
+    for (let gy = 0; gy < this.gh; gy++) for (let gx = 0; gx < this.gw; gx++)
+      this.land[gy * this.gw + gx] = world.isLand(gx - MARGIN, gy - MARGIN) ? 1 : 0;
     for (let gy = 0; gy < this.gh; gy++) for (let gx = 0; gx < this.gw; gx++)
       this.wobble[gy * this.gw + gx] = (fbm((gx - world.origin.x) / 3.5, (gy - world.origin.y) / 3.5, 77, 3) - 0.5) * 2 * WOBBLE;
     this.small.width = this.gw;
@@ -119,37 +130,47 @@ export class FogOfWar {
 
   /** Recomputes each cell's target cover from what has been explored; `snap` skips the easing. */
   retarget(explored: Uint8Array, enabled: boolean, snap = false) {
-    const w = this.world, { gw, gh } = this, n = gw * gh;
+    const w = this.world, { gw, gh, land, hidden, rows, dist } = this;
     const t = this.target;
     t.fill(0);
     if (enabled) {
       const seen = (x: number, y: number) => w.inBounds(x, y) && explored[y * w.width + x] === 1;
-      const hidden = (x: number, y: number) => w.isLand(x, y) && !seen(x, y);
+      // Hidden land, and each cell's row neighbours two either side holding any, for the void's test below.
+      for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+        const i = gy * gw + gx;
+        hidden[i] = land[i] && !seen(gx - MARGIN, gy - MARGIN) ? 1 : 0;
+      }
+      for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+        let any = 0;
+        for (let dx = Math.max(-2, -gx); dx <= 2 && gx + dx < gw; dx++) any |= hidden[gy * gw + gx + dx];
+        rows[gy * gw + gx] = any;
+      }
+      const hiddenAt = (gx: number, gy: number) => gx >= 0 && gy >= 0 && gx < gw && gy < gh && hidden[gy * gw + gx] === 1;
       // Distance from hidden land and the void right round it, where the outline bulges past the tiles and
       // cliffs hang below them.
-      const dist = new Float32Array(n).fill(1e9);
+      dist.fill(1e9);
       for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
-        const x = gx - MARGIN, y = gy - MARGIN, i = gy * gw + gx;
-        if (w.isLand(x, y)) {
-          if (hidden(x, y)) { t[i] = 1; dist[i] = 0; continue; }
+        const i = gy * gw + gx;
+        if (land[i]) {
+          if (hidden[i]) { t[i] = 1; dist[i] = 0; continue; }
           // Pad into explored land so the soft edge lies outside hidden tiles, more to the north, where
           // walls, grass and sprites on a hidden tile stick up.
           let pad = 0;
           for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
-            if ((dx || dy) && hidden(x + dx, y + dy)) pad = Math.max(pad, dy === 1 ? 0.8 : 0.55);
+            if ((dx || dy) && hiddenAt(gx + dx, gy + dy)) pad = Math.max(pad, dy === 1 ? 0.8 : 0.55);
           t[i] = pad;
           continue;
         }
-        let near = false;
-        for (let dy = -3; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2; dx++)
-          if (hidden(x + dx, y + dy)) { near = true; break; }
+        // Hidden land within two tiles across, three up or two down.
+        let near = 0;
+        for (let dy = Math.max(-3, -gy); dy <= 2 && gy + dy < gh && !near; dy++) near = rows[i + dy * gw];
         if (near) { t[i] = 1; dist[i] = 0; }
       }
       chamfer(dist, gw, gh);
       // The band: unexplored void, fading with distance.
       for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
-        const x = gx - MARGIN, y = gy - MARGIN, i = gy * gw + gx;
-        if (t[i] > 0 || w.isLand(x, y) || seen(x, y)) continue;
+        const i = gy * gw + gx;
+        if (t[i] > 0 || land[i] || seen(gx - MARGIN, gy - MARGIN)) continue;
         const v = clamp(1 - (dist[i] + this.wobble[i]) / BAND, 0, 1);
         t[i] = v * v * (3 - 2 * v);
       }

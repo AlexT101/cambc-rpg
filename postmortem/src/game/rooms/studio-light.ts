@@ -157,6 +157,28 @@ function canvas(fill: (d: Uint8ClampedArray) => void): HTMLCanvasElement {
   return c;
 }
 
+/** A room-sized layer mostly clear, cut to what it draws: its canvas, and its top-left in the room (art pixels). */
+export interface Cut { canvas: HTMLCanvasElement; x: number; y: number }
+
+function cut(fill: (d: Uint8ClampedArray) => void): Cut {
+  const d = new Uint8ClampedArray(CW * CH * 4);
+  fill(d);
+  let x0 = CW, y0 = CH, x1 = -1, y1 = -1;
+  for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
+    if (!d[(y * CW + x) * 4 + 3]) continue;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    y1 = y;
+  }
+  // Nothing drawn: a clear pixel.
+  if (x1 < 0) x0 = y0 = x1 = y1 = 0;
+  const c = document.createElement('canvas');
+  c.width = x1 - x0 + 1; c.height = y1 - y0 + 1;
+  c.getContext('2d')!.putImageData(new ImageData(d, CW, CH), -x0, -y0, x0, y0, c.width, c.height);
+  return { canvas: c, x: x0, y: y0 };
+}
+
 export interface Baked {
   /** The ambient's share in greys, for `Night`. */
   ambient: HTMLCanvasElement;
@@ -260,14 +282,15 @@ export function castShadow(p: Placed): { r: Raster; x0: number; y0: number } | n
 /**
  * The shafts: one canvas per column of panes, its alpha the shaft's strength. Each runs from the window's middle
  * height along the sun's slant on screen to where the middle of that column's light lands on the floor, a little
- * narrower than its panes, fading in over the glass and out onto the floor, in three dithered steps.
+ * narrower than its panes, fading in over the glass and out onto the floor, in three dithered steps. Each cut to
+ * what it draws.
  */
-export function shafts(): HTMLCanvasElement[] {
+export function shafts(): Cut[] {
   const { x0, x1, z0, z1, bars } = WINDOW;
   const cols = [x0, ...bars.map(b => x0 + b + 2)].map((a, k) => [a, k < bars.length ? x0 + bars[k] : x1]);
   const mid = (z0 + z1) / 2, ySrc = NORTH.face - mid, yEnd = NORTH.face + SUN.sy * mid, slant = SUN.sx / (1 + SUN.sy);
   const yTop = ySrc - (z1 - z0) / 2 + 6, span = yEnd - yTop;
-  return cols.map(([a, b], k) => canvas(d => {
+  return cols.map(([a, b], k) => cut(d => {
     for (let y = Math.floor(yTop); y < yEnd + 10 && y < CH; y++) for (let x = 0; x < CW; x++) {
       const u = x + 0.5 - slant * (y - ySrc);
       const edge = Math.min(u - a, b - u) - 3;
@@ -289,9 +312,9 @@ export function shafts(): HTMLCanvasElement[] {
  * drawn as a sheet through its bay's middle row: at a screen row it stands at one depth, and wherever the room or a
  * piece of furniture is nearer there, it is hidden. From the wall's top, faded in out of the dark above, along the
  * sun's slant to its patch, as wide as the bay and a little over, brightest down its middle and fading softly out to
- * either side (a high glass, haze in the air), fading out onto the floor, in dithered steps.
+ * either side (a high glass, haze in the air), fading out onto the floor, in dithered steps. Each cut to what it draws.
  */
-export function roofShafts(s: Surfaces, split: number): { back: HTMLCanvasElement; front: HTMLCanvasElement }[] {
+export function roofShafts(s: Surfaces, split: number): { back: Cut; front: Cut }[] {
   const land = (ROOF.y0 + ROOF.y1) / 2, top = NORTH.face - NORTH.h;
   return ROOF.bays.map(([a, b]) => {
     const parts = [new Float32Array(CW * CH), new Float32Array(CW * CH)];
@@ -305,7 +328,7 @@ export function roofShafts(s: Surfaces, split: number): { back: HTMLCanvasElemen
       const along = (y - top) / (land - top);
       parts[gy < split ? 0 : 1][i] = smooth(edge / 18) * smooth(along / 0.3) * (1 - smooth((along - 0.6) / 0.42));
     }
-    const [back, front] = parts.map(p => canvas(d => {
+    const [back, front] = parts.map(p => cut(d => {
       for (let i = 0; i < CW * CH; i++) {
         if (!p[i]) continue;
         const q = Math.floor(p[i] * 6 + bayer(i % CW, (i / CW) | 0) - 0.5) / 6;

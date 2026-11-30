@@ -263,6 +263,8 @@ interface Slot {
   x: number;
   target: number;
   height: number;
+  /** How far what the statue draws reaches from its feet, world pixels: to either side, above, below. */
+  reach: { side: number; up: number; down: number };
   /** How far the statue has turned to face west, 0 to 1 (the dais's east half faces west). */
   turn: number;
 }
@@ -594,13 +596,18 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
   };
 
   // ------------------------------------------------ the statues
-  const statueArt = new Map<string, { tex: Texture; ax: number; ay: number; h: number }>();
+  /** Each statue's art, and the box of the pixels it draws (`x0`, `y0` to `x1`, `y1`, ends exclusive). */
+  const statueArt = new Map<string, { tex: Texture; ax: number; ay: number; h: number; x0: number; y0: number; x1: number; y1: number }>();
   const cast = (name: string, scale = 1) => {
     const key = `${name}:${scale}`;
     let a = statueArt.get(key);
     if (!a) {
-      const cut = statue(atlases.sprite('characters', name, 0), scale);
-      a = { tex: bronzed(cut.raster).texture(), ax: cut.ax, ay: cut.ay, h: cut.raster.h };
+      const cut = statue(atlases.sprite('characters', name, 0), scale), r = bronzed(cut.raster);
+      a = { tex: r.texture(), ax: cut.ax, ay: cut.ay, h: cut.raster.h, x0: r.w, y0: r.h, x1: 0, y1: 0 };
+      for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
+        if (!r.alpha[y * r.w + x]) continue;
+        a.x0 = Math.min(a.x0, x); a.x1 = Math.max(a.x1, x + 1); a.y0 = Math.min(a.y0, y); a.y1 = Math.max(a.y1, y + 1);
+      }
       statueArt.set(key, a);
     }
     return a;
@@ -621,12 +628,16 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     sh.tint = shadowTint;
     sh.alpha = 0;
     shadows.addChild(sh);
-    return { box: b, plinth: p, shadow: sh, plinthMask: pm, statue: null, statueMask: sm, glow: null, glowMask: gm, champ: -1, next: -1, wait: 0, cast: 0, rise: 0, castUp: true, riseUp: true, leaving: false, x, target: x, height: 0, turn: 0 };
+    return { box: b, plinth: p, shadow: sh, plinthMask: pm, statue: null, statueMask: sm, glow: null, glowMask: gm, champ: -1, next: -1, wait: 0, cast: 0, rise: 0, castUp: true, riseUp: true, leaving: false, x, target: x, height: 0, reach: { side: 0, up: 0, down: 0 }, turn: 0 };
   };
-  /** A champion's statue facing east: Cassi with Issac at her side, a step behind. */
+  /**
+   * A champion's statue facing east: Cassi with Issac at her side, a step behind. With how far what it draws reaches
+   * from its feet (world pixels): to either side however it turns, above, below.
+   */
   const statueOf = (champ: number, tint?: number) => {
     const c = new Container(), name = CHAMPIONS[champ], parts = name === 'cassi_and_issac' ? [{ s: 'issac', dx: 7, k: 0.85 }, { s: 'cassi', dx: -3, k: 1 }] : [{ s: SPRITES[name], dx: 0, k: 1 }];
     let h = 0;
+    const reach = { side: 0, up: 0, down: 0 };
     for (const p of parts) {
       const a = cast(p.s, p.k), s = new Sprite(a.tex);
       s.anchor.set(a.ax / a.tex.width, a.ay / a.tex.height);
@@ -635,8 +646,11 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       if (tint !== undefined) { s.tint = tint; s.blendMode = 'add'; }
       c.addChild(s);
       h = Math.max(h, a.ay * CPX);
+      reach.side = Math.max(reach.side, Math.abs(s.position.x + (a.x0 - a.ax) * CPX), Math.abs(s.position.x + (a.x1 - a.ax) * CPX));
+      reach.up = Math.max(reach.up, (a.ay - a.y0) * CPX);
+      reach.down = Math.max(reach.down, (a.y1 - a.ay) * CPX);
     }
-    return { c, h };
+    return { c, h, reach };
   };
   const dust: { s: Sprite; vx: number; vy: number; life: number; age: number; g: number }[] = [];
   const puff = (x: number, y: number, n: number, colours: number[], up = false) => {
@@ -867,6 +881,18 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
   };
   /** Statues face the dais's middle: 1 where one on the east half turns to face west. */
   const facing = (s: Slot) => (s.target > W * P / 2 ? 1 : 0);
+  /** Each mask's rect as last drawn: drawn again only when it moves. */
+  const drawn = new WeakMap<Graphics, string>();
+  const maskRect = (g: Graphics, x: number, y: number, w: number, h: number) => {
+    const at = `${x} ${y} ${w} ${h}`;
+    if (drawn.get(g) === at) return;
+    drawn.set(g, at);
+    g.clear().rect(x, y, w, h).fill(0xffffff);
+  };
+  /** A mask kept on only while it cuts something, hidden while off (one let go of draws as itself). */
+  const cutBy = (c: Container, g: Graphics, on: boolean) => {
+    if (on) { g.visible = true; c.mask = g; } else if (c.mask === g) { c.mask = null; g.visible = false; }
+  };
   const animateSlot = (s: Slot, dt: number) => {
     s.x += (s.target - s.x) * (1 - Math.exp(-dt * 5));
     if (Math.abs(s.target - s.x) < 0.05) s.x = s.target;
@@ -891,7 +917,8 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
         if (s.champ >= 0) {
           const st = statueOf(s.champ), gl = statueOf(s.champ, 0xffb054);
           s.turn = facing(s);
-          s.statue = st.c; s.glow = gl.c; s.height = st.h;
+          s.statue = st.c; s.glow = gl.c; s.height = st.h; s.reach = st.reach;
+          gl.c.alpha = 0.75;
           s.box.addChild(st.c, gl.c);
           st.c.mask = s.statueMask;
           gl.c.mask = s.glowMask;
@@ -906,7 +933,9 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     // Drawn on the art grid: the plinth slides up out of the dais (its mask the dais's top), the statue stands on it.
     const x = placeX(s.x, 19), rise = eased(s.rise, s.riseUp), sink = Math.round((1 - rise) * PLINTH_H);
     s.plinth.position.set(x * PX, (PLINTH_FOOT + sink) * PX);
-    s.plinthMask.clear().rect((x - 12) * PX, (PLINTH_FOOT - PLINTH_H - 2) * PX, 24 * PX, (PLINTH_H + 3) * PX).fill(0xffffff);
+    // Risen in full, the plinth lies inside its mask, which then cuts nothing.
+    if (sink > 0) maskRect(s.plinthMask, (x - 12) * PX, (PLINTH_FOOT - PLINTH_H - 2) * PX, 24 * PX, (PLINTH_H + 3) * PX);
+    cutBy(s.plinth, s.plinthMask, sink > 0);
     s.shadow.alpha = 0.2 * rise;
     s.shadow.position.set((x - 9) * PX, (PLINTH_FOOT + 4 - 7 - 4) * PX);
     const feet = PLINTH_FOOT - PLINTH_H + 1 + pl.stand + sink;
@@ -920,10 +949,13 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       s.statue.position.set(fx, fy);
       s.glow.position.set(fx, fy);
       const top = fy - s.height - CPX, reveal = fy - Math.round((eased(s.cast, s.castUp) * (fy - top)) / PX) * PX;
-      s.statueMask.clear().rect(fx - 20 * PX, reveal, 40 * PX, fy - reveal + CPX).fill(0xffffff);
-      // The bronze runs hot where it has just set and cools behind.
-      s.glowMask.clear().rect(fx - 20 * PX, reveal, 40 * PX, 7 * PX).fill(0xffffff);
-      s.glow.alpha = s.cast < 1 ? 0.75 : 0;
+      // Cast in full, a statue lying inside its mask (as each champion's does) leaves it cutting nothing.
+      const { side, up, down } = s.reach, cuts = s.cast < 1 || side > 20 * PX || fy - up < reveal || down > CPX;
+      if (cuts) maskRect(s.statueMask, fx - 20 * PX, reveal, 40 * PX, fy - reveal + CPX);
+      cutBy(s.statue, s.statueMask, cuts);
+      // The bronze runs hot where it has just set and cools behind; set, it is spent.
+      s.glow.visible = s.cast < 1;
+      if (s.glow.visible) maskRect(s.glowMask, fx - 20 * PX, reveal, 40 * PX, 7 * PX);
     }
   };
 

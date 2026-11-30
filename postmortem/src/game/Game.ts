@@ -644,17 +644,34 @@ export class Game {
     return ctx.getImageData(0, 0, w, h);
   }
 
-  /** The islands' land on the art-pixel grid, the outline the ground is cut to, in runs along each row. */
+  /**
+   * The islands' land on the art-pixel grid, the outline the ground is cut to, in runs along each row; a run the rows
+   * below repeat is one tall rect, so the masks cut to it stencil far fewer.
+   */
   private coastline(land: LandMask): GraphicsContext {
     const g = new GraphicsContext();
     const px = B / ART_RES, W = this.world.width * ART_RES, H = (this.world.height + CLIFF_ROWS) * ART_RES;
     const solid = land.raster(0, 0, this.world.width, this.world.height + CLIFF_ROWS);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      if (!solid[y * W + x]) continue;
-      const from = x;
-      while (x + 1 < W && solid[y * W + x + 1]) x++;
-      g.rect(from * px, y * px, (x + 1 - from) * px, px);
+    // Runs open from an earlier row, by their span (from * W + to), with the row they opened on.
+    let open = new Map<number, number>();
+    const close = (span: number, y0: number, y1: number) => {
+      const from = Math.floor(span / W), to = span % W;
+      g.rect(from * px, y0 * px, (to + 1 - from) * px, (y1 - y0) * px);
+    };
+    for (let y = 0; y < H; y++) {
+      const next = new Map<number, number>();
+      for (let x = 0; x < W; x++) {
+        if (!solid[y * W + x]) continue;
+        const from = x;
+        while (x + 1 < W && solid[y * W + x + 1]) x++;
+        const span = from * W + x;
+        next.set(span, open.get(span) ?? y);
+        open.delete(span);
+      }
+      for (const [span, y0] of open) close(span, y0, y);
+      open = next;
     }
+    for (const [span, y0] of open) close(span, y0, H);
     return g.fill(0xffffff);
   }
 
@@ -1342,8 +1359,11 @@ export class Game {
   }
 
   private animateUnits(dt: number) {
+    // A breath is the clock's alone, so one out of view can skip it and be right again on coming into view.
+    const v = this.viewRect(), m = 2 * B;
     for (const u of this.units) {
       if (u.entity?.sprite === 'altar') u.sprite.position.y = u.y - B * (0.08 + 0.05 * Math.cos(this.time * 1.6));
+      else if (u.x < v.x0 - m || u.x > v.x1 + m || u.y < v.y0 - m || u.y > v.y1 + m) continue;
       // Each creature breathes at its own tempo, within 8% of the period, so neighbours drift in and out of step.
       else this.breathe(u, this.time / (BREATH_PERIOD * (0.92 + 0.016 * u.bob)));
     }
@@ -1628,8 +1648,9 @@ export class Game {
   }
 
   private updateHealth(dt: number) {
-    const w = this.world;
-    for (const u of [...this.units, ...this.champions()]) {
+    const w = this.world, units = this.units, champions = this.champions(), n = units.length + champions.length;
+    for (let k = 0; k < n; k++) {
+      const u = k < units.length ? units[k] : champions[k - units.length];
       if (u.dead) { this.updateDead(u, dt); continue; }
       const f = u.foe;
       if (f) {
@@ -2153,8 +2174,8 @@ export class Game {
     const lit = this.level.room?.fighterFilter?.() ?? null, filters = lit ? [lit] : null;
     // Warnings are painted on the floor and dim with it in the dark: they draw firmer, never glow.
     this.level.telegraphs.boost = 1 + 0.8 * (this.level.room?.darkness?.() ?? 0);
-    for (const u of [...this.champions(), ...this.units.filter(u => u.foe)])
-      if ((u.sprite.filters?.[0] ?? null) !== lit) u.sprite.filters = filters;
+    for (const u of this.champions()) if ((u.sprite.filters?.[0] ?? null) !== lit) u.sprite.filters = filters;
+    for (const u of this.units) if (u.foe && (u.sprite.filters?.[0] ?? null) !== lit) u.sprite.filters = filters;
     for (const u of this.units) {
       const f = u.foe;
       if (!f) continue;
@@ -2190,7 +2211,8 @@ export class Game {
     // In a dark room the light map draws the fighters' footing with their cast shadows, on the art's grid: the
     // day's soft blob gives way to it as night falls.
     const dark = this.level.room?.darkness?.() ?? 0;
-    for (const u of [...this.champions(), ...this.units.filter(u => u.foe)]) u.shadow.alpha = u.sprite.alpha * (1 - dark);
+    for (const u of this.champions()) u.shadow.alpha = u.sprite.alpha * (1 - dark);
+    for (const u of this.units) if (u.foe) u.shadow.alpha = u.sprite.alpha * (1 - dark);
   }
 
   private dropFoe(f: { u: Unit; level: Level }) {

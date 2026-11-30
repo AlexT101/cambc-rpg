@@ -66,5 +66,6 @@ export function grade(host: FxHost): FxModule {
     area.height = app.screen.height / s;
   };
   fit();
-  return { update: fit };
+  // On resize too: Pixi renders the new size at once, before the next frame's update.
+  return { update: fit, resize: fit };
 }

@@ -267,18 +267,27 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   );
   night.set(true, true);
 
-  // A swaying plant takes its own light with it: its rows' light replaces what was under them in the light map.
+  // A swaying plant takes its own light with it: its rows' light replaces what was under them in the light map. No
+  // two rows overlap (a plant's are a row pair each, the plants far apart), so every row's cut goes in before any
+  // row's light, and they draw in a batch or two rather than two a row.
   const white = (r: Raster) => { const o = new Raster(r.w, r.h); for (let i = 0; i < r.w * r.h; i++) if (r.alpha[i]) o.rgb[i] = 0xffffff, o.alpha[i] = 255; return o; };
+  const rowLight: { st: Swaying['strips'][number]; tex: Texture }[] = [];
   for (const p of hungPlants) {
     const lit = lightPiece({ piece: flat(p.r), x0: p.x0, y0: p.y0, gy: p.gy, rise: p.gy - (p.y0 + p.r.h - 1) }, lights, AMBIENT);
     for (const st of p.sw.strips) {
       const raster = (st as typeof st & { raster: Raster }).raster, sy = st.y - p.y0, lr = new Raster(raster.w, raster.h);
       for (let v = 0; v < raster.h; v++) for (let u = 0; u < raster.w; u++) { const k = (sy + v) * lit.w + u; if (lit.alpha[k]) lr.set(u, v, lit.rgb[k]); }
-      const erase = night.lamp(white(raster).texture()), add = night.lamp(lr.texture());
-      erase.pool.blendMode = 'erase';
-      for (const l of [erase.pool, add.pool]) { l.anchor.set(0); l.position.set(st.x, st.y); }
-      st.light = [erase.pool, add.pool];
+      const erase = night.lamp(white(raster).texture()).pool;
+      erase.blendMode = 'erase';
+      erase.anchor.set(0); erase.position.set(st.x, st.y);
+      st.light = [erase];
+      rowLight.push({ st, tex: lr.texture() });
     }
+  }
+  for (const { st, tex } of rowLight) {
+    const add = night.lamp(tex).pool;
+    add.anchor.set(0); add.position.set(st.x, st.y);
+    st.light!.push(add);
   }
 
   // The sun: its pool, less wherever a hanging plant's leaves cast a shadow into it.
@@ -326,10 +335,9 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   const rects: Sprite[] = [];
 
   // The sun in the air: the shafts, a warm bloom where it lands, motes turning in it.
+  const texOf = (c: HTMLCanvasElement) => { const t = Texture.from(c); t.source.scaleMode = 'nearest'; return t; };
   const beams = shafts().map(c => {
-    const t = Texture.from(c);
-    t.source.scaleMode = 'nearest';
-    const s = sprite(t, 0, 0);
+    const s = sprite(texOf(c.canvas), c.x, c.y);
     s.blendMode = 'add';
     return s;
   });
@@ -338,9 +346,9 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   bloom.blendMode = 'add';
   bloom.alpha = 0.16;
   // The north light's shafts: what passes behind the easel is cut where its sign and canvases stand, each frame.
-  const texOf = (c: HTMLCanvasElement) => { const t = Texture.from(c); t.source.scaleMode = 'nearest'; return t; };
   const roofBeams = roofShafts(surf, EASEL.feet).map(({ back, front }) => {
-    const b = new Sprite(texOf(back)), f = sprite(texOf(front), 0, 0);
+    const b = new Sprite(texOf(back.canvas)), f = sprite(texOf(front.canvas), front.x, front.y);
+    b.position.set(back.x, back.y);
     f.blendMode = 'add';
     return { back: b, front: f };
   });

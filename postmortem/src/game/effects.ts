@@ -38,13 +38,13 @@ export class Fx {
     this.sprite = new Sprite(frame.texture);
     this.sprite.anchor.set(frame.anchorX / frame.width, frame.anchorY / frame.height);
     this.sprite.scale.set(scale * ART * flip, scale * ART);
-    this.sprite.visible = false;
+    // Hidden by its alpha rather than `visible`, whose every toggle rebuilds the layer's draw order.
+    this.sprite.alpha = 0;
     layer.addChild(this.sprite);
   }
   draw() {
     const s = this.sprite;
-    s.visible = this.opacity > 0;
-    if (!s.visible) return;
+    if (!(this.opacity > 0)) { s.alpha = 0; return; }
     s.position.set(snap((this.x + 0.5 + this.xOffset) * B), snap((this.y + 0.5 - this.yOffset) * B));
     // Just in front of a unit standing on the same tile, so a crystal landing on a camp shows over it.
     s.zIndex = this.front ? 1e9 : (this.y + 0.75) * B;

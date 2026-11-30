@@ -31,7 +31,8 @@ export function settle(h: Health, dt: number): boolean {
 export class HealthBar {
   readonly view = new Container();
   private fill = new Graphics();
-  private drawn = '';
+  /** The health last drawn: hp, trail and shield. */
+  private drawn = [NaN, NaN, NaN];
 
   constructor(atlases: Atlases, private color: number, private damageColor: number) {
     const frame = new Sprite(atlases.frame('ui-atlas', 16, 0).texture);
@@ -47,9 +48,9 @@ export class HealthBar {
   }
 
   draw(h: Health) {
-    const key = `${h.hp},${h.trail},${h.shield}`;
-    if (key === this.drawn) return;
-    this.drawn = key;
+    const d = this.drawn;
+    if (h.hp === d[0] && h.trail === d[1] && h.shield === d[2]) return;
+    d[0] = h.hp; d[1] = h.trail; d[2] = h.shield;
     // As the visualiser splits it: the bar spans max health, or more when a shield pushes past it.
     const t = h.hp, damage = Math.max(0, h.trail - t), healing = Math.max(0, t - h.trail), n = Math.max(0, h.shield);
     const total = Math.max(1, t + damage + n), span = W - 2 * INSET;

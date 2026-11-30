@@ -278,6 +278,8 @@ class Strip {
   private readonly image: ImageData;
   private readonly texture: Texture;
   private readonly sprite: Sprite;
+  /** What the texture was last painted with: the clip, dissolve and reveal, then each segment's sight. */
+  private painted: number[] = [];
   constructor(private ctx: EffectContext, private shape: Shape, private span: number, private threshold: boolean, private startFade = 0) {
     this.canvas.width = shape.width;
     this.canvas.height = shape.height;
@@ -288,14 +290,14 @@ class Strip {
     this.texture.source.scaleMode = 'nearest';
     this.sprite = new Sprite(this.texture);
     this.sprite.anchor.set(0.5);
-    this.sprite.visible = false;
+    // Hidden by its alpha rather than `visible`, whose every toggle rebuilds the layer's draw order.
+    this.sprite.alpha = 0;
     ctx.layer.addChild(this.sprite);
   }
 
   draw(from: Origin, to: Origin, opacity: number, clip = 1, dissolve = 0, reveal = 1) {
     const a = project(from), b = project(to), d = Math.hypot(b.x - a.x, b.y - a.y), s = this.sprite;
-    s.visible = opacity > 0 && d >= 0.01 * B;
-    if (!s.visible) return;
+    if (!(opacity > 0 && d >= 0.01 * B)) { s.alpha = 0; return; }
     s.position.set((a.x + b.x) / 2, (a.y + b.y) / 2);
     s.rotation = Math.atan2(b.y - a.y, b.x - a.x);
     s.scale.set(d / this.span, ART);
@@ -307,6 +309,11 @@ class Strip {
       const m = (i + 0.5) / segments;
       return this.ctx.visible({ x: from.x + (to.x - from.x) * m, y: from.y + (to.y - from.y) * m });
     });
+    // The texels depend on these alone (the opacity is the sprite's): unchanged, the texture stands.
+    const p = this.painted;
+    if (p.length === 3 + segments && p[0] === clip && p[1] === dissolve && p[2] === reveal && seen.every((v, i) => p[3 + i] === +v)) return;
+    p.length = 0;
+    p.push(clip, dissolve, reveal, ...seen.map(v => +v));
     for (let x = 0; x < w; x++) {
       const u = (x + 0.5) / w, shown = u <= clip && seen[Math.min(segments - 1, Math.floor(u * segments))];
       const fade = this.startFade > 0 ? smoothstep(0, this.startFade, u) : 1;

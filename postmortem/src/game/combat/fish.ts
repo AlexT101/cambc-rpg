@@ -299,18 +299,25 @@ function freeNear(arena: Arena, p: Point): Point | null {
   return null;
 }
 
-/** A bush patch: the bush tiles edge-connected to one, as the game clusters them. */
+const EDGES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+/** The last patch found, by world and tile: Cassi's is asked for every frame, and bushes never change once planted. */
+let lastPatch: { world: unknown; key: number; patch: Set<number> } | null = null;
+
+/** A bush patch: the bush tiles edge-connected to one, as the game clusters them. Read only: it may be shared. */
 function bushPatch(arena: Arena, from: Point): Set<number> {
-  const w = arena.world, seen = new Set([key(arena, from)]), queue = [from];
+  const w = arena.world, start = key(arena, from);
+  if (lastPatch && lastPatch.world === w && lastPatch.key === start) return lastPatch.patch;
+  const seen = new Set([start]), queue = [from];
   for (let i = 0; i < queue.length && i < 200; i++) {
     const p = queue[i];
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    for (const [dx, dy] of EDGES) {
       const q = { x: p.x + dx, y: p.y + dy }, k = key(arena, q);
       if (seen.has(k) || !w.isBush(q.x, q.y)) continue;
       seen.add(k);
       queue.push(q);
     }
   }
+  lastPatch = { world: w, key: start, patch: seen };
   return seen;
 }
 

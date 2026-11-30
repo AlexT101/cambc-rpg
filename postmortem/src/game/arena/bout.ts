@@ -2,7 +2,7 @@ import { Container, Graphics, Sprite, type Filter } from 'pixi.js';
 import { abilitiesFor } from '../abilities';
 import type { Atlases, Frame } from '../atlas';
 import { Body, contentBounds } from '../breath';
-import { channelPixels } from '../combat/visuals';
+import { channelLit, channelPixels } from '../combat/visuals';
 import { PX } from '../fx/pixel';
 import { chirp, dashTrail, IMPACT_SHAKE, MELEE_RAM, type Effect, type EffectContext, type Origin, type Point } from '../effects';
 import { B } from '../foliage';
@@ -68,7 +68,7 @@ interface Fig extends Actor {
  * A recall, tribute or teleport under way: a clock at the fighter's feet lit a step per turn end of the `turns` the
  * rules give it, and for a tribute, gems drifting into the altar it banks at.
  */
-interface Channel { g: Graphics; color: number; turns: number; done: number; lit: number; altar: Point | null; gemAt: number }
+interface Channel { g: Graphics; color: number; turns: number; done: number; lit: number; altar: Point | null; gemAt: number; drawn?: string }
 interface Camp extends Actor { c: StagedCamp }
 interface Move { a: Actor; fx: number; fy: number; tx: number; ty: number; t: number; dur: number; hop: boolean }
 interface Beat { t: number; ev?: Ev; settle?: RoundFrame }
@@ -476,7 +476,12 @@ export class Bout {
    */
   private drawChannel(f: Fig, c: Channel) {
     const g = c.g, x = f.x, y = f.y - B * 0.08, ox = Math.round(x / PX) * PX, oy = Math.round(y / PX) * PX;
-    const body = this.bodyCols(f), { lit, dim } = channelPixels(c.lit, 0.5);
+    g.alpha = f.shown;
+    const body = this.bodyCols(f), key = `${ox},${oy},${c.color},${body[0]},${body[1]},${channelLit(c.lit, 0.5)}`;
+    // Redrawn only when a pixel of it would change.
+    if (c.drawn === key) return;
+    c.drawn = key;
+    const { lit, dim } = channelPixels(c.lit, 0.5);
     const front = ([i, j]: [number, number]) => { const px = ox + (i + 0.5) * PX; return j >= 0 || px < body[0] || px > body[1]; };
     const on = lit.filter(front), off = dim.filter(front);
     g.clear();
@@ -485,7 +490,6 @@ export class Bout {
     g.fill({ color: 0x14110c, alpha: 0.45 });
     for (const [i, j] of on) g.rect(ox + i * PX, oy + j * PX, PX, PX);
     g.fill({ color: c.color, alpha: 1 });
-    g.alpha = f.shown;
   }
 
   /** The world x span of a fighter's drawn body, as it faces now. */
