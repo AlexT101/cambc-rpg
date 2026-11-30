@@ -29,6 +29,15 @@ const MARGIN = 8;
 /** The band over the void fades out this many tiles past hidden land (plus or minus the wobble). */
 const BAND = 4.5;
 const WOBBLE = 1.6;
+/** The mask's blur, in its own pixels. */
+const BLUR = S * 1.1;
+/**
+ * How far, in cells, a cell's cover reaches into the blurred mask: the blur's reach (its box passes span under 3
+ * sigma) and the upscale's cell, with room to spare. A redraw recomputes this far round the cells that changed, from
+ * cells as far again, so the redrawn region comes out as a redraw of the whole mask would, but for the canvas blur's
+ * rounding, which shifts with the drawn area's size: a level or two of alpha on a few hundred of its pixels.
+ */
+const REACH = 5;
 
 /**
  * Fog of war: a dark base with two layers of drifting mist, cut to a soft mask whose edge is broken up with
@@ -50,6 +59,12 @@ export class FogOfWar {
   private mistA: TilingSprite;
   private mistB: TilingSprite;
   private dirty = true;
+  /** The cells whose cover changed since the last redraw, inclusive; empty when x0 > x1. */
+  private dx0 = 0;
+  private dy0 = 0;
+  private dx1 = -1;
+  private dy1 = -1;
+  private smallImage: ImageData;
   private maskSprite: Sprite;
 
   constructor(private world: World, parent: Container) {
@@ -63,6 +78,9 @@ export class FogOfWar {
       this.wobble[gy * this.gw + gx] = (fbm((gx - world.origin.x) / 3.5, (gy - world.origin.y) / 3.5, 77, 3) - 0.5) * 2 * WOBBLE;
     this.small.width = this.gw;
     this.small.height = this.gh;
+    this.smallImage = new ImageData(this.gw, this.gh);
+    this.smallImage.data.fill(255);
+    this.markAll();
     this.large.width = this.gw * S;
     this.large.height = this.gh * S;
     // Static noise that frays the mask's edge into wisps.
@@ -136,7 +154,22 @@ export class FogOfWar {
         t[i] = v * v * (3 - 2 * v);
       }
     }
-    if (snap) { this.cover.set(t); this.dirty = true; }
+    if (snap) { this.cover.set(t); this.markAll(); }
+  }
+
+  private markAll() {
+    this.dx0 = this.dy0 = 0;
+    this.dx1 = this.gw - 1;
+    this.dy1 = this.gh - 1;
+    this.dirty = true;
+  }
+
+  private mark(gx: number, gy: number) {
+    if (gx < this.dx0 || this.dx0 > this.dx1) this.dx0 = gx;
+    if (gx > this.dx1) this.dx1 = gx;
+    if (gy < this.dy0 || this.dy0 > this.dy1) this.dy0 = gy;
+    if (gy > this.dy1) this.dy1 = gy;
+    this.dirty = true;
   }
 
   /**
@@ -149,8 +182,8 @@ export class FogOfWar {
       if (gx < 0 || gy < 0 || gx >= this.gw || gy >= this.gh || d >= 1) continue;
       const i = gy * this.gw + gx, k = d * d * (3 - 2 * d);
       this.cover[i] = this.target[i] + (this.cover[i] - this.target[i]) * k;
+      this.mark(gx, gy);
     }
-    this.dirty = true;
   }
 
   /** Eases each cell's cover toward its target; redraws the mask when it moves. */
@@ -163,43 +196,67 @@ export class FogOfWar {
     // Offset the tiling by the view's position so the mist stays fixed to the world as the view moves.
     this.mistA.tilePosition.set(time * 7 - x0, time * 2.5 - y0);
     this.mistB.tilePosition.set(-time * 11 - x0, time * 4 - y0);
-    const k = 1 - Math.exp(-dt * 3.5);
+    const k = 1 - Math.exp(-dt * 3.5), gw = this.gw;
     for (let i = 0; i < this.cover.length; i++) {
       const target = this.target[i], c = this.cover[i];
       if (c === target) continue;
       const a = c + (target - c) * k;
       this.cover[i] = Math.abs(a - target) < 1e-3 ? target : a;
-      this.dirty = true;
+      this.mark(i % gw, (i / gw) | 0);
     }
     if (this.dirty) this.redraw();
   }
 
+  /**
+   * Redraws the mask round the cells that changed: the cover blurred up to the mask's size, its edge frayed with the
+   * grain. Only that region is recomputed, as walking opens the fog a few tiles at a time.
+   */
   private redraw() {
     this.dirty = false;
+    const { gw, gh, cover } = this;
+    if (this.dx0 > this.dx1) return;
+    // The region to recompute, and the cells it is computed from.
+    const rx0 = Math.max(0, this.dx0 - REACH), ry0 = Math.max(0, this.dy0 - REACH);
+    const rx1 = Math.min(gw - 1, this.dx1 + REACH), ry1 = Math.min(gh - 1, this.dy1 + REACH);
+    const sx0 = Math.max(0, rx0 - REACH), sy0 = Math.max(0, ry0 - REACH);
+    const sx1 = Math.min(gw - 1, rx1 + REACH), sy1 = Math.min(gh - 1, ry1 + REACH);
+    this.dx0 = this.dy0 = 0;
+    this.dx1 = this.dy1 = -1;
+
+    const img = this.smallImage, data = img.data;
+    for (let gy = sy0; gy <= sy1; gy++) for (let gx = sx0; gx <= sx1; gx++) {
+      const i = gy * gw + gx;
+      data[i * 4 + 3] = cover[i] * 255;
+    }
     const sctx = this.small.getContext('2d')!;
-    const img = sctx.createImageData(this.gw, this.gh);
-    for (let i = 0; i < this.cover.length; i++) {
-      img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = 255;
-      img.data[i * 4 + 3] = this.cover[i] * 255;
-    }
-    sctx.putImageData(img, 0, 0);
+    sctx.putImageData(img, 0, 0, sx0, sy0, sx1 - sx0 + 1, sy1 - sy0 + 1);
+
+    const X = rx0 * S, Y = ry0 * S, W = (rx1 - rx0 + 1) * S, H = (ry1 - ry0 + 1) * S;
     const lctx = this.large.getContext('2d', { willReadFrequently: true })!;
-    lctx.clearRect(0, 0, this.large.width, this.large.height);
-    lctx.filter = `blur(${S * 1.1}px)`;
+    lctx.save();
+    lctx.beginPath();
+    lctx.rect(X, Y, W, H);
+    lctx.clip();
+    lctx.clearRect(X, Y, W, H);
+    lctx.filter = `blur(${BLUR}px)`;
     lctx.imageSmoothingEnabled = true;
-    lctx.drawImage(this.small, 0, 0, this.large.width, this.large.height);
-    lctx.filter = 'none';
+    const sw = sx1 - sx0 + 1, sh = sy1 - sy0 + 1;
+    lctx.drawImage(this.small, sx0, sy0, sw, sh, sx0 * S, sy0 * S, sw * S, sh * S);
+    lctx.restore();
     // Fray the edge: push coverage around with the grain, then sharpen into wisps.
-    const big = lctx.getImageData(0, 0, this.large.width, this.large.height);
-    const d = big.data;
-    for (let p = 0, i = 0; p < this.grain.length; p++, i += 4) {
-      const a = d[i + 3] / 255;
-      if (a <= 0 || a >= 1) continue;
-      const v = clamp((a + this.grain[p] * 0.4 - 0.5) / 0.75 + 0.5, 0, 1);
-      d[i] = d[i + 1] = d[i + 2] = 255;
-      d[i + 3] = v * v * (3 - 2 * v) * 255;
+    const big = lctx.getImageData(X, Y, W, H);
+    const d = big.data, LW = this.large.width, grain = this.grain;
+    for (let y = 0, i = 0; y < H; y++) {
+      const row = (Y + y) * LW + X;
+      for (let x = 0; x < W; x++, i += 4) {
+        const a = d[i + 3] / 255;
+        if (a <= 0 || a >= 1) continue;
+        const v = clamp((a + grain[row + x] * 0.4 - 0.5) / 0.75 + 0.5, 0, 1);
+        d[i] = d[i + 1] = d[i + 2] = 255;
+        d[i + 3] = v * v * (3 - 2 * v) * 255;
+      }
     }
-    lctx.putImageData(big, 0, 0);
+    lctx.putImageData(big, X, Y);
     this.maskTexture.source.update();
   }
 }

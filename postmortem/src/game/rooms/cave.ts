@@ -268,6 +268,8 @@ export function buildCave(ctx: RoomContext): CaveScene {
     f.lamp.core!.position.set(Math.round(f.x / PX), Math.round(f.y / PX));
   }
   // The clusters' light, while they stand; Prism's, as she carries gems.
+  // A falling rock's shadow and a heap's, shared by every one.
+  const rockShadeTex = glowTexture(11, 5, 3, 1.1), heapShadowTex = glowTexture(13, 5, 3, 1.1);
   const clusterTex = { gem: glowTexture(Math.round(CLUSTER.gem.rx * P), Math.round(CLUSTER.gem.ry * P), 5, 1.4), gold: glowTexture(Math.round(CLUSTER.gold.rx * P), Math.round(CLUSTER.gold.ry * P), 5, 1.4) };
   const clusterLights = [...plan.gems.map(t => ({ t, kind: 'gem' as const })), ...plan.gold.map(t => ({ t, kind: 'gold' as const }))].map(({ t, kind }, n) => {
     const l = night.lamp(clusterTex[kind]);
@@ -434,7 +436,7 @@ export function buildCave(ctx: RoomContext): CaveScene {
     glow(at, strength) { glowAt = at; glowPower = strength; },
     eyes(at) { eyesAt = at; },
     rock(tile, seconds, stay) {
-      const shade = new Sprite(glowTexture(11, 5, 3, 1.1));
+      const shade = new Sprite(rockShadeTex);
       shade.anchor.set(0.5);
       shade.scale.set(PX);
       shade.tint = 0x000000;
@@ -604,7 +606,7 @@ export function buildCave(ctx: RoomContext): CaveScene {
         s.position.set(placeX((f.tile.x + 0.5) * P, 23) * PX, ((f.tile.y + 1) * P - 3) * PX);
         s.zIndex = s.position.y;
         sorted.addChild(s);
-        const shadow = new Sprite(glowTexture(13, 5, 3, 1.1));
+        const shadow = new Sprite(heapShadowTex);
         shadow.anchor.set(0.5);
         shadow.scale.set(PX);
         shadow.tint = 0x050407;

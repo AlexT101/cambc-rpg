@@ -6,6 +6,8 @@ import { Tile, type Island, type World } from './world';
 /** World pixels per tile; characters are drawn at 40 source pixels per tile, as in the visualiser. */
 export const B = 50;
 const CHAR_SCALE = B / 40;
+/** A chunk's side in world pixels: with `cull`, the layer holds only the chunks the view reaches. */
+const CHUNK = 6 * B;
 
 interface Blade {
   sprite: Sprite;
@@ -65,9 +67,36 @@ function bakeBlades(image: HTMLImageElement | ImageBitmap, atlases: Atlases, tin
 
 export class Foliage {
   readonly blades: Blade[] = [];
+  /** With `cull`, the blades by chunk (by root), and the range of chunks in the layer, inclusive. */
+  private chunks: Map<number, Blade[]> | null = null;
+  private shown = { x0: 0, y0: 0, x1: -1, y1: -1 };
 
-  constructor(world: World, atlases: Atlases, shrubImage: HTMLImageElement | ImageBitmap, layer: Container, seed = 3) {
+  /**
+   * `cull` keeps only the blades in chunks the view reaches in the layer, so a large world's tens of thousands of
+   * them don't weigh on every sort and rebuild of its draw order. Without it, the blades stay in the layer, where
+   * their owner may move them.
+   */
+  constructor(world: World, atlases: Atlases, shrubImage: HTMLImageElement | ImageBitmap, private layer: Container, seed = 3, cull = false) {
+    if (cull) this.chunks = new Map();
     for (const island of world.islands) this.plant(world, island, atlases, shrubImage, layer, seed);
+  }
+
+  /** With `cull`, puts the chunks the view reaches in the layer and takes out those it has left. */
+  private cull(view: { x0: number; y0: number; x1: number; y1: number }) {
+    const x0 = Math.floor(view.x0 / CHUNK), y0 = Math.floor(view.y0 / CHUNK), x1 = Math.floor(view.x1 / CHUNK), y1 = Math.floor(view.y1 / CHUNK);
+    const was = this.shown;
+    if (x0 === was.x0 && y0 === was.y0 && x1 === was.x1 && y1 === was.y1) return;
+    const within = (r: typeof was, cx: number, cy: number) => cx >= r.x0 && cx <= r.x1 && cy >= r.y0 && cy <= r.y1;
+    const now = { x0, y0, x1, y1 };
+    for (let cy = was.y0; cy <= was.y1; cy++) for (let cx = was.x0; cx <= was.x1; cx++) {
+      if (within(now, cx, cy)) continue;
+      for (const b of this.chunks!.get(chunkKey(cx, cy)) ?? []) if (!b.sprite.destroyed) this.layer.removeChild(b.sprite);
+    }
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+      if (within(was, cx, cy)) continue;
+      for (const b of this.chunks!.get(chunkKey(cx, cy)) ?? []) if (!b.sprite.destroyed) this.layer.addChild(b.sprite);
+    }
+    this.shown = now;
   }
 
   /** One island's bushes and tufts, tinted by its theme as the visualiser's bush factory tints them. */
@@ -95,15 +124,20 @@ export class Foliage {
       s.scale.set(CHAR_SCALE * scale * flip, CHAR_SCALE * scale);
       s.position.set(x, y);
       s.zIndex = y;
-      layer.addChild(s);
-      this.blades.push({
+      const blade: Blade = {
         sprite: s, x, y, baseScaleX: s.scale.x,
         // The visualiser's ranges, in tile units at the blade tip, as an angle.
         amplitude: (0.025 + rand() * 0.025) * 1.6,
         speed: 0.3 + rand() * 0.4,
         timeOffset: rand() * 20,
         push: 0, pushDir: 0, inBush,
-      });
+      };
+      this.blades.push(blade);
+      const chunks = this.chunks;
+      if (!chunks) { layer.addChild(s); return; }
+      // Into the layer once the view reaches its chunk.
+      const k = chunkKey(Math.floor(x / CHUNK), Math.floor(y / CHUNK));
+      (chunks.get(k) ?? chunks.set(k, []).get(k)!).push(blade);
     };
 
     // Bushes: blades round the tile's edge, as the visualiser's bush factory lays them out.
@@ -149,26 +183,41 @@ export class Foliage {
   /** Sway, wind gusts rolling across the island, and blades parting round the player. */
   update(time: number, dt: number, player: { x: number; y: number }, view: { x0: number; y0: number; x1: number; y1: number }) {
     const k = 1 - Math.exp(-dt * 10);
-    for (const b of this.blades) {
-      if (b.x < view.x0 || b.x > view.x1 || b.y < view.y0 || b.y > view.y1) {
-        b.sprite.visible = false;
-        continue;
-      }
-      b.sprite.visible = true;
-      const wave = Math.sin(time * 0.55 - (b.x + b.y * 0.6) / (B * 9));
-      const gust = 1 + 2.2 * Math.pow(Math.max(0, wave), 4);
-      const phase = (time + b.timeOffset) * b.speed * Math.PI * 2;
-      let skew = b.amplitude * gust * Math.sin(phase) + 0.03 * (gust - 1);
-
-      const dx = b.x - player.x, dy = b.y - player.y;
-      const near = Math.max(0, 1 - Math.hypot(dx, dy * 1.4) / (B * 0.95));
-      b.push += (near - b.push) * k;
-      if (near > 0) b.pushDir = dx >= 0 ? 1 : -1;
-      skew += b.push * 0.55 * b.pushDir;
-      // Positive skew.x moves the tip right (anchor at the root).
-      b.sprite.skew.x = skew;
-      // Bushes thin out round a champion inside them, like the visualiser's bush windows.
-      b.sprite.alpha = b.inBush ? 1 - 0.6 * b.push : 1;
+    if (this.chunks) {
+      this.cull(view);
+      const r = this.shown;
+      for (let cy = r.y0; cy <= r.y1; cy++) for (let cx = r.x0; cx <= r.x1; cx++)
+        for (const b of this.chunks.get(chunkKey(cx, cy)) ?? []) if (!b.sprite.destroyed) this.sway(b, time, k, player, view, false);
+      return;
     }
+    for (const b of this.blades) this.sway(b, time, k, player, view, true);
+  }
+
+  /**
+   * One blade's frame: outside the view it rests, hidden where `hide` (with `cull`, off-screen blades of a chunk in the
+   * layer are left showing, as toggling them would rebuild the draw order).
+   */
+  private sway(b: Blade, time: number, k: number, player: { x: number; y: number }, view: { x0: number; y0: number; x1: number; y1: number }, hide: boolean) {
+    if (b.x < view.x0 || b.x > view.x1 || b.y < view.y0 || b.y > view.y1) {
+      if (hide) b.sprite.visible = false;
+      return;
+    }
+    if (hide) b.sprite.visible = true;
+    const wave = Math.sin(time * 0.55 - (b.x + b.y * 0.6) / (B * 9));
+    const gust = 1 + 2.2 * Math.pow(Math.max(0, wave), 4);
+    const phase = (time + b.timeOffset) * b.speed * Math.PI * 2;
+    let skew = b.amplitude * gust * Math.sin(phase) + 0.03 * (gust - 1);
+
+    const dx = b.x - player.x, dy = b.y - player.y;
+    const near = Math.max(0, 1 - Math.hypot(dx, dy * 1.4) / (B * 0.95));
+    b.push += (near - b.push) * k;
+    if (near > 0) b.pushDir = dx >= 0 ? 1 : -1;
+    skew += b.push * 0.55 * b.pushDir;
+    // Positive skew.x moves the tip right (anchor at the root).
+    b.sprite.skew.x = skew;
+    // Bushes thin out round a champion inside them, like the visualiser's bush windows.
+    b.sprite.alpha = b.inBush ? 1 - 0.6 * b.push : 1;
   }
 }
+
+function chunkKey(cx: number, cy: number) { return (cy + 1024) * 4096 + cx + 1024; }

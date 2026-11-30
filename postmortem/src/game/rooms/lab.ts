@@ -690,7 +690,14 @@ export function buildLab(ctx: RoomContext): RoomScene {
       for (let i = arcs.length - 1; i >= 0; i--) {
         const a = arcs[i];
         a.age += dt;
-        if (a.age >= a.life) { a.s.destroy(); a.light.pool.destroy(); a.light.core!.destroy(); arcs.splice(i, 1); continue; }
+        if (a.age >= a.life) {
+          // Each arc paints its own texture, which goes with it (its core light shares it).
+          a.light.core!.destroy();
+          a.s.destroy({ texture: true, textureSource: true });
+          a.light.pool.destroy();
+          arcs.splice(i, 1);
+          continue;
+        }
         a.s.alpha = a.light.core!.alpha = 1 - smooth(a.age / a.life) * 0.6;
         a.light.pool.alpha = 0.35 * a.s.alpha;
       }

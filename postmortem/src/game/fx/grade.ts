@@ -1,4 +1,4 @@
-import { ColorMatrixFilter, defaultFilterVert, Filter, GlProgram } from 'pixi.js';
+import { ColorMatrixFilter, defaultFilterVert, Filter, GlProgram, Rectangle } from 'pixi.js';
 import type { FxHost, FxModule } from './index';
 
 const fragment = `in vec2 vTextureCoord;
@@ -54,5 +54,17 @@ export function grade(host: FxHost): FxModule {
     resolution: 'inherit',
   });
   host.camera.filters = [...(host.camera.filters ?? []), f];
-  return { update() {} };
+  // The screen, in the camera's own space: without an area Pixi measures the bounds of the whole world under the
+  // camera every frame to find what the filter covers.
+  const area = new Rectangle();
+  host.camera.filterArea = area;
+  const fit = () => {
+    const { camera, app } = host, s = camera.scale.x;
+    area.x = -camera.position.x / s;
+    area.y = -camera.position.y / s;
+    area.width = app.screen.width / s;
+    area.height = app.screen.height / s;
+  };
+  fit();
+  return { update: fit };
 }

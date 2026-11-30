@@ -378,7 +378,7 @@ export class Game {
     const onGround = layer(view);
     view.addChild(this.sorted);
     buildWalls(this.world, this.atlases, this.sorted);
-    this.foliage = new Foliage(this.world, this.atlases, shrubImage, this.sorted);
+    this.foliage = new Foliage(this.world, this.atlases, shrubImage, this.sorted, 3, true);
     for (const e of this.world.entities) {
       const building = BUILDINGS[e.sprite];
       if (!building) {
@@ -690,6 +690,9 @@ export class Game {
       explored: new Uint8Array(n), visible: new Uint8Array(n), telegraphs: new Telegraphs(),
     };
     level.sorted.sortableChildren = true;
+    // Its own render group, so the camera's moves reach the GPU as one transform rather than recomputing every
+    // node's, and a change of order inside it rebuilds only its own instructions.
+    level.view.isRenderGroup = true;
     this.camera.addChild(level.view);
     this.levels.set(name, level);
     return level;
