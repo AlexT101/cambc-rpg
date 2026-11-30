@@ -1,4 +1,4 @@
-import { Container, Sprite, Texture, TilingSprite } from 'pixi.js';
+import { BufferImageSource, Container, GlProgram, Mesh, MeshGeometry, Shader, Texture, UniformGroup, type Renderer, type WebGLRenderer } from 'pixi.js';
 import { B } from './foliage';
 import { clamp, fbm, periodicFbm } from './noise';
 import type { World } from './world';
@@ -6,6 +6,14 @@ import type { World } from './world';
 const FOG_BASE = 0x171b22;
 /** Mask pixels per tile. */
 const S = 6;
+/**
+ * The two layers of mist over the base: tint, alpha, the world pixels one tile of their texture spans, and their
+ * drift in world pixels a second.
+ */
+const MISTS = [
+  { seed: 5, threshold: 0.45, tint: 0xaab4c6, alpha: 0.22, span: B * 14, drift: [7, 2.5] },
+  { seed: 9, threshold: 0.5, tint: 0xc9d2e2, alpha: 0.14, span: B * 7, drift: [-11, 4] },
+];
 
 function mistTexture(seed: number, threshold: number): Texture {
   const N = 256, period = 4;
@@ -21,8 +29,63 @@ function mistTexture(seed: number, threshold: number): Texture {
     img.data[i + 3] = a * a * 255;
   }
   ctx.putImageData(img, 0, 0);
-  return Texture.from(c);
+  const t = Texture.from(c);
+  t.source.style.addressMode = 'repeat';
+  return t;
 }
+
+const rgb = (c: number) => [(c >> 16) & 255, (c >> 8) & 255, c & 255].map(v => (v / 255).toFixed(9)).join(', ');
+/** A mist's colour as a sprite tinted and faded by it draws: its alpha a byte, its colour premultiplied by it. */
+const mistColor = (m: (typeof MISTS)[number]) => `vec4(vec3(${rgb(m.tint)}) * ${((m.alpha * 255) | 0) / 255}, ${((m.alpha * 255) | 0) / 255})`;
+
+/** The fog's vertex stage: its quad in world pixels, and where each fragment falls on screen. */
+export const FOG_VERTEX = `in vec2 aPosition;
+out vec2 vWorld;
+out vec2 vScreen;
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform mat3 uTransformMatrix;
+void main(void) {
+  vec3 screen = uWorldTransformMatrix * uTransformMatrix * vec3(aPosition, 1.0);
+  vWorld = aPosition;
+  vScreen = screen.xy;
+  gl_Position = vec4((uProjectionMatrix * screen).xy, 0.0, 1.0);
+}`;
+
+/**
+ * What a fog fragment can ask for: `fogAt`, the fog's colour at a world point as the base and the two mists, drawn
+ * one over another, leave it in an 8-bit target (each draw rounds to a byte), and `maskAt`, the mask's cover there.
+ */
+export const FOG_COMMON = `in vec2 vWorld;
+in vec2 vScreen;
+out vec4 finalColor;
+uniform sampler2D uMask;
+uniform sampler2D uMistA;
+uniform sampler2D uMistB;
+/** Each mist's offset in world pixels; the content's rect (x0, y0, x1, y1) and the mask's (x, y, w, h). */
+uniform vec4 uMist;
+uniform vec4 uRect;
+uniform vec4 uMaskRect;
+
+vec3 byte(vec3 c) { return floor(c * 255.0 + 0.5) / 255.0; }
+
+vec3 fogAt(vec2 p) {
+  vec3 c = vec3(${rgb(FOG_BASE)});
+  vec4 a = ${mistColor(MISTS[0])} * texture(uMistA, (p - uMist.xy) / ${MISTS[0].span.toFixed(1)}).a;
+  c = byte(a.rgb + c * (1.0 - a.a));
+  vec4 b = ${mistColor(MISTS[1])} * texture(uMistB, (p - uMist.zw) / ${MISTS[1].span.toFixed(1)}).a;
+  return byte(b.rgb + c * (1.0 - b.a));
+}
+
+float maskAt(vec2 p) { return texture(uMask, (p - uMaskRect.xy) / uMaskRect.zw).r; }
+`;
+
+/** The plain fog: the mask cuts it as a sprite mask would, by the premultiplied mask's red times its alpha. */
+const plainFragment = `${FOG_COMMON}
+void main(void) {
+  float m = maskAt(vWorld);
+  finalColor = m > 0.0 ? vec4(fogAt(vWorld), 1.0) * (m * m) : vec4(0.0);
+}`;
 
 /** Fog grid margin past the world, in tiles, so the band over the void isn't clipped at its edge. */
 const MARGIN = 8;
@@ -43,6 +106,10 @@ const REACH = 5;
  * Fog of war: a dark base with two layers of drifting mist, cut to a soft mask whose edge is broken up with
  * noise. It covers hidden land and spills over the void around it in a band that fades out a few tiles away, so
  * its outline doesn't give the coast away; as the coast is explored the band recedes with it.
+ *
+ * It draws in one pass, a quad over the view whose shader composes the base and the mists and cuts them to the mask,
+ * rounding as the layers drawn into a texture and masked would. The mask is one byte a pixel, and only the part a
+ * redraw changed goes up to the GPU.
  */
 export class FogOfWar {
   private gw: number;
@@ -50,14 +117,24 @@ export class FogOfWar {
   private cover: Float32Array;
   private target: Float32Array;
   private wobble: Float32Array;
+  /** The cells still easing toward their targets, `easing[0..nEasing)`, each flagged in `inList`. */
+  private easing: Int32Array;
+  private nEasing = 0;
+  private inList: Uint8Array;
   private small = document.createElement('canvas');
   private large = document.createElement('canvas');
+  /** Per mask pixel, the static noise that frays the edge, filled on first use (NaN until then). */
   private grain: Float32Array;
-  private maskTexture: Texture;
-  private content = new Container();
-  private base = new Sprite(Texture.WHITE);
-  private mistA: TilingSprite;
-  private mistB: TilingSprite;
+  private mask: Uint8ClampedArray;
+  private maskSource: BufferImageSource;
+  /** The mask's pixels changed since the last upload, inclusive; empty when x0 > x1. */
+  private ux0 = 0;
+  private uy0 = 0;
+  private ux1 = -1;
+  private uy1 = -1;
+  private mesh: Mesh<MeshGeometry, Shader>;
+  private uniforms: UniformGroup;
+  private textures: { uMask: BufferImageSource; uMistA: Texture['source']; uMistB: Texture['source'] };
   private dirty = true;
   /** The cells whose cover changed since the last redraw, inclusive; empty when x0 > x1. */
   private dx0 = 0;
@@ -65,12 +142,14 @@ export class FogOfWar {
   private dx1 = -1;
   private dy1 = -1;
   private smallImage: ImageData;
-  private maskSprite: Sprite;
   /** Per cell: land (fixed), hidden land, hidden land in the row two either side, and distance; for `retarget`. */
   private land: Uint8Array;
   private hidden: Uint8Array;
   private rows: Uint8Array;
   private dist: Float32Array;
+  /** What the last `retarget` was computed from. */
+  private explored = new Uint8Array(0);
+  private enabled = false;
 
   constructor(private world: World, parent: Container) {
     this.gw = world.width + 2 * MARGIN;
@@ -79,6 +158,8 @@ export class FogOfWar {
     this.cover = new Float32Array(n);
     this.target = new Float32Array(n);
     this.wobble = new Float32Array(n);
+    this.easing = new Int32Array(n);
+    this.inList = new Uint8Array(n);
     this.land = new Uint8Array(n);
     this.hidden = new Uint8Array(n);
     this.rows = new Uint8Array(n);
@@ -92,44 +173,57 @@ export class FogOfWar {
     this.smallImage = new ImageData(this.gw, this.gh);
     this.smallImage.data.fill(255);
     this.markAll();
-    this.large.width = this.gw * S;
-    this.large.height = this.gh * S;
-    // Static noise that frays the mask's edge into wisps.
-    this.grain = new Float32Array(this.large.width * this.large.height);
-    for (let y = 0; y < this.large.height; y++) for (let x = 0; x < this.large.width; x++)
-      this.grain[y * this.large.width + x] = fbm((x - world.origin.x * S) / (S * 1.3), (y - world.origin.y * S) / (S * 1.3), 41, 3) - 0.5;
+    const LW = this.gw * S, LH = this.gh * S;
+    this.large.width = LW;
+    this.large.height = LH;
+    this.grain = new Float32Array(LW * LH).fill(NaN);
+    this.mask = new Uint8ClampedArray(LW * LH);
+    this.maskSource = new BufferImageSource({ resource: this.mask, width: LW, height: LH, format: 'r8unorm', alphaMode: 'no-premultiply-alpha' });
 
-    this.maskTexture = Texture.from(this.large);
-    const mask = new Sprite(this.maskTexture);
-    mask.scale.set(B / S);
-    mask.position.set(-MARGIN * B, -MARGIN * B);
-    this.maskSprite = mask;
-
-    // Sized to the view each frame: the mask renders a texture as large as what it masks.
-    const content = this.content;
-    this.base.tint = FOG_BASE;
-    content.addChild(this.base);
-    const w = B, h = B;
-    this.mistA = new TilingSprite({ texture: mistTexture(5, 0.45), width: w, height: h });
-    this.mistA.tileScale.set((B * 14) / 256);
-    this.mistA.tint = 0xaab4c6;
-    this.mistA.alpha = 0.22;
-    this.mistB = new TilingSprite({ texture: mistTexture(9, 0.5), width: w, height: h });
-    this.mistB.tileScale.set((B * 7) / 256);
-    this.mistB.tint = 0xc9d2e2;
-    this.mistB.alpha = 0.14;
-    content.addChild(this.mistA, this.mistB);
-    content.mask = mask;
-    parent.addChild(mask, content);
+    const rect = this.parts.rect;
+    this.uniforms = new UniformGroup({
+      uMist: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uRect: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uMaskRect: { value: new Float32Array([rect.x, rect.y, rect.w, rect.h]), type: 'vec4<f32>' },
+    });
+    this.textures = { uMask: this.maskSource, uMistA: mistTexture(MISTS[0].seed, MISTS[0].threshold).source, uMistB: mistTexture(MISTS[1].seed, MISTS[1].threshold).source };
+    const geometry = new MeshGeometry({ positions: new Float32Array(8), uvs: new Float32Array(8), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) });
+    this.mesh = new Mesh({ geometry, shader: this.shader(plainFragment, 'fog') });
+    // Whatever the last redraws changed goes up before the fog draws.
+    this.mesh.onRender = renderer => this.upload(renderer);
+    parent.addChild(this.mesh);
   }
 
-  /** For an effect that cuts the fog itself: what the mask covers, the mask, and its rect in world pixels. */
+  /** A shader over the fog's quad, its uniforms and textures, for `fragment` (built on `FOG_COMMON`). */
+  shader(fragment: string, name: string, extra: Record<string, UniformGroup> = {}) {
+    return new Shader({
+      glProgram: GlProgram.from({ vertex: FOG_VERTEX, fragment, name, preferredFragmentPrecision: 'highp' }),
+      resources: { fogUniforms: this.uniforms, ...this.textures, ...extra },
+    });
+  }
+
+  /**
+   * For an effect that draws the fog its own way: the quad (set its `shader`, from `shader`), the uniforms the fog
+   * sets each frame (`uRect`, the content's rect on screen, in world pixels) and the mask's rect in world pixels.
+   */
   get parts() {
-    return { content: this.content, mask: this.maskSprite, texture: this.maskTexture, rect: { x: -MARGIN * B, y: -MARGIN * B, w: this.gw * B, h: this.gh * B } };
+    return { mesh: this.mesh, uniforms: this.uniforms, rect: { x: -MARGIN * B, y: -MARGIN * B, w: this.gw * B, h: this.gh * B } };
   }
 
-  /** Recomputes each cell's target cover from what has been explored; `snap` skips the easing. */
+  /**
+   * Recomputes each cell's target cover from what has been explored; `snap` skips the easing. A step that explores
+   * nothing new changes no target, so it skips the work.
+   */
   retarget(explored: Uint8Array, enabled: boolean, snap = false) {
+    const last = this.explored;
+    if (!snap && enabled === this.enabled && last.length === explored.length) {
+      let i = 0;
+      while (i < explored.length && explored[i] === last[i]) i++;
+      if (i === explored.length) return;
+    }
+    if (last.length !== explored.length) this.explored = new Uint8Array(explored);
+    else last.set(explored);
+    this.enabled = enabled;
     const w = this.world, { gw, gh, land, hidden, rows, dist } = this;
     const t = this.target;
     t.fill(0);
@@ -175,7 +269,16 @@ export class FogOfWar {
         t[i] = v * v * (3 - 2 * v);
       }
     }
-    if (snap) { this.cover.set(t); this.markAll(); }
+    if (snap) { this.cover.set(t); this.markAll(); return; }
+    const c = this.cover;
+    for (let i = 0; i < t.length; i++) if (c[i] !== t[i]) this.ease(i);
+  }
+
+  /** Puts a cell on the list of those easing. */
+  private ease(i: number) {
+    if (this.inList[i]) return;
+    this.inList[i] = 1;
+    this.easing[this.nEasing++] = i;
   }
 
   private markAll() {
@@ -204,27 +307,43 @@ export class FogOfWar {
       const i = gy * this.gw + gx, k = d * d * (3 - 2 * d);
       this.cover[i] = this.target[i] + (this.cover[i] - this.target[i]) * k;
       this.mark(gx, gy);
+      this.ease(i);
     }
   }
 
   /** Eases each cell's cover toward its target; redraws the mask when it moves. */
   update(dt: number, time: number, view: { x0: number; y0: number; x1: number; y1: number }) {
     const x0 = Math.max(view.x0, -MARGIN * B), y0 = Math.max(view.y0, -MARGIN * B);
-    const w = Math.max(0, Math.min(view.x1, (this.gw - MARGIN) * B) - x0), h = Math.max(0, Math.min(view.y1, (this.gh - MARGIN) * B) - y0);
-    this.content.position.set(x0, y0);
-    this.base.setSize(w, h);
-    for (const m of [this.mistA, this.mistB]) { m.width = w; m.height = h; }
-    // Offset the tiling by the view's position so the mist stays fixed to the world as the view moves.
-    this.mistA.tilePosition.set(time * 7 - x0, time * 2.5 - y0);
-    this.mistB.tilePosition.set(-time * 11 - x0, time * 4 - y0);
-    const k = 1 - Math.exp(-dt * 3.5), gw = this.gw;
-    for (let i = 0; i < this.cover.length; i++) {
-      const target = this.target[i], c = this.cover[i];
-      if (c === target) continue;
-      const a = c + (target - c) * k;
-      this.cover[i] = Math.abs(a - target) < 1e-3 ? target : a;
-      this.mark(i % gw, (i / gw) | 0);
+    const x1 = Math.max(x0, Math.min(view.x1, (this.gw - MARGIN) * B)), y1 = Math.max(y0, Math.min(view.y1, (this.gh - MARGIN) * B));
+    const u = this.uniforms.uniforms, r = u.uRect as Float32Array;
+    if (r[0] !== x0 || r[1] !== y0 || r[2] !== x1 || r[3] !== y1) {
+      r[0] = x0; r[1] = y0; r[2] = x1; r[3] = y1;
+      const p = this.mesh.geometry.positions;
+      p[0] = p[6] = x0; p[2] = p[4] = x1;
+      p[1] = p[3] = y0; p[5] = p[7] = y1;
+      this.mesh.geometry.getBuffer('aPosition').update();
     }
+    // The mists drift with time, fixed to the world as the view moves; whole tiles of their textures dropped.
+    const m = u.uMist as Float32Array;
+    for (let j = 0; j < 2; j++) {
+      const { span, drift } = MISTS[j];
+      m[2 * j] = (time * drift[0]) % span;
+      m[2 * j + 1] = (time * drift[1]) % span;
+    }
+    this.uniforms.update();
+    const k = 1 - Math.exp(-dt * 3.5), gw = this.gw, { cover, target, easing, inList } = this;
+    let n = 0;
+    for (let j = 0; j < this.nEasing; j++) {
+      const i = easing[j], t = target[i], c = cover[i];
+      if (c !== t) {
+        const a = c + (t - c) * k;
+        cover[i] = Math.abs(a - t) < 1e-3 ? t : a;
+        this.mark(i % gw, (i / gw) | 0);
+        if (cover[i] !== t) { easing[n++] = i; continue; }
+      }
+      inList[i] = 0;
+    }
+    this.nEasing = n;
     if (this.dirty) this.redraw();
   }
 
@@ -252,6 +371,7 @@ export class FogOfWar {
     const sctx = this.small.getContext('2d')!;
     sctx.putImageData(img, 0, 0, sx0, sy0, sx1 - sx0 + 1, sy1 - sy0 + 1);
 
+    // The large canvas only blurs: each redraw clears and redraws its region before reading it back.
     const X = rx0 * S, Y = ry0 * S, W = (rx1 - rx0 + 1) * S, H = (ry1 - ry0 + 1) * S;
     const lctx = this.large.getContext('2d', { willReadFrequently: true })!;
     lctx.save();
@@ -265,20 +385,47 @@ export class FogOfWar {
     lctx.drawImage(this.small, sx0, sy0, sw, sh, sx0 * S, sy0 * S, sw * S, sh * S);
     lctx.restore();
     // Fray the edge: push coverage around with the grain, then sharpen into wisps.
-    const big = lctx.getImageData(X, Y, W, H);
-    const d = big.data, LW = this.large.width, grain = this.grain;
-    for (let y = 0, i = 0; y < H; y++) {
+    const d = lctx.getImageData(X, Y, W, H).data, LW = this.large.width, { grain, mask } = this;
+    const ox = this.world.origin.x * S, oy = this.world.origin.y * S;
+    for (let y = 0, i = 3; y < H; y++) {
       const row = (Y + y) * LW + X;
       for (let x = 0; x < W; x++, i += 4) {
-        const a = d[i + 3] / 255;
-        if (a <= 0 || a >= 1) continue;
-        const v = clamp((a + grain[row + x] * 0.4 - 0.5) / 0.75 + 0.5, 0, 1);
-        d[i] = d[i + 1] = d[i + 2] = 255;
-        d[i + 3] = v * v * (3 - 2 * v) * 255;
+        const a = d[i];
+        if (a === 0 || a === 255) { mask[row + x] = a; continue; }
+        let g = grain[row + x];
+        if (g !== g) { grain[row + x] = fbm((X + x - ox) / (S * 1.3), (Y + y - oy) / (S * 1.3), 41, 3) - 0.5; g = grain[row + x]; }
+        const v = clamp((a / 255 + g * 0.4 - 0.5) / 0.75 + 0.5, 0, 1);
+        mask[row + x] = v * v * (3 - 2 * v) * 255;
       }
     }
-    lctx.putImageData(big, X, Y);
-    this.maskTexture.source.update();
+    if (this.ux0 > this.ux1) { this.ux0 = X; this.uy0 = Y; this.ux1 = X + W - 1; this.uy1 = Y + H - 1; }
+    else {
+      this.ux0 = Math.min(this.ux0, X); this.uy0 = Math.min(this.uy0, Y);
+      this.ux1 = Math.max(this.ux1, X + W - 1); this.uy1 = Math.max(this.uy1, Y + H - 1);
+    }
+  }
+
+  /**
+   * Uploads the mask's changed rect. Binding the mask first creates its texture, uploading it whole, when it has none
+   * (the first draw, after the context is lost, or once it has been collected while unused), so the rect after it
+   * only repeats what that sent.
+   */
+  private upload(renderer: Renderer) {
+    if (this.ux0 > this.ux1) return;
+    const r = renderer as WebGLRenderer, gl = r.gl, LW = this.large.width;
+    const x = this.ux0, y = this.uy0, w = this.ux1 - this.ux0 + 1, h = this.uy1 - this.uy0 + 1;
+    this.ux0 = this.uy0 = 0;
+    this.ux1 = this.uy1 = -1;
+    if (!gl) { this.maskSource.update(); return; }
+    // One byte a texel: rows needn't be padded to 4.
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    // Bound through Pixi, on a unit it then knows holds the mask.
+    r.texture.bindSource(Texture.EMPTY.source, 0);
+    r.texture.bindSource(this.maskSource, 0);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, LW);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RED, gl.UNSIGNED_BYTE, this.mask, y * LW + x);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   }
 }
 

@@ -1,4 +1,5 @@
-// Deterministic screenshots for pixel-diffing an optimisation: node scripts/detshot.mjs OUTDIR SCENE... (PORT=N, VIEW=WxH)
+// Deterministic screenshots for pixel-diffing an optimisation: node scripts/detshot.mjs OUTDIR SCENE... (PORT=N, VIEW=WxH,
+// DPR=2 for a high-density screen)
 // A scene is "name|query|steps", or "@FILE" for a list of them, one a line. Steps (';'-separated): KEYS:MS holds keys
 // (d:600, w+d:400) for MS of game time; run:MS waits; eval:JS runs JS (printing a result); click:X,Y, rclick:X,Y and
 // hover:X,Y act at viewport pixels (no time passes); shot[:label] screenshots.
@@ -17,7 +18,7 @@ const view = process.env.VIEW ? process.env.VIEW.split('x').map(Number) : [1440,
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
 for (const spec of scenes) {
   const [name, query, stepsStr = ''] = spec.split('|');
-  const ctx = await browser.newContext({ viewport: { width: view[0], height: view[1] } });
+  const ctx = await browser.newContext({ viewport: { width: view[0], height: view[1] }, deviceScaleFactor: +(process.env.DPR ?? 1) });
   await ctx.addInitScript(() => {
     let s = 0x9e3779b9;
     Math.random = () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
