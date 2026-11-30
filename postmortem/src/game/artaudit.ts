@@ -38,6 +38,10 @@ import {
   snakePlant, spiderPlant, succulent, taboret, worktable,
 } from './rooms/studio-props';
 import { Board } from './workshop/board';
+import { paintGarage } from './rooms/garage';
+import { heads as garageHeads } from './rooms/garage-heads';
+import { paintGarageHouse } from './rooms/garagehouse';
+import * as G from './rooms/garage-props';
 
 /**
  * The art we paint in code, rendered and checked against the rules in `pixelart.ts`: `scripts/art.mjs` runs it in
@@ -297,6 +301,42 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('studio plaque', studioPlaque());
   prop('gilt frame', giltFrame(30, 30));
   prop('chart', chartSheet([1.34, 0.27, 0.91, 0.15, 0.47, -0.1, 0.37, -0.04], 12, true), false);
+
+  // The garage: the room (no box, so no mirror check), its house outside, the furniture and what stands on it, the
+  // engine, the heads on the bench.
+  const garage = image(paintGarage().base), gSpots = orphans(garage);
+  out.push({ name: 'garage', image: garage, spots: gSpots, checks: { orphans: gSpots.length } });
+  const garageHouse = paintGarageHouse().body.image(), ghSpots = orphans(garageHouse);
+  out.push({ name: 'garage house', image: garageHouse, spots: ghSpots, checks: { orphans: ghSpots.length } });
+  prop('radio desk', G.radioDesk().r, false);
+  prop('workbench', G.workbench().r, false);
+  prop('terminal desk', G.terminalDesk().r, false);
+  prop('crt', G.monitor(19, 16, 11, 0).piece.r, false);
+  prop('desktop case', G.desktopCase(0).r, false);
+  prop('keyboard', G.keyboard(0), false);
+  prop('radio', G.radio().r, false);
+  prop('microphone', G.microphone(), false);
+  prop('headphones', G.headphones(), false);
+  prop('logbook', G.logbook(), false);
+  prop('server rack', G.serverRack().piece.r, false);
+  prop('engine', G.engine().r, false);
+  prop('tool chest', G.toolChest().r, false);
+  prop('drum', G.drum(BLUE, 47).r, false);
+  prop('fridge', G.fridge().r, false);
+  prop('pizza box', G.pizzaBox(), false);
+  prop('tyres', G.tyres().r, false);
+  prop('bin', G.bin().r, false);
+  prop('jerrycan', G.jerrycan().r, false);
+  prop('crane', G.crane(52, 20, 40).r, false);
+  prop('office chair', G.officeChair(), false);
+  prop('broom', G.broom(), false);
+  prop('pendant', G.pendant().r);
+  prop('fixture', G.fixture().r);
+  prop('boxes', G.boxes(), false);
+  prop('trouble light', G.troubleLight().r, false);
+  prop('mug', G.mug(BLUE), false);
+  prop('can', G.can(BLUE), false);
+  for (const h of garageHeads()) prop(`head ${h.name}`, h.r, false);
   {
     const board = new Board();
     board.show(['CHOOSING SPEC…', '49×39 ROTATIONAL'], 'amber', 0);

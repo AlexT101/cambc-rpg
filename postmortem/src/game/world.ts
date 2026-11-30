@@ -684,10 +684,13 @@ function chain(w: World, r: Island, seed: number): { A: Point; B: Point } {
   landBridge(w, E, D, seed + 8, 'y', THIN);
   const { ring, place, camp, scrub } = builder(w);
   ring(D.x, D.y, 3, (dx, dy) => dx < 0 && Math.abs(dy) <= 1);
-  scrub(r.area, seed, 0.22, 0.6, (x, y) => Math.hypot(x - D.x, y - D.y) < 5);
+  // Scrub, kept off the cache and the garage's yard.
+  scrub(r.area, seed, 0.22, 0.6, (x, y) => Math.hypot(x - D.x, y - D.y) < 5 || (Math.abs(x + 0.5 - C.x) < 4.5 && y >= C.y - 3 && y <= C.y + 3));
   camp('gem-cluster', D.x, D.y, [[0, 0], [1, 0], [0, 1]]);
   place('golem-sprite', D.x - 6, D.y + 2);
-  place('elk', C.x + 1, C.y);
+  // The garage on the middle islet, its door facing south; the elk grazes by it.
+  building(w, 'mechanic', C.x - 2, C.y - 2, 4, 3, { label: 'Garage', door: 'mechanic' });
+  place('elk', C.x + 4, C.y + 1);
   camp('wolf', B.x, B.y, [[0, 0], [1, 0]]);
   camp('gold-cluster', E.x, E.y, [[0, 0], [1, 0], [0, 1], [1, 1]]);
   return { A, B };

@@ -39,7 +39,7 @@ The site is a game you explore, not an article. You walk Prism, the champion at 
 
 **Naming and assets.**
 
-- The team is Pantheon ("prism best fih" was our end-of-season name). Internal bot names stay out of anything public.
+- The team is Pantheon ("prism best fih" was our end-of-season name). Internal bot names stay out of anything public, but for the garage's heads, which name our five main bots (aphelios, hyperion, astraeus, ocean, charybdis). Teammates appear by username only.
 - The organisers allow their assets in postmortems.
 - Our teammate's ultra-secret-pantheon-tech is ours to use, except its `sfx/` files: they're Riot Games', so leave them out, and the site needs no Riot fan-content notice.
 
@@ -60,7 +60,7 @@ URL options (all but `?fx=` and `?ui=` are [dev features](#dev-features)):
 | URL option | Effect |
 | --- | --- |
 | `?at=x,y` | Start tile (see [The world](#the-world)). |
-| `?room=coliseum` | Start in a room, at its door: `coliseum`, `museum`, `cave`, `warroom`, `lab`, `arena`, `workshop`, `hall` (the hall of banners, which has no teleport). |
+| `?room=coliseum` | Start in a room, at its door: `coliseum`, `museum`, `cave`, `warroom`, `lab`, `arena`, `workshop`, `mechanic` (the garage), `hall` (the hall of banners, which has no teleport). |
 | `?fight=ID` | In the fight pit, deal this fight first (ids in `arena/moments.json`). |
 | `?fog=0` | Fog off. |
 | `?boss=0` | No boss outdoors (Fish's crew). |
@@ -101,7 +101,7 @@ Code: `world.ts`.
 - **North glacier** (snow): two lobes split by a crevasse with a bridge's stumps, a watchtower with the painter's workshop on open ice west of it, and an ice floe out on a spit with a gem cache.
 - **West crescent** (autumn): curled round a cove, with a rampart along its spine and an elk pen. In the cove, on a spit, an isle of thicket round a clearing where Fish's crew waits (`World.landmarks.fish`).
 - **East mesa** (barren): the monolith in a square walled court with a gate in each side, a ruined hall of pillars, and sinkholes pocking the south.
-- **Shoals** (slate): five islets strung on thin spits, from the heartland's south-east point up to the mesa and out to a walled lighthouse round a gem cache.
+- **Shoals** (slate): five islets strung on thin spits, from the heartland's south-east point up to the mesa and out to a walled lighthouse round a gem cache, with the garage on the middle islet.
 
 | Place | Theme | `?at=` |
 | --- | --- | --- |
@@ -121,6 +121,7 @@ Code: `world.ts`.
 | West crescent | autumn | 24,40 (north), 24,90 (elk pen), 22,66 (by Fish's crew) |
 | The lab's door, in the west crescent's north lobe | autumn | 22,39 |
 | Shoals, the lighthouse | slate | 196,112 |
+| The garage's door, on the shoals' middle islet | slate | 184,114 |
 | Bridges east, north, west; spits to the shoals | | 150,63; 85,40; 53,69; 147,98 and 173,85 |
 
 A wolf camp just over the start's neck sits at (100,86), (101,86) and (100,87): stand at 98,86 to test ranged attacks, 99,86 for melee.
@@ -227,6 +228,16 @@ Code: `rooms/`, `iris.ts`, `Game.ts`.
 - **Config:** `vite.config.ts` lets the dev server read `../tools/mapgen` (`server.fs.allow`) and stops it watching `.tmp/` and `.shots/`; the worker is an ES module.
 - **Exit:** the door in the low south wall.
 
+**The garage** (`rooms/mechanic.ts`; `rooms/garage.ts` paints the room and its walls, `rooms/garage-props.ts` the furniture, machines and clutter, `rooms/garage-heads.ts` the heads, `rooms/garage-light.ts` bakes the light, `rooms/garagehouse.ts` the house), where our bots were built and run, at five past three in the morning, entered from a 4x3 shed on the shoals' middle islet (its yard kept clear of scrub, the elk moved east of it).
+
+- **Building** (solids lit by the islands' sun as the lab's house is): a shed of galvanised corrugated iron, its ribs catching the light, under a shallow gable of rust-red sheet with a lit skylight in its south slope; rust weeping from under the eave and from its nails; a roll-up door raised a third on warm lamplight, its light spilling on the concrete apron; a window to the west lit green by the terminals; a guyed lattice mast in red and white at its east end, its red lamp easing on and off; an oil drum and a stack of tyres by the walls.
+- **Plan:** a small workshop of 17 by 13 tiles (a floor of 13 by 6), block walls painted a tired green to the waist under a yellow stripe, chipped, a steel I-beam along the top, a sealed concrete floor cut into slabs, oil-stained and worn along the walks. Along the north wall, west to east, each piece against it: the radio desk in the corner under its QSL cards, the coax up the corner; the workbench under a pegboard of tools (each outlined in marker, the ones in use missing), the five heads standing in a row on its top under two lamps on the wall; the terminals' steel desk, four CRTs on desktop cases under a shelf of manuals and the cable tray their cables rise to, a clock and a calendar (November, the days crossed off to the 29th, ringed); the server cabinet in the corner, the cables running into its side. In the middle, under the strongest lamp, the engine on its stand, a shop crane over it, a rubber mat before the bench; beside it an extension lead from the bench to a trouble light lying on the floor. The tool chest, drums and a jerrycan in the west; the office chair on a carpet offcut before the terminals; the fridge (a pizza box and cans on it), the bin, tyres and boxes down the east. Every blocked tile has a prop on it.
+- **Light** (`garage-light.ts`): always night, baked per pixel into the night overlay with each piece lit as a solid where it stands. The key is a green enamel pendant over the engine, warm and humming (a fast flicker never quite still), a dithered cone of light under it with dust turning in it and a moth circling it; a dimmer one over the terminals stutters now and then. Over the heads, two dark steel trapezoid fixtures on the wall shine a warm yellow down onto them, a faint fan of their light down the wall. Against a cool ambient: the four screens' green pools, the radio's amber dial, the rack's lamps, the trouble light low on the floor, the gold head's eyes and the night's blue at the door.
+- **Life:** the screens run their own programs (a log scrolling, a win rate climbing, a game's blips chasing round a little map, code being typed, the cursor blinking), a terminal waking as it is read; the rack's lamps blink; the radio's meter rides the band's noise, the TX lamp lit in bursts of traffic; the clock's second hand ticks; steam rises off a mug; now and then a drop of oil falls from the sump into the pan.
+- **The pieces,** each read with E from the tile directly in front of it, so no tile reaches two (a label is set only on the piece whose tile the player stands on, `ctx.refresh` each step): the engine (our fast runner) from the ring round it, which turns over and runs a few seconds once read, its pulleys spinning, the whole of it shaking a pixel, exhaust lit by the lamp; the server (our EC2 box); the radio (how we scrimmed and pulled replays); each terminal (Terminal 1 to 4, west to east) gives one teammate's username: alext, osteo, skyenxt, herbertthebird; each head on the bench is one of our main bots, labelled by version (V1: Aphelios to V5: Charybdis), plainer to dearer: aphelios (a tin can), hyperion (a primer-red box), astraeus (a brass dome), ocean (chrome with a cyan visor), charybdis (gold with gem eyes on velvet under a glass dome). The text's sources are in a comment over it.
+- **View:** the whole room, as the workshop's (`RoomScene.view`).
+- **Exit:** the door in the low south wall.
+
 ## Controls
 
 | Key | Does |
@@ -258,9 +269,9 @@ At the war room's table:
 
 Code: `teleport.ts`, `Game.ts` (`teleport`, `destination`, `updateBeaming`), `App.tsx` (`TeleportMenu`), `styles.css`.
 
-T opens a column of places under two headings, each place boxed as a champion card's name: Explore (Spawn, Museum, War Room, Laboratory, Fight Pit, Workshop) and Boss Fights (Mite, Intercontinental Fish, BattleCats). W/S or the arrows move; E, Enter, Space or a click goes; T, Escape or a click outside closes. The world waits behind it. It opens from any level, the war room's table included, but not over dialogue, a reveal or the death screen, or while changing level.
+T opens a column of places under two headings, each place boxed as a champion card's name: Explore (Spawn, Museum, War Room, Laboratory, Fight Pit, Workshop, Garage) and Boss Fights (Mite, Intercontinental Fish, BattleCats). W/S or the arrows move; E, Enter, Space or a click goes; T, Escape or a click outside closes. The world waits behind it. It opens from any level, the war room's table included, but not over dialogue, a reveal or the death screen, or while changing level.
 
-- **Places,** all outdoors: Spawn on the spawn's middle tile; Museum, War Room, Laboratory, Fight Pit (its hatch), Workshop, Mite (the coliseum) and BattleCats (the cave) on the tile in front of the door (`World.doorstep`), where walking out lands; Intercontinental Fish on the shortest walk in from the spawn, at the tile nearest the crew from which every tile within two still leaves it asleep (`fishApproach`; 21,64), facing the clearing, so arriving doesn't wake it and three steps on do.
+- **Places,** all outdoors: Spawn on the spawn's middle tile; Museum, War Room, Laboratory, Fight Pit (its hatch), Workshop, Garage, Mite (the coliseum) and BattleCats (the cave) on the tile in front of the door (`World.doorstep`), where walking out lands; Intercontinental Fish on the shortest walk in from the spawn, at the tile nearest the crew from which every tile within two still leaves it asleep (`fishApproach`; 21,64), facing the clearing, so arriving doesn't wake it and three steps on do.
 - **The beam** (`Beam`), after the visualiser's recall and its channel rings (`readiness`). Going (0.36 s): a column of the team's blue round a pale core opens on the champion, the rings run up it, and the body rises, thins and stretches upward as it fades into the light. Once a step under way has landed, the view cuts to the place, where the column comes down (0.42 s), the body drops in out of it, and the column narrows away. The fog opens at once round the landing and eases open beyond it. Each of the player's bodies has its own beam. Out of view (framed on the war room's table) it skips the going.
 - **Fights:** while beaming, bosses and camps hold and nothing lands on the player. A fight left behind waits again, fresh, as one walked away from does, and the view drops its fight framing at the cut.
 
