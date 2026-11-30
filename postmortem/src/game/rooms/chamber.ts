@@ -35,8 +35,11 @@ export const PLAN = {
   south: { y0: 570, y1: 585, door: [275, 350] as const },
   dais: { x0: 150, x1: 475, y0: 100, y1: 129 },
   table: { x0: 150, x1: 475, y0: 150, y1: 500, h: 26 },
-  /** The bed and the tray, on the table's top (ground coordinates of the top's own grid). */
-  bed: { x0: 168, x1: 457, y0: 168, y1: 457 },
+  /**
+   * The bed and the tray, on the table's top (ground coordinates of the top's own grid). The bed's first 2 rows are
+   * its far wall, so its baize is as tall as it is wide, and the wall and the rim beyond it are as deep as a side's.
+   */
+  bed: { x0: 168, x1: 457, y0: 166, y1: 457 },
   tray: { x0: 168, x1: 457, y0: 465, y1: 489 },
   rug: { x0: 125, x1: 500, y0: 135, y1: 525 },
   runner: { x0: 275, x1: 350, y0: 525, y1: 585 },

@@ -10,7 +10,7 @@ import type { Point } from './world';
  */
 const P = 40, K = B / P;
 /** A plain triangle, its sides one pixel a row: odd-wide, so its tip is one pixel from its middle. */
-const W = 17, H = (W + 1) / 2;
+const W = 17;
 const OUTLINE = 0x5e2c0a, FILL = 0xf5a524, LIGHT = 0xffd75e;
 /** Art pixels between the arrow's tip and what it marks, and that it rides away from it at the top of a bob. */
 const GAP = 3, BOB = 3;
@@ -19,15 +19,21 @@ const PERIOD = 1.1, FADE = 0.3;
 
 export type MarkerDirection = 'down' | 'up';
 
-/** The arrow pointing `dir`. Lit from above either way: a fill pixel just under the outline is a step paler. */
-export function markerArt(dir: MarkerDirection = 'down'): Raster {
-  const r = new Raster(W, H), c = middle(W);
+/** The arrow's outline, fill and lit fill, for labels drawn to go with it. */
+export const MARKER_COLOURS = { outline: OUTLINE, fill: FILL, light: LIGHT };
+
+/**
+ * The arrow pointing `dir`, `w` wide (odd). Lit from above either way: a fill pixel just under the outline is a step
+ * paler.
+ */
+export function markerArt(dir: MarkerDirection = 'down', w = W): Raster {
+  const h = (w + 1) / 2, r = new Raster(w, h), c = middle(w);
   const inside = (x: number, y: number) => {
-    if (y < 0 || y >= H) return false;
-    const row = dir === 'down' ? y : H - 1 - y;
+    if (y < 0 || y >= h) return false;
+    const row = dir === 'down' ? y : h - 1 - y;
     return Math.abs(x - c) <= c - row;
   };
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     if (!inside(x, y)) continue;
     r.set(x, y, edgeOf(inside, x, y) ? OUTLINE : edgeOf(inside, x, y - 1) && !inside(x, y - 2) ? LIGHT : FILL);
   }

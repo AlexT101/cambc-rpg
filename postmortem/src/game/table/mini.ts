@@ -139,10 +139,11 @@ export class MiniPainter {
     }
 
     // Holes: the void, and under each one's north edge the cliff of its far side catching the light: soil, then rock.
+    // None along the map's north edge, where there's no ground beyond for a cliff to fall from.
     const lip = Math.max(1, Math.round(c * 0.3));
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       if (tile(x, y) !== T.hole) continue;
-      const x0 = x * c, y0 = rowTop(y), far = tile(x, y + 1) !== T.hole;
+      const x0 = x * c, y0 = rowTop(y), far = y + 1 < H && tile(x, y + 1) !== T.hole;
       for (let j = 0; j < c; j++) for (let i = 0; i < c; i++) {
         let col = PIT.void;
         if (far && j < lip) col = j === 0 ? PIT.soil : PIT.rock;

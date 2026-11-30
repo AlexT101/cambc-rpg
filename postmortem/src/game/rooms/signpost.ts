@@ -16,6 +16,18 @@ const LINES = ['KEYS', 'WASD to move', 'T to teleport', 'C for champs', 'E to in
 
 /** Letters a pixel wide: caps 7 rows tall, lowercase 5 with ascenders from row 0 and descenders to row 8. [top row, rows] */
 const GLYPHS: Record<string, [number, string[]]> = {
+  // Capitals the war room's labels and sign need as well.
+  F: [0, ['#####', '#....', '#....', '####.', '#....', '#....', '#....']],
+  G: [0, ['.###.', '#...#', '#....', '#.###', '#...#', '#...#', '.###.']],
+  H: [0, ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#']],
+  I: [0, ['###', '.#.', '.#.', '.#.', '.#.', '.#.', '###']],
+  L: [0, ['#....', '#....', '#....', '#....', '#....', '#....', '#####']],
+  M: [0, ['#...#', '##.##', '#.#.#', '#.#.#', '#...#', '#...#', '#...#']],
+  N: [0, ['#...#', '##..#', '#.#.#', '#.#.#', '#..##', '#...#', '#...#']],
+  O: [0, ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.']],
+  P: [0, ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....']],
+  R: [0, ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#']],
+  U: [0, ['#...#', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.']],
   A: [0, ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#']],
   C: [0, ['.###.', '#...#', '#....', '#....', '#....', '#...#', '.###.']],
   D: [0, ['####.', '#...#', '#...#', '#...#', '#...#', '#...#', '####.']],
@@ -44,7 +56,7 @@ const GLYPHS: Record<string, [number, string[]]> = {
 };
 
 /** A line's letter pixels (a pixel between letters), its width, and the rows its ink spans. */
-function letters(text: string): { px: [number, number][]; w: number; top: number; bottom: number } {
+export function letters(text: string): { px: [number, number][]; w: number; top: number; bottom: number } {
   const px: [number, number][] = [];
   let x = 0;
   for (const ch of text) {

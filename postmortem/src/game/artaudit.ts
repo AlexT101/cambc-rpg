@@ -13,7 +13,7 @@ import { banner, brazier, canopy, flameFrames, pennantFrames, statue, tablet, to
 import { signpost } from './rooms/signpost';
 import { barrel as pitBarrel, CONCRETE, crate as pitCrate, etchedArrow, hatchArt, lantern, paintPit, slateBoard, spotHousing } from './rooms/pit';
 import { paintChamber, P as WAR_P, W as WAR_W } from './rooms/chamber';
-import { chart, KEEP, paintKeep, pieceArt, plate, scrollEnd, tag } from './rooms/warroom';
+import { guideLabel, KEEP, paintKeep, pieceArt, plate, scrollEnd, sign, tag } from './rooms/warroom';
 import {
   barrel, books, bottle, carboy, conicalFlask, consoleLamp, crate, cylinder, dialNeedles, fireGrate, GEM, gearFrames, gasCylinder, governorFrames,
   GREEN, hangingLamp, IRON, lampBulb, LEVER, leverFrames, machine, MACHINE, needleFrames, orbLit, retort, roundFlask, specimenJar, teslaCoil, testTubes, AMBER, VIOLET,
@@ -109,11 +109,12 @@ export function auditArt(atlases: Atlases): Piece[] {
   out.push({ name: 'war room', image: war, spots: wSpots, checks: { orphans: wSpots.length, 'plan asymmetry': asymmetry(warFlat, (WAR_W * WAR_P) / 2, { shape: true, region: x => middle(x) }) } });
   const keep = paintKeep().body.image(), kSpots = orphans(keep);
   out.push({ name: 'war room keep', image: keep, spots: kSpots, checks: { orphans: kSpots.length, asymmetry: asymmetry(paintKeep(true).body.image(), KEEP.w / 2, { shape: true }) } });
-  prop('chart', chart(), false);
+  prop('sign', sign(), false);
+  prop('guide label', guideLabel('SELECT A MAP'), false);
   prop('scroll end', scrollEnd(), false);
   prop('map tag', tag(0x5e6f25));
   for (const piece of ['wall', 'hole', 'bush', 'spawn', 'erase', 'clear']) prop(`table ${piece}`, pieceArt(piece), false);
-  prop('plate', plate(21, true, () => {}));
+  prop('plate', plate(21, true));
   // The map's miniatures, every cell size and variant in a row on the table's baize (so the outline shows).
   for (const kind of ['gem_cluster', 'gold_cluster', 'monolith', 'golem', 'wolf', 'elk', 'altar']) {
     const icons = [5, 6, 7, 8, 9, 10].flatMap(c => [0, 1, 2, 3].map(v => icon(kind, c, v)));

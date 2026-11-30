@@ -1,7 +1,8 @@
-import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { Body } from '../breath';
 import { B } from '../foliage';
 import { glintFrames } from '../fx/glints';
+import { MARKER_COLOURS, markerArt, type MarkerDirection } from '../marker';
 import { FOOT_OFFSET, footSize, footTexture, glowTexture } from '../fx/pixel';
 import { clamp, mixColor, valueNoise } from '../noise';
 import { canvasTexture, Mirror, Raster } from '../pixelart';
@@ -13,6 +14,7 @@ import { plinth } from './gallery';
 import type { MinigameFrame, RoomContext, RoomScene } from './index';
 import { beamTexture, bronzed, castShadow } from './museum';
 import { banner, flameFrames, middle, pennantFrames, placeX, statue, torch } from './props';
+import { letters } from './signpost';
 import { CHAMPIONS, Drafter, type DraftResult } from '../table/draft';
 import { blankMap, loadMap, mirror, paint, resized, SYMMETRIES, type CampType, type Piece, type StoredMap, type TableMap } from '../table/map';
 import { campSprite, FLAG, MiniPainter, PIT, TEAM, WALL } from '../table/mini';
@@ -31,6 +33,8 @@ import draftWasm from '../table/draft.wasm?url';
 
 /** World pixels an art pixel; a character pixel. */
 const PX = B / P, CPX = B / 40;
+/** The stand's plates' lettering, world pixels: Silkscreen draws on an 8-pixel grid, so 16 is 2 a pixel of it. */
+const PLATE_FONT = 16;
 
 interface Preset extends StoredMap { theme: string; source: string }
 const PRESETS = PRESET_DATA as Preset[];
@@ -50,7 +54,8 @@ const PIECE_NAMES: Record<string, string> = {
 
 /** Where things are on screen, art pixels (the table's top is `PLAN.table.h` above its ground). */
 const TOP = PLAN.table.h;
-const BED = { x0: PLAN.bed.x0, y0: PLAN.bed.y0 - TOP, size: PLAN.bed.x1 - PLAN.bed.x0 };
+/** The bed's baize, where the map lies: below its far wall (2 rows), on the top as painted (its surface a row under `TOP`). */
+const BED = { x0: PLAN.bed.x0, y0: PLAN.bed.y0 + 2 - (TOP - 1), size: PLAN.bed.x1 - PLAN.bed.x0 };
 const TRAY = { x0: PLAN.tray.x0, y0: PLAN.tray.y0 - TOP, y1: PLAN.tray.y1 - TOP };
 const PITCH = Math.floor(BED.size / PIECES.length);
 const tokenX = (i: number) => TRAY.x0 + Math.floor((BED.size - PITCH * PIECES.length) / 2) + PITCH * i + (PITCH >> 1);
@@ -63,7 +68,7 @@ const RACK_FACE = PLAN.rack.y1 - 1;
 const PLINTH_FOOT = STATUE_ROW - 4;
 /** What the camera frames at the table, world pixels. */
 const FRAME: MinigameFrame = {
-  /** The chart over the statues down to the table's front edge (450 rows, all a 900-pixel screen shows at 2 a pixel). */
+  /** The sign over the statues down to the table's front edge (450 rows, all a 900-pixel screen shows at 2 a pixel). */
   show:{ x0: 0, y0: (MURAL.y0 - 4) * PX, x1: W * P * PX, y1: (MURAL.y0 + 446) * PX },
   /** The back wall's top down to the player at the rug's front edge. */
   fill: { x0: 0, y0: (PLAN.wall.y0 - WALL_H) * PX, x1: W * P * PX, y1: (PLAN.rug.y1 + 5) * PX },
@@ -209,14 +214,27 @@ export function pieceArt(piece: string): Raster {
   return new Raster(1, 1);
 }
 
-/** Brass plates for the stand's choices, `w` by 10, lit when chosen, an icon engraved. */
-export function plate(w: number, lit: boolean, icon: (r: Raster, c: number) => void): Raster {
-  const r = new Raster(w, 10), ramp = lit ? [GOLD[0], GOLD[1], GOLD[2], GOLD[4]] : [BRONZE[1], BRONZE[2], BRONZE[3], BRONZE[5]];
-  for (let y = 0; y < 10; y++) for (let x = 0; x < w; x++) {
-    if ((x === 0 || x === w - 1) && (y === 0 || y === 9)) continue;
-    r.set(x, y, y === 9 ? ramp[3] : y === 0 || x === 0 ? ramp[0] : x === w - 1 || y === 8 ? ramp[2] : ramp[1]);
+/** A stand plate's rows: its lit top, the face, its shaded bottom and the lip under it. */
+export const PLATE_H = 10;
+
+/** A brass plate for the stand's choices, `w` wide, lit when chosen; what it says is drawn over it (`plateLabel`). */
+export function plate(w: number, lit: boolean): Raster {
+  const h = PLATE_H, r = new Raster(w, h), ramp = lit ? [GOLD[0], GOLD[1], GOLD[2], GOLD[4]] : [BRONZE[1], BRONZE[2], BRONZE[3], BRONZE[5]];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if ((x === 0 || x === w - 1) && (y === 0 || y === h - 1)) continue;
+    r.set(x, y, y === h - 1 ? ramp[3] : y === 0 || x === 0 ? ramp[0] : x === w - 1 || y === h - 2 ? ramp[2] : ramp[1]);
   }
-  icon(r, lit ? DARK[1] : BRONZE[4]);
+  return r;
+}
+
+/** A guide's word at the table: the marker's amber capitals, outlined in its brown so they read on wood or stone. */
+export function guideLabel(text: string): Raster {
+  const t = letters(text), r = new Raster(t.w + 2, t.bottom - t.top + 3), ink = new Set(t.px.map(([x, y]) => `${x + 1},${y - t.top + 1}`));
+  const inked = (x: number, y: number) => ink.has(`${x},${y}`);
+  for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
+    if (inked(x, y)) r.set(x, y, MARKER_COLOURS.fill);
+    else if ([-1, 0, 1].some(dy => [-1, 0, 1].some(dx => inked(x + dx, y + dy)))) r.set(x, y, MARKER_COLOURS.outline);
+  }
   return r;
 }
 
@@ -288,11 +306,11 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     return s;
   };
 
-  // ------------------------------------------------ the walls: a chart of the islands, banners, torches
+  // ------------------------------------------------ the walls: the sign, banners, torches
   {
     const wall = new Container();
     ground.addChild(wall);
-    wall.addChild(art(chart().texture(), 0, 0)).position.set(MURAL.x0 * PX, MURAL.y0 * PX);
+    wall.addChild(art(sign().texture(), 0, 0)).position.set(MURAL.x0 * PX, MURAL.y0 * PX);
     const flag = banner(BLUE).texture();
     for (const x of [MURAL.x0 - 22, W * P - 1 - (MURAL.x0 - 22)]) wall.addChild(art(flag, 4, 0)).position.set(x * PX, (MURAL.y0 - 2) * PX);
   }
@@ -395,6 +413,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
   roller.scale.set(PX);
   roller.visible = false;
   tableLayer.addChild(roller);
+  /** Where the map lies, art pixels: its top-left corner, a tile's side and how far its sprites rise over its top. */
   let layout = { ox: 0, oy: 0, c: 1, top: 0 };
   let dirty = true, unroll = 1;
   const repaint = () => {
@@ -514,40 +533,44 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
   // ------------------------------------------------ the stand's plates
   const plates = new Container();
   standLayer.addChild(plates);
+  // Each row's plates and the gaps between them.
   const ROWS = [
-    { y: STAND.y0 + 3, n: 3, w: 21 },
-    { y: STAND.y0 + 17, n: 5, w: 12 },
-    { y: STAND.y0 + 31, n: 3, w: 21 },
+    { y: STAND.y0 + 3, n: 3, w: 21, gap: 4 },
+    { y: STAND.y0 + 17, n: SIZES.length, w: 14, gap: 1 },
+    { y: STAND.y0 + 31, n: 3, w: 21, gap: 4 },
   ];
   const plateRect = (row: number, i: number) => {
-    const r = ROWS[row], gap = Math.floor((STAND.w - 4 - r.n * r.w) / (r.n - 1)), span = r.n * r.w + (r.n - 1) * gap;
-    const x0 = STAND.x0 + Math.floor((STAND.w - span) / 2) + i * (r.w + gap);
-    return { x0, y0: r.y, x1: x0 + r.w, y1: r.y + 10 };
+    const r = ROWS[row], span = r.n * r.w + (r.n - 1) * r.gap;
+    const x0 = STAND.x0 + Math.floor((STAND.w - span) / 2) + i * (r.w + r.gap);
+    return { x0, y0: r.y, x1: x0 + r.w, y1: r.y + PLATE_H };
   };
-  const icons = {
-    sym: (k: number) => (r: Raster, c: number) => {
-      const m = (r.w - 1) / 2;
-      if (k === 0) { for (let y = 2; y < 8; y++) r.set(m, y, c); r.set(m - 4, 4, c); r.set(m - 4, 5, c); r.set(m + 4, 4, c); r.set(m + 4, 5, c); }
-      else if (k === 1) { for (let x = m - 5; x <= m + 5; x++) r.set(x, 5, c); r.set(m, 2, c); r.set(m + 1, 2, c); r.set(m, 8 - 1, c); r.set(m + 1, 7, c); }
-      else { r.set(m, 4, c); r.set(m, 5, c); r.set(m - 4, 2, c); r.set(m - 3, 2, c); r.set(m + 4, 7, c); r.set(m + 3, 7, c); }
-    },
-    size: (k: number) => (r: Raster, c: number) => {
-      const s = 2 + k, x0 = Math.floor((r.w - s) / 2), y0 = Math.floor((10 - s) / 2);
-      for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) if (x === 0 || y === 0 || x === s - 1 || y === s - 1) r.set(x0 + x, y0 + y, c);
-    },
-    picks: (k: number) => (r: Raster, c: number) => {
-      const n = 3 + k, x0 = Math.floor((r.w - (2 * n - 1)) / 2);
-      for (let j = 0; j < n; j++) { r.set(x0 + 2 * j, 4, c); r.set(x0 + 2 * j, 5, c); }
-    },
+  /** What a plate says: the symmetry's first three letters, the map's side, the picks. */
+  const plateText = (row: number, i: number) => (row === 0 ? SYMMETRIES[i].slice(0, 3).toUpperCase() : row === 1 ? String(SIZES[i][0]) : String(3 + i));
+  /**
+   * What a plate says, in the UI's pixel font (Silkscreen) rather than on the art grid, engraved dark on a lit plate
+   * and in shadow on the others; none until the font has loaded, as a canvas draws a font only once it has.
+   */
+  let fontReady = false;
+  document.fonts.load(`${PLATE_FONT}px Silkscreen`).then(() => { fontReady = true; paintPlates(); }, () => {});
+  const plateLabel = (text: string, lit: boolean, rect: { x0: number; y0: number; x1: number }) => {
+    // Letters and digits a pixel of the font closer than it sets them, so a word or a two-digit size reads as one.
+    const t = new Text({
+      text, resolution: 2, textureStyle: { scaleMode: 'nearest' },
+      style: { fontFamily: 'Silkscreen', fontSize: PLATE_FONT, fill: lit ? DARK[1] : BRONZE[4], letterSpacing: -PLATE_FONT / 8 },
+    });
+    // On whole world pixels, so the font's pixels fall on the screen's where the table is framed; an art pixel up
+    // from the middle of its box, which leaves room under the capitals for descenders Silkscreen hasn't.
+    t.position.set(Math.round(((rect.x0 + rect.x1) / 2) * PX - t.width / 2), Math.round((rect.y0 + (PLATE_H - 1) / 2 - 1) * PX - t.height / 2));
+    return t;
   };
   const paintPlates = () => {
-    plates.removeChildren().forEach(c => c.destroy({ texture: true }));
+    plates.removeChildren().forEach(c => c.destroy(c instanceof Text ? undefined : { texture: true }));
     ROWS.forEach((row, ri) => {
       for (let i = 0; i < row.n; i++) {
         const rect = plateRect(ri, i);
         const lit = ri === 0 ? map.symmetry === SYMMETRIES[i] : ri === 1 ? map.width === SIZES[i][0] && map.height === SIZES[i][1] : map.picks === 3 + i;
-        const icon = ri === 0 ? icons.sym(i) : ri === 1 ? icons.size(i) : icons.picks(i);
-        place(plates, plate(row.w, lit, icon), rect.x0, rect.y0);
+        place(plates, plate(row.w, lit), rect.x0, rect.y0);
+        if (fontReady) plates.addChild(plateLabel(plateText(ri, i), lit, rect));
       }
     });
   };
@@ -779,9 +802,10 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       const [ri, i] = plateAt(ax, ay)!;
       text = ri === 0 ? `${SYMMETRIES[i][0].toUpperCase()}${SYMMETRIES[i].slice(1)} symmetry` : ri === 1 ? `${SIZES[i][0]}x${SIZES[i][1]} map` : `${3 + i} picks`;
     } else {
-      // Why the statue standing there was picked, or, while it is recast, the one to come.
+      // Why the statue standing there was picked, or, while it is recast, the one to come: unnumbered, as the dais
+      // isn't in pick order.
       const s = statueAt(ax, ay), r = s && (why.find(r => r.champion === s.champ) ?? why.find(r => r.champion === s.next));
-      if (r) text = `${r.pick + 1}. ${r.line}`;
+      if (r) text = r.line;
       else if (s && draft?.fallback) text = "The spawns aren't connected, so the draft uses its fixed backup team.";
     }
     if (next !== hoverToken) { hoverToken = next; placeTokens(); }
@@ -792,6 +816,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     if (button !== 0 && button !== 2) return;
     const t = tileAt(ax, ay);
     if (t) {
+      used(trayGuide);
       const piece: Piece = button === 2 ? 'erase' : (PIECES[selected] === 'clear' ? 'erase' : PIECES[selected]) as Piece;
       stroke = { piece, last: null };
       paintLine(piece, null, t);
@@ -800,6 +825,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     }
     if (button !== 0) return;
     if (hoverToken >= 0) {
+      used(trayGuide);
       if (PIECES[hoverToken] === 'clear') {
         map = blankMap(map.width, map.height, map.symmetry, map.picks);
         theme = 'meadow';
@@ -813,9 +839,10 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       return;
     }
     const r = rackAt(ax, ay);
-    if (r >= 0) { load(r); return; }
+    if (r >= 0) { used(rackGuide); load(r); return; }
     const p = plateAt(ax, ay);
     if (p) {
+      used(standGuide);
       const [ri, i] = p;
       // A plate already lit changes nothing.
       if (ri === 0 && map.symmetry !== SYMMETRIES[i]) map = resized(map, map.width, map.height, SYMMETRIES[i]);
@@ -903,6 +930,48 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
   // An arrow up at the table's front edge until the player first steps up to it, as over the fight pit's bookie.
   let tableArrow: { dismiss(): void } | null = ctx.marker({ x: ((PLAN.table.x0 + PLAN.table.x1) / 2) * PX, y: (PLAN.table.y1 - 4) * PX }, 'up');
 
+  /**
+   * At the table, an amber arrow and a word at each of its tools (the rack's maps, the tray's pieces, the stand's
+   * plates), each gone for good once that tool is first used. On the room's own art grid, so they come out even
+   * framed at whole screen pixels an art pixel; the arrow bobs, the word holds still to be read.
+   */
+  const GUIDE = { w: 15, gap: 2, bob: 2, period: 1.1, fade: 0.3 };
+  interface Guide { box: Container; arrow: Sprite; y: number; away: number; phase: number; goneAt: number; shown: number }
+  const guides: Guide[] = [];
+  /** A guide whose arrow points `dir` at (x, y), on-screen art pixels: a down arrow's word over it, an up arrow's beside it. */
+  const guide = (text: string, dir: MarkerDirection, x: number, y: number): Guide => {
+    const box = new Container(), ah = (GUIDE.w + 1) / 2, l = guideLabel(text);
+    const arrow = art(markerArt(dir, GUIDE.w).texture(), middle(GUIDE.w), dir === 'down' ? ah : 0), label = art(l.texture(), 0, 0);
+    // An up arrow and its word centred together on x.
+    const ax = dir === 'down' ? placeX(x, GUIDE.w) : Math.round(x - (GUIDE.w + 3 + l.w) / 2) + middle(GUIDE.w);
+    const ay = dir === 'down' ? y - GUIDE.gap : y + GUIDE.gap;
+    if (dir === 'down') label.position.set((ax - middle(l.w)) * PX, (ay - ah - 2 - l.h) * PX);
+    else label.position.set((ax - middle(GUIDE.w) + GUIDE.w + 3) * PX, (ay + Math.floor((ah - l.h) / 2)) * PX);
+    box.addChild(arrow, label);
+    box.alpha = 0;
+    over.addChild(box);
+    const g = { box, arrow, y: ay, away: dir === 'down' ? 1 : -1, phase: guides.length * 0.37, goneAt: -1, shown: 0 };
+    arrow.position.x = ax * PX;
+    guides.push(g);
+    return g;
+  };
+  const rackGuide = guide('SELECT A MAP', 'down', (PLAN.rack.x0 + PLAN.rack.x1) / 2, PLAN.rack.y0 - PLAN.rack.h - 1);
+  const trayGuide = guide('EDIT TOOLS', 'up', (BED.x0 * 2 + BED.size) / 2, TRAY.y1);
+  const standGuide = guide('CONFIGURE', 'down', (PLAN.stand.x0 + PLAN.stand.x1) / 2, STAND.y0 - 1);
+  /** That tool was used: its guide fades and doesn't come back. */
+  const used = (g: Guide) => { if (g.goneAt < 0) g.goneAt = ctx.time(); };
+  const updateGuides = (dt: number, time: number) => {
+    for (let i = guides.length - 1; i >= 0; i--) {
+      const g = guides[i];
+      g.shown = clamp(g.shown + (engaged ? dt : -dt) / 0.35, 0, 1);
+      const fade = g.goneAt < 0 ? 0 : Math.min((time - g.goneAt) / GUIDE.fade, 1);
+      const bob = 0.5 - 0.5 * Math.cos(((time + g.phase) / GUIDE.period) * 2 * Math.PI);
+      g.arrow.position.y = (g.y - g.away * (bob * GUIDE.bob + fade * fade * 3)) * PX;
+      g.box.alpha = g.shown * (1 - fade * fade * (3 - 2 * fade));
+      if (fade >= 1) { g.box.destroy({ children: true }); guides.splice(i, 1); }
+    }
+  };
+
   const scene: RoomScene = {
     entry: { x: 12, y: 22, facing: 1 },
     camera: {
@@ -943,6 +1012,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     frame: () => (engaged ? FRAME : null),
     update({ dt, time }) {
       keeper.breathe(time / 3.1 + 0.6);
+      updateGuides(dt, time);
       if (dirty) repaint();
       if (draftAt >= 0 && time >= draftAt) { draftAt = -1; runDraft(); }
       if (unroll < 1) {
@@ -1013,33 +1083,43 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
   return scene;
 }
 
+/** A line of capitals' pixels with `tracking` pixels between letters, and its width. */
+function capitals(text: string, tracking: number): { px: [number, number][]; w: number } {
+  const px: [number, number][] = [];
+  let x = 0;
+  for (const ch of text) {
+    const t = letters(ch);
+    for (const [dx, y] of t.px) px.push([x + dx, y]);
+    x += (ch === ' ' ? 2 * tracking : t.w) + tracking;
+  }
+  return { px, w: x - tracking };
+}
+
 /**
- * A chart of the islands for the north wall, framed in gilt: parchment, the land in washes of green and ochre
- * along noise contours, a coastline inked dark, a compass rose in a corner.
+ * The north wall's sign, framed in gilt as a chart would be: "PANTHEON DRAFT" in gilt capitals on our blue, cast a
+ * pixel down and east, between gilt rules ending in lozenges.
  */
-export function chart(): Raster {
+export function sign(): Raster {
   const w = MURAL.x1 - MURAL.x0, h = MURAL.y1 - MURAL.y0, r = new Raster(w, h);
-  const land = (x: number, y: number) => {
-    const u = (x - w / 2) / (w / 2), v = (y - h / 2) / (h / 2);
-    return valueNoise(x / 14, y / 10, 401) * 0.6 + valueNoise(x / 6, y / 5, 402) * 0.4 - 0.25 * (u * u + v * v) > 0.47;
-  };
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const frame = Math.min(x, y, w - 1 - x, h - 1 - y);
-    if (frame === 0) { r.set(x, y, GOLD[3]); continue; }
-    if (frame === 1) { r.set(x, y, x === 1 || y === 1 ? GOLD[1] : GOLD[4]); continue; }
-    if (frame === 2) { r.set(x, y, GOLD[2]); continue; }
-    if (frame === 3) { r.set(x, y, WOOD[5]); continue; }
-    const inLand = land(x, y), coast = inLand && !(land(x - 1, y) && land(x + 1, y) && land(x, y - 1) && land(x, y + 1));
-    let c = PARCHMENT[1];
-    if (inLand) c = coast ? PARCHMENT[4] : valueNoise(x / 5, y / 4, 403) > 0.55 ? 0xb3b07a : 0xc9bb84;
-    r.set(x, y, c);
+    if (frame === 0) r.set(x, y, GOLD[3]);
+    else if (frame === 1) r.set(x, y, x === 1 || y === 1 ? GOLD[1] : GOLD[4]);
+    else if (frame === 2) r.set(x, y, GOLD[2]);
+    else if (frame === 3) r.set(x, y, WOOD[5]);
+    // The field, shaded a row under the frame's top and a column inside its west side.
+    else r.set(x, y, y === 4 || x === 4 ? BLUE[5] : BLUE[4]);
   }
-  // A compass rose in the south-west, and a dotted route between two of the islands.
-  const cx = 14, cy = h - 12;
-  for (let k = -5; k <= 5; k++) { r.set(cx + k, cy, PARCHMENT[4]); r.set(cx, cy + k, PARCHMENT[4]); }
-  for (let k = -2; k <= 2; k++) { r.set(cx + k, cy + k, PARCHMENT[3]); r.set(cx + k, cy - k, PARCHMENT[3]); }
-  r.set(cx, cy - 6, TERRA[3]);
-  for (let x = 50; x < w - 40; x += 4) for (const u of [x, x + 1]) r.set(u, Math.round(h / 2 + Math.sin(x / 17) * 6), TERRA[3]);
+  const t = capitals('PANTHEON DRAFT', 2), tx = Math.floor((w - t.w) / 2), ty = Math.floor((h - 7) / 2), mid = ty + 3;
+  for (const [x, y] of t.px) r.set(tx + x + 1, ty + y + 1, DARK[2]);
+  for (const [x, y] of t.px) r.set(tx + x, ty + y, y === 0 ? GOLD[0] : GOLD[1]);
+  // A rule each side, from a lozenge by the frame to one by the letters.
+  for (const [a, b] of [[10, tx - 8], [tx + t.w + 7, w - 11]]) {
+    for (let x = a; x <= b; x++) { r.set(x, mid, GOLD[2]); r.set(x, mid + 1, DARK[2]); }
+    for (const c of [a, b]) {
+      for (let k = -2; k <= 2; k++) for (let j = -(2 - Math.abs(k)); j <= 2 - Math.abs(k); j++) r.set(c + j, mid + k, k < 0 || (k === 0 && j <= 0) ? GOLD[1] : GOLD[3]);
+    }
+  }
   return r;
 }
 
