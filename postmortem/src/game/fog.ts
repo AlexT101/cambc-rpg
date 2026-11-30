@@ -127,6 +127,9 @@ export class FogOfWar {
   private grain: Float32Array;
   private mask: Uint8ClampedArray;
   private maskSource: BufferImageSource;
+  /** The renderer takes a one-byte mask and its rects (WebGL2); else `mask4` mirrors it, four bytes a texel. */
+  private webgl2: boolean;
+  private mask4?: Uint8ClampedArray;
   /** The mask's pixels changed since the last upload, inclusive; empty when x0 > x1. */
   private ux0 = 0;
   private uy0 = 0;
@@ -151,7 +154,7 @@ export class FogOfWar {
   private explored = new Uint8Array(0);
   private enabled = false;
 
-  constructor(private world: World, parent: Container) {
+  constructor(private world: World, parent: Container, renderer: Renderer) {
     this.gw = world.width + 2 * MARGIN;
     this.gh = world.height + 2 * MARGIN;
     const n = this.gw * this.gh;
@@ -181,7 +184,13 @@ export class FogOfWar {
     this.grain = new Float32Array(LW * LH);
     for (let i = 0; i < grain.length; i++) this.grain[i] = grain[i] - 0.5;
     this.mask = new Uint8ClampedArray(LW * LH);
-    this.maskSource = new BufferImageSource({ resource: this.mask, width: LW, height: LH, format: 'r8unorm', alphaMode: 'no-premultiply-alpha' });
+    // One byte a texel needs WebGL2 (`r8unorm` is R8 and RED, which WebGL1 lacks). Elsewhere the mask is mirrored into
+    // four bytes a texel, red read as before, and goes up whole when it changes, as the canvas it replaced did.
+    this.webgl2 = (renderer as WebGLRenderer).context?.webGLVersion === 2;
+    if (!this.webgl2) this.mask4 = new Uint8ClampedArray(LW * LH * 4).fill(255);
+    this.maskSource = this.webgl2
+      ? new BufferImageSource({ resource: this.mask, width: LW, height: LH, format: 'r8unorm', alphaMode: 'no-premultiply-alpha' })
+      : new BufferImageSource({ resource: this.mask4!, width: LW, height: LH, format: 'rgba8unorm', alphaMode: 'no-premultiply-alpha' });
 
     const rect = this.parts.rect;
     this.uniforms = new UniformGroup({
@@ -398,6 +407,8 @@ export class FogOfWar {
         mask[row + x] = v * v * (3 - 2 * v) * 255;
       }
     }
+    const m4 = this.mask4;
+    if (m4) for (let y = Y; y < Y + H; y++) for (let x = X; x < X + W; x++) m4[(y * LW + x) * 4] = mask[y * LW + x];
     if (this.ux0 > this.ux1) { this.ux0 = X; this.uy0 = Y; this.ux1 = X + W - 1; this.uy1 = Y + H - 1; }
     else {
       this.ux0 = Math.min(this.ux0, X); this.uy0 = Math.min(this.uy0, Y);
@@ -411,22 +422,23 @@ export class FogOfWar {
    * only repeats what that sent.
    */
   private upload(renderer: Renderer) {
-    if (this.ux0 > this.ux1) return;
     const r = renderer as WebGLRenderer, gl = r.gl, LW = this.large.width;
+    // One byte a texel: rows aren't padded to 4. Set every frame and left so, since the mask's texture may be made
+    // (uploaded whole) when it is next drawn, after a lost context or once collected; only compressed textures, which
+    // set their own, need another alignment.
+    if (this.webgl2) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    if (this.ux0 > this.ux1) return;
     const x = this.ux0, y = this.uy0, w = this.ux1 - this.ux0 + 1, h = this.uy1 - this.uy0 + 1;
     this.ux0 = this.uy0 = 0;
     this.ux1 = this.uy1 = -1;
-    // A rect of a wider buffer needs WebGL2's row length and source offset; elsewhere (WebGPU, WebGL1) it goes whole.
-    if (!gl || r.context?.webGLVersion !== 2) { this.maskSource.update(); return; }
-    // One byte a texel: rows needn't be padded to 4.
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    // A rect of a wider buffer needs WebGL2's row length and source offset; without them the mirror goes up whole.
+    if (!this.webgl2) { this.maskSource.update(); return; }
     // Bound through Pixi, on a unit it then knows holds the mask.
     r.texture.bindSource(Texture.EMPTY.source, 0);
     r.texture.bindSource(this.maskSource, 0);
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, LW);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RED, gl.UNSIGNED_BYTE, this.mask, y * LW + x);
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   }
 }
 

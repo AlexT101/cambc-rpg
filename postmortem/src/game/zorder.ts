@@ -174,11 +174,18 @@ export function settleDepths() {
     if (i < 0 || !mayLag(c, i, m._zTrue!)) unlag(m, true);
   }
   // Two lagging movers in one parent stay in the order of their true keys.
-  for (const [a, p] of lagging) for (const [b, q] of lagging) {
-    if (a === b || p !== q || !settled(p)) continue;
-    const ia = indexOf(p.children as Z[], a), ib = indexOf(p.children as Z[], b);
-    if ((ia < ib) !== (a._zTrue! < b._zTrue!) && a._zTrue !== b._zTrue) { unlag(a, true); unlag(b, true); }
+  for (const [a, p] of lagging) {
+    for (const [b, q] of lagging) {
+      if (a === b || p !== q || !settled(p)) continue;
+      const ia = indexOf(p.children as Z[], a), ib = indexOf(p.children as Z[], b);
+      if ((ia < ib) !== (a._zTrue! < b._zTrue!) && a._zTrue !== b._zTrue) { unlag(a, true); unlag(b, true); break; }
+    }
   }
+}
+
+/** Forgets every lagging mover, keeping its true key, for a game torn down: the map would otherwise hold its tree. */
+export function resetDepths() {
+  for (const m of [...lagging.keys()]) unlag(m, false);
 }
 
 proto.sortChildren = function (this: Z) {

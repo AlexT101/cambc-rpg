@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, GraphicsContext, Sprite, Texture, TilingSprite } from 'pixi.js';
-import { mover, settleDepths } from './zorder';
+import { mover, resetDepths, settleDepths } from './zorder';
 import { Atlases, type Frame } from './atlas';
 import { B, Foliage } from './foliage';
 import { FogOfWar } from './fog';
@@ -407,7 +407,7 @@ export class Game {
     this.fishSpot = this.fishApproach();
     this.cam = { x: this.player.x, y: this.player.y };
     const over = layer(view);
-    this.outdoor.fog = new FogOfWar(this.world, view);
+    this.outdoor.fog = new FogOfWar(this.world, view, this.app.renderer);
     view.addChild(this.bars);
     const top = layer(view);
     // The ambient effect brings its own motes, on the art's grid.
@@ -466,6 +466,7 @@ export class Game {
 
   destroy() {
     this.destroyed = true;
+    resetDepths();
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);

@@ -1,5 +1,5 @@
 // Deterministic screenshots for pixel-diffing an optimisation: node scripts/detshot.mjs OUTDIR SCENE... (PORT=N, VIEW=WxH,
-// DPR=2 for a high-density screen)
+// DPR=2 for a high-density screen, CHROME_ARGS="--disable-webgl2" for the WebGL1 fallback or other Chrome flags)
 // A scene is "name|query|steps", or "@FILE" for a list of them, one a line. Steps (';'-separated): KEYS:MS holds keys
 // (d:600, w+d:400) for MS of game time; run:MS waits; eval:JS runs JS (printing a result); click:X,Y, rclick:X,Y and
 // hover:X,Y act at viewport pixels (no time passes); shot[:label] screenshots.
@@ -15,7 +15,7 @@ const expand = list => list.flatMap(a => a.startsWith('@') ? fs.readFileSync(a.s
 const scenes = expand(args);
 fs.mkdirSync(out, { recursive: true });
 const view = process.env.VIEW ? process.env.VIEW.split('x').map(Number) : [1440, 900];
-const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
+const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...(process.env.CHROME_ARGS?.split(' ').filter(Boolean) ?? [])] });
 for (const spec of scenes) {
   const [name, query, stepsStr = ''] = spec.split('|');
   const ctx = await browser.newContext({ viewport: { width: view[0], height: view[1] }, deviceScaleFactor: +(process.env.DPR ?? 1) });
