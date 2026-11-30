@@ -1,6 +1,6 @@
 import { bayer } from '../fx/pixel';
 import { hash } from '../noise';
-import { despeckle, edgeOf, ellipseRows, inEllipse, Mirror, Raster } from '../pixelart';
+import { despeckle, edgeOf, ellipseRows, inEllipse, Mirror, Raster, SUN, sunShadows, type SunRay } from '../pixelart';
 import { BLUE, BRONZE, DARK, GOLD, GROUND_SHADOW, MARBLE, SLATE, STONE, TERRA } from './amphitheatre';
 import { tablet } from './props';
 
@@ -548,12 +548,8 @@ export function paintFacade(flat = false): { body: Raster; shadow: Raster } {
     return Part.None;
   };
   // Toward the sun: west, south and up, as the islands are lit.
-  const shadowed = (x: number, gy: number, z: number, ray = { length: 1, east: 1 }) => {
-    if (flat) return false;
-    for (let t = 1; z + t / ray.length < ridge(0) + 2; t += 0.5)
-      if (solid(Math.floor(x + 0.5 - ray.east * t), Math.floor(gy + 0.5 + 0.8 * t), Math.floor(z + 0.5 + t / ray.length))) return true;
-    return false;
-  };
+  const shadows = sunShadows(solid, ridge(0) + 2, { w: FW, d: FD, x1: FACADE.shadowW, y0: -FACADE.shadowOy });
+  const shadowed = (x: number, gy: number, z: number, ray: SunRay = SUN) => !flat && shadows(x, gy, z, ray);
   const step = (ramp: number[], i: number) => ramp[Math.max(0, Math.min(ramp.length - 1, i))];
 
   /** A surface's colour: its ramp and step lit, then two steps darker in shadow. */

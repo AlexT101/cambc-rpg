@@ -5,7 +5,7 @@ import { glintFrames } from '../fx/glints';
 import { MARKER_COLOURS, markerArt, type MarkerDirection } from '../marker';
 import { FOOT_OFFSET, footSize, footTexture, glowTexture } from '../fx/pixel';
 import { clamp, mixColor, valueNoise } from '../noise';
-import { canvasTexture, Mirror, Raster } from '../pixelart';
+import { canvasTexture, Mirror, Raster, SUN, sunShadows, type SunRay } from '../pixelart';
 import { THEMES } from '../themes';
 import { Tile, World, type Entity } from '../world';
 import { BLUE, BRONZE, DARK, GOLD, GROUND_SHADOW, STONE, TERRA } from './amphitheatre';
@@ -1201,12 +1201,8 @@ export function paintKeep(flat = false): { body: Raster; shadow: Raster } {
     if (d <= DOOR.half + 4 && gy > HALL.y1 + 2 && gy <= HALL.y1 + 8 && z < (gy <= HALL.y1 + 5 ? 3 : 1)) return Part.Step;
     return Part.None;
   };
-  const shadowed = (x: number, gy: number, z: number, ray = { length: 1, east: 1 }) => {
-    if (flat) return false;
-    for (let t = 1; z + t / ray.length < TOWER.h + 10; t += 0.5)
-      if (solid(Math.floor(x + 0.5 - ray.east * t), Math.floor(gy + 0.5 + 0.8 * t), Math.floor(z + 0.5 + t / ray.length))) return true;
-    return false;
-  };
+  const shadows = sunShadows(solid, TOWER.h + 10, { w: FW, d: FD, x1: KEEP.shadowW, y0: -KEEP.shadowOy });
+  const shadowed = (x: number, gy: number, z: number, ray: SunRay = SUN) => !flat && shadows(x, gy, z, ray);
   const step = (ramp: number[], i: number) => ramp[Math.max(0, Math.min(ramp.length - 1, i))];
   const colour = (part: number, x: number, gy: number, z: number, top: boolean): number => {
     const xf = fm.fold(x), d = FW / 2 - 1 - xf;

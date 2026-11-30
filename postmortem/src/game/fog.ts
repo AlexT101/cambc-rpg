@@ -1,6 +1,6 @@
 import { BufferImageSource, Container, GlProgram, Mesh, MeshGeometry, Shader, Texture, UniformGroup, type Renderer, type WebGLRenderer } from 'pixi.js';
 import { B } from './foliage';
-import { clamp, fbm, periodicFbm } from './noise';
+import { clamp, fbm, fbmGrid, periodicFbm } from './noise';
 import type { World } from './world';
 
 const FOG_BASE = 0x171b22;
@@ -123,7 +123,7 @@ export class FogOfWar {
   private inList: Uint8Array;
   private small = document.createElement('canvas');
   private large = document.createElement('canvas');
-  /** Per mask pixel, the static noise that frays the edge, filled on first use (NaN until then). */
+  /** Per mask pixel, the static noise that frays the edge. */
   private grain: Float32Array;
   private mask: Uint8ClampedArray;
   private maskSource: BufferImageSource;
@@ -176,7 +176,10 @@ export class FogOfWar {
     const LW = this.gw * S, LH = this.gh * S;
     this.large.width = LW;
     this.large.height = LH;
-    this.grain = new Float32Array(LW * LH).fill(NaN);
+    // Static noise that frays the mask's edge into wisps.
+    const gs = S * 1.3, grain = fbmGrid(Float64Array.from({ length: LW }, (_, x) => (x - world.origin.x * S) / gs), Float64Array.from({ length: LH }, (_, y) => (y - world.origin.y * S) / gs), 41, 3, new Float64Array(LW * LH));
+    this.grain = new Float32Array(LW * LH);
+    for (let i = 0; i < grain.length; i++) this.grain[i] = grain[i] - 0.5;
     this.mask = new Uint8ClampedArray(LW * LH);
     this.maskSource = new BufferImageSource({ resource: this.mask, width: LW, height: LH, format: 'r8unorm', alphaMode: 'no-premultiply-alpha' });
 
@@ -386,15 +389,12 @@ export class FogOfWar {
     lctx.restore();
     // Fray the edge: push coverage around with the grain, then sharpen into wisps.
     const d = lctx.getImageData(X, Y, W, H).data, LW = this.large.width, { grain, mask } = this;
-    const ox = this.world.origin.x * S, oy = this.world.origin.y * S;
     for (let y = 0, i = 3; y < H; y++) {
       const row = (Y + y) * LW + X;
       for (let x = 0; x < W; x++, i += 4) {
         const a = d[i];
         if (a === 0 || a === 255) { mask[row + x] = a; continue; }
-        let g = grain[row + x];
-        if (g !== g) { grain[row + x] = fbm((X + x - ox) / (S * 1.3), (Y + y - oy) / (S * 1.3), 41, 3) - 0.5; g = grain[row + x]; }
-        const v = clamp((a / 255 + g * 0.4 - 0.5) / 0.75 + 0.5, 0, 1);
+        const v = clamp((a / 255 + grain[row + x] * 0.4 - 0.5) / 0.75 + 0.5, 0, 1);
         mask[row + x] = v * v * (3 - 2 * v) * 255;
       }
     }

@@ -1,4 +1,4 @@
-import { Container, Sprite, Texture } from 'pixi.js';
+import { BufferImageSource, Container, Sprite, Texture } from 'pixi.js';
 import type { Atlases, Frame } from './atlas';
 import { B } from './foliage';
 import { ART_RES, CLIFF_ROWS, type LandMask } from './landmask';
@@ -184,16 +184,32 @@ export function buildCliffs(world: World, land: LandMask): Container {
   layer.addChild(shadow);
 
   const mat = new Uint8Array(W * H), tone = new Uint8Array(W * H);
+  // Each row's span of painted pixels, so the passes over them skip the void between cliffs.
+  const rowLo = new Int32Array(H).fill(W), rowHi = new Int32Array(H).fill(-1);
   const set = (x: number, y: number, m: number, t: number) => {
     if (x < 0 || y < 0 || x >= W || y >= H) return;
     mat[y * W + x] = m;
     tone[y * W + x] = clamp(t, 0, 5);
+    if (x < rowLo[y]) rowLo[y] = x;
+    if (x > rowHi[y]) rowHi[y] = x;
   };
   const { of, list } = slabs(W, seed, start);
   const soil = soilProfile(W, seed, start);
   const bottoms: [number, number][] = [];
   const roots: [number, number, number][] = [];
   const tufts: [number, number][] = [];
+
+  // Where land gives way to void below it, by column in order down it: found a row at a time, as the raster lies.
+  let found = new Int32Array(1 << 16), n = 0;
+  for (let i = W; i < W * H; i++) if (solid[i - W] && !solid[i]) {
+    if (n === found.length) { const f = new Int32Array(n * 2); f.set(found); found = f; }
+    found[n++] = i;
+  }
+  const count = new Int32Array(W + 1);
+  for (let k = 0; k < n; k++) count[(found[k] % W) + 1]++;
+  for (let x = 0; x < W; x++) count[x + 1] += count[x];
+  const edges = new Int32Array(n), fill = count.slice(0, W);
+  for (let k = 0; k < n; k++) { const x = found[k] % W; edges[fill[x]++] = (found[k] - x) / W; }
 
   for (let x = 0; x < W; x++) {
     const s = list[of[x]];
@@ -208,8 +224,10 @@ export function buildCliffs(world: World, land: LandMask): Container {
     // Moss on a ledge covers part of the block's width, its strands hanging a pixel or three.
     const mossSpan = x > s.x0 + Math.floor(hash(of[x] + seed, 61) * 3) && x < s.x1 - 1 - Math.floor(hash(of[x] + seed, 62) * 3);
     const strand = hash(gx(x), 63) < 0.45 ? 1 + Math.floor(hash(gx(x), 64) * 3) : 0;
-    for (let y = 1; y < H; y++) {
-      if (!solid[(y - 1) * W + x] || solid[y * W + x]) continue;
+    for (let e = count[x], next = 1; e < count[x + 1]; e++) {
+      let y = edges[e];
+      // A cliff hung from an edge covers what lies under it down to the next edge it skips.
+      if (y < next) continue;
       // A thin neck of land hangs a shallower cliff.
       let thick = 0;
       while (thick < R * 2 && y - 1 - thick >= 0 && solid[(y - 1 - thick) * W + x]) thick++;
@@ -248,6 +266,7 @@ export function buildCliffs(world: World, land: LandMask): Container {
       if (hash(gx(x), 21) < 0.06) roots.push([x, y + lip + 1, 4 + Math.floor(hash(gx(x), 22) * 10)]);
       if (hash(gx(x) >> 2, 65) < 0.07) tufts.push([x, y + soilEnd + 1]);
       y += d;
+      next = y + 1;
     }
   }
 
@@ -286,7 +305,7 @@ export function buildCliffs(world: World, land: LandMask): Container {
 
   // A one-pixel outline in each material's darkest tone, wherever the cliff meets open void.
   const open = (x: number, y: number) => x < 0 || y < 0 || x >= W || y >= H || (!mat[y * W + x] && !solid[y * W + x]);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  for (let y = 0; y < H; y++) for (let x = rowLo[y]; x <= rowHi[y]; x++) {
     const i = y * W + x;
     if (mat[i] && (open(x - 1, y) || open(x + 1, y) || open(x, y + 1))) tone[i] = 0;
   }
@@ -309,14 +328,14 @@ export function buildCliffs(world: World, land: LandMask): Container {
   const ctx = canvas.getContext('2d')!;
   const img = ctx.createImageData(W, H);
   // Drips and vines below a cliff take the theme of the cliff above them.
-  const above = new Uint8Array(W);
-  for (let i = 0; i < W * H; i++) {
+  const above = new Uint8Array(W), data = img.data;
+  for (let y = 0; y < H; y++) for (let x = rowLo[y], i = y * W + x; x <= rowHi[y]; x++, i++) {
     if (!mat[i]) continue;
-    if (own[i] !== UNOWNED) above[i % W] = own[i];
-    const m = mat[i], t = themed[above[i % W]];
+    if (own[i] !== UNOWNED) above[x] = own[i];
+    const m = mat[i], t = themed[above[x]];
     const c = (m === Mat.Grass ? t.grass : m === Mat.Vine ? t.vine : m === Mat.Moss ? t.moss : m === Mat.Soil ? SOIL : ROCK)[tone[i]];
-    img.data[i * 4] = (c >> 16) & 255; img.data[i * 4 + 1] = (c >> 8) & 255; img.data[i * 4 + 2] = c & 255;
-    img.data[i * 4 + 3] = 255;
+    data[i * 4] = (c >> 16) & 255; data[i * 4 + 1] = (c >> 8) & 255; data[i * 4 + 2] = c & 255;
+    data[i * 4 + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
   const texture = Texture.from(canvas);
@@ -346,13 +365,14 @@ function blurredRects(cols: number, rows: number, res: number, blur: number, alp
   const ctx = c.getContext('2d')!;
   ctx.filter = `blur(${(blur / B) * res}px)`;
   ctx.drawImage(sharp, 0, 0);
+  let texture: Texture;
   if (steps) {
-    const img = ctx.getImageData(0, 0, c.width, c.height);
-    for (let i = 3; i < img.data.length; i += 4) img.data[i] = Math.round(Math.round((img.data[i] / 255) * steps) * (255 / steps));
-    ctx.putImageData(img, 0, 0);
-  }
-  const texture = Texture.from(c);
-  if (steps) texture.source.scaleMode = 'nearest';
+    // Its alpha cut to the levels by a table, and the black with it uploaded as it is rather than put back.
+    const data = ctx.getImageData(0, 0, c.width, c.height).data;
+    const level = Uint8Array.from({ length: 256 }, (_, a) => Math.round(Math.round((a / 255) * steps) * (255 / steps)));
+    for (let i = 3; i < data.length; i += 4) if (data[i]) data[i] = level[data[i]];
+    texture = new Texture({ source: new BufferImageSource({ resource: data, width: c.width, height: c.height, scaleMode: 'nearest' }) });
+  } else texture = Texture.from(c);
   const sprite = new Sprite(texture);
   sprite.scale.set(B / res);
   sprite.position.set(-pad * B, -pad * B);

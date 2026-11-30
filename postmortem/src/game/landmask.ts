@@ -1,4 +1,4 @@
-import { clamp, fbm } from './noise';
+import { clamp, fbmGrid } from './noise';
 import type { World } from './world';
 
 /**
@@ -41,11 +41,9 @@ export class LandMask {
     const data = bctx.getImageData(0, 0, this.w, this.h).data;
     this.value = new Float32Array(this.w * this.h);
     const ox = world.origin.x * r, oy = world.origin.y * r;
-    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
-      const s = data[(y * this.w + x) * 4 + 3] / 255;
-      const n = fbm((x - ox) / (r * 1.6), (y - oy) / (r * 1.6), seed, 3) - 0.5;
-      this.value[y * this.w + x] = s + n * 0.3;
-    }
+    const xs = Float64Array.from({ length: this.w }, (_, x) => (x - ox) / (r * 1.6)), ys = Float64Array.from({ length: this.h }, (_, y) => (y - oy) / (r * 1.6));
+    const noise = fbmGrid(xs, ys, seed, 3, new Float64Array(this.w * this.h));
+    for (let i = 0; i < this.w * this.h; i++) this.value[i] = data[i * 4 + 3] / 255 + (noise[i] - 0.5) * 0.3;
   }
 
   /** Signed land value at a point in tile units; > 0.5 is land. */
@@ -66,8 +64,25 @@ export class LandMask {
     if (cached) return cached;
     const W = cols * res, H = rows * res, out = new Uint8Array(W * H);
     this.rasters.set(key, out);
-    for (let py = 0; py < H; py++) for (let px = 0; px < W; px++)
-      out[py * W + px] = +(this.sample(x0 + (px + 0.5) / res, y0 + (py + 0.5) / res) > 0.5);
+    // `sample` at each pixel's middle, its cells and weights found once a column and once a row.
+    const axis = (n: number, t0: number, size: number) => {
+      const lo = new Int32Array(n), hi = new Int32Array(n), f = new Float64Array(n);
+      for (let p = 0; p < n; p++) {
+        const v = (t0 + (p + 0.5) / res) * this.res - 0.5;
+        lo[p] = clamp(Math.floor(v), 0, size - 1);
+        hi[p] = Math.min(lo[p] + 1, size - 1);
+        f[p] = clamp(v - lo[p], 0, 1);
+      }
+      return { lo, hi, f };
+    };
+    const ax = axis(W, x0, this.w), ay = axis(H, y0, this.h), v = this.value;
+    for (let py = 0; py < H; py++) {
+      const r0 = ay.lo[py] * this.w, r1 = ay.hi[py] * this.w, fy = ay.f[py];
+      for (let px = 0; px < W; px++) {
+        const a = v[r0 + ax.lo[px]], b = v[r0 + ax.hi[px]], c = v[r1 + ax.lo[px]], d = v[r1 + ax.hi[px]], fx = ax.f[px];
+        out[py * W + px] = +(a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy > 0.5);
+      }
+    }
     return out;
   }
 

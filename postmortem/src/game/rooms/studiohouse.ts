@@ -2,7 +2,7 @@ import { Container, Sprite, type Texture } from 'pixi.js';
 import { B } from '../foliage';
 import { glowTexture } from '../fx/pixel';
 import { hash, valueNoise } from '../noise';
-import { Raster } from '../pixelart';
+import { Raster, SUN, sunShadows, type SunRay } from '../pixelart';
 import type { Entity } from '../world';
 import { BLUE, GOLD, GROUND_SHADOW, SLATE, STONE, TERRA } from './amphitheatre';
 import { GREEN, IRON } from './apparatus';
@@ -130,16 +130,12 @@ export function paintStudioHouse(flat = false): HouseArt {
     const r = z < 6 ? 3.5 : z < 30 ? 6.5 * (1 - (z - 6) / 25) : 0;
     return Math.hypot(x + 0.5 - (FIR.x + 0.5), gy + 0.5 - FIR.gy) < r;
   };
-  const occludes = (x: number, gy: number, z: number) => !!solid(x, gy, z) || fir(x, gy, z);
   const MAX_Z = CHIMNEY.h + POT.h + 2;
+  const occludes = (x: number, gy: number, z: number) => !!solid(x, gy, z) || fir(x, gy, z);
   /** The dormer's window: under its gable, lit from the loft. */
   const inDormerWindow = (x: number, gy: number, z: number) => Math.abs(x + 0.5 - DORMER.x) <= 8 && z >= roofZ(gy) + 2 && z < DORMER.wall + 5 - Math.max(0, Math.abs(x + 0.5 - DORMER.x) - 5);
-  const shadowed = (x: number, gy: number, z: number, ray = { length: 1, east: 1 }) => {
-    if (flat) return false;
-    for (let t = 1; z + t / ray.length < MAX_Z; t += 0.5)
-      if (occludes(Math.floor(x + 0.5 - ray.east * t), Math.floor(gy + 0.5 + 0.8 * t), Math.floor(z + 0.5 + t / ray.length))) return true;
-    return false;
-  };
+  const shadows = sunShadows(occludes, MAX_Z, { w: FW, d: FD, x1: STUDIO_HOUSE.shadowW, y0: -STUDIO_HOUSE.shadowOy });
+  const shadowed = (x: number, gy: number, z: number, ray: SunRay = SUN) => !flat && shadows(x, gy, z, ray);
   const shade = (n: number[], dark: boolean) => {
     if (flat) return 0;
     const lam = Math.max(0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]);

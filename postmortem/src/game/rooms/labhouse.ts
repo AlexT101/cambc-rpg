@@ -2,7 +2,7 @@ import { Container, Sprite, type Texture } from 'pixi.js';
 import { B } from '../foliage';
 import { glowTexture } from '../fx/pixel';
 import { hash, valueNoise } from '../noise';
-import { Raster } from '../pixelart';
+import { Raster, SUN, sunShadows, type SunRay } from '../pixelart';
 import type { Entity } from '../world';
 import { BRONZE, DARK, GROUND_SHADOW, SLATE, STONE } from './amphitheatre';
 import { arc, GEM, GREEN, IRON } from './apparatus';
@@ -94,12 +94,8 @@ export function paintHouse(flat = false): HouseArt {
     if (Math.abs(x + 0.5 - DOOR.x) <= DOOR.half + 3 && gy >= HALL.y1 + 2 && gy < HALL.y1 + 8 && z < (gy < HALL.y1 + 5 ? 3 : 1)) return Part.Step;
     return Part.None;
   };
-  const shadowed = (x: number, gy: number, z: number, ray = { length: 1, east: 1 }) => {
-    if (flat) return false;
-    for (let t = 1; z + t / ray.length < TOWER.h + TOWER.cone + 4; t += 0.5)
-      if (solid(Math.floor(x + 0.5 - ray.east * t), Math.floor(gy + 0.5 + 0.8 * t), Math.floor(z + 0.5 + t / ray.length))) return true;
-    return false;
-  };
+  const shadows = sunShadows(solid, TOWER.h + TOWER.cone + 4, { w: FW, d: FD, x1: HOUSE.shadowW, y0: -HOUSE.shadowOy });
+  const shadowed = (x: number, gy: number, z: number, ray: SunRay = SUN) => !flat && shadows(x, gy, z, ray);
   /** Whole ramp steps a surface with normal `n` loses to its facing and to shadow: none for a sunlit top. */
   const shade = (n: number[], dark: boolean) => {
     if (flat) return 0;

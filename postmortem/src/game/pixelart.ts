@@ -6,6 +6,79 @@ import { Texture } from 'pixi.js';
  * runs only lengthen or shorten, never lump; no stray single pixels; and an audit that checks all of it.
  */
 
+/** A ray toward the sun: art pixels west a step up the projection's rows, and the rise's stretch (a longer ray rises slower). */
+export interface SunRay { length: number; east: number }
+/** The islands' sun as the buildings' faces take it. */
+export const SUN: SunRay = { length: 1, east: 1 };
+
+/**
+ * A painter's cast shadows: whether a ray from a voxel toward the sun, stepped half a pixel at a time (west by
+ * `east`, south 0.8, up 1 / `length` a step) as each painter marches it, meets `occ` before rising past `top`.
+ * `occ` must be empty outside x in [0, w), y in [0, d); ground starts (z 0) span x in [0, x1), y in [y0, d).
+ *
+ * `occ` is asked once a voxel, into a grid the rays then step through. From a whole voxel a ray visits the same
+ * offsets whichever voxel it starts on, so the ground's shadow is cast the other way: each solid voxel marks the
+ * ground starts whose rays pass through it, the same samples and the same answer as marching every start. Rays it
+ * can't take so (a fractional start, an offset a hair from a whole pixel) are marched as the painters did.
+ */
+export function sunShadows(occ: (x: number, y: number, z: number) => unknown, top: number, box: { w: number; d: number; x1: number; y0: number }) {
+  const { w, d, x1, y0 } = box, h = Math.ceil(top) + 2;
+  // Filled on the first ray, so a painter that casts none (flat, for the audit) asks nothing.
+  let grid: Uint8Array | undefined;
+  const made = new Map<SunRay, (x: number, y: number, z: number) => boolean>();
+  const make = (ray: SunRay) => {
+    if (!grid) {
+      grid = new Uint8Array(w * d * h);
+      for (let z = 0, i = 0; z < h; z++) for (let y = 0; y < d; y++) for (let x = 0; x < w; x++, i++) grid[i] = occ(x, y, z) ? 1 : 0;
+    }
+    const L = ray.length, E = ray.east, g = grid;
+    const march = (x: number, y: number, z: number) => {
+      for (let t = 1; z + t / L < top; t += 0.5)
+        if (occ(Math.floor(x + 0.5 - E * t), Math.floor(y + 0.5 + 0.8 * t), Math.floor(z + 0.5 + t / L))) return true;
+      return false;
+    };
+    // Each step's offsets from a whole voxel, as many as a march from the ground takes. An offset adds to a whole
+    // start as the march's sum would only if it isn't a hair from a whole number.
+    const n = Math.max(0, Math.ceil((top * L - 1) * 2) + 2), ox = new Int32Array(n), oy = new Int32Array(n), oz = new Int32Array(n);
+    const exact = (v: number) => v === Math.floor(v) || Math.abs(v - Math.round(v)) > 1e-9;
+    for (let k = 0; k < n; k++) {
+      const t = 1 + 0.5 * k, a = 0.5 - E * t, b = 0.5 + 0.8 * t, c = 0.5 + t / L;
+      if (!exact(a) || !exact(b) || !exact(c) || c < 0) return march;
+      ox[k] = Math.floor(a); oy[k] = Math.floor(b); oz[k] = Math.floor(c);
+    }
+    // The ground's starts, marked from the solids (its rays' steps from z 0 run while t / L < top).
+    const GW = x1, GD = d - y0, ground = new Uint8Array(GW * GD);
+    for (let k = 0; k < n && 0 + (1 + 0.5 * k) / L < top; k++) {
+      const Z = oz[k];
+      if (Z >= h) continue;
+      for (let Y = 0; Y < d; Y++) {
+        const gy = Y - oy[k] - y0;
+        if (gy < 0 || gy >= GD) continue;
+        for (let X = 0, i = (Z * d + Y) * w; X < w; X++, i++) {
+          if (!g[i]) continue;
+          const gx = X - ox[k];
+          if (gx >= 0 && gx < GW) ground[gy * GW + gx] = 1;
+        }
+      }
+    }
+    return (x: number, y: number, z: number) => {
+      if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z)) return march(x, y, z);
+      if (z === 0 && x >= 0 && x < GW && y >= y0 && y < d) return ground[(y - y0) * GW + x] === 1;
+      for (let k = 0; z + (1 + 0.5 * k) / L < top; k++) {
+        if (k >= n) return march(x, y, z);
+        const X = x + ox[k], Y = y + oy[k], Z = z + oz[k];
+        if (X >= 0 && X < w && Y >= 0 && Y < d && Z >= 0 && (Z < h ? g[(Z * d + Y) * w + X] === 1 : !!occ(X, Y, Z))) return true;
+      }
+      return false;
+    };
+  };
+  return (x: number, y: number, z: number, ray: SunRay) => {
+    let f = made.get(ray);
+    if (!f) made.set(ray, f = make(ray));
+    return f(x, y, z);
+  };
+}
+
 /** A canvas as a texture sampled nearest, so its art pixels stay crisp at any scale. */
 export function canvasTexture(c: HTMLCanvasElement): Texture {
   const t = Texture.from(c);
