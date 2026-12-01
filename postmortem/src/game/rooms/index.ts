@@ -22,6 +22,7 @@ import { buildMine, type MinePack, mineWorld } from './mine';
 import { buildHedge, hedgeWorld } from './hedge';
 import { buildDash, dashWorld } from './dash';
 import { buildMirror, mirrorWorld } from './mirror';
+import { buildTactics, tacticsWorld } from './tactics';
 
 export interface Point { x: number; y: number }
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -207,6 +208,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   hedge: { world: hedgeWorld, build: buildHedge },
   dash: { world: dashWorld, build: buildDash },
   mirror: { world: mirrorWorld, build: buildMirror },
+  tactics: { world: tacticsWorld, build: buildTactics },
 };
 
 /**
