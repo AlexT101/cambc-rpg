@@ -1438,21 +1438,49 @@ export class Game {
 
   /**
    * A minigame's own step (the Mirror Hall's): Cassi and Issac each to where the room says, in time, a body that stays put standing flat for
-   * the step's length (so a held key waits for it).
+   * the step's length (so a held key waits for it). A body a wall stops bumps it: it leans the way it was sent, eased
+   * in like a step, and springs back eased out, on whole sprite pixels, over the step's length. A placing (undo,
+   * restart) or the next step replaces the body's tile, which ends its bump (`carry` stands it flat).
    */
   private stepTwins(to: { a: Point; b: Point } | null, dx: number, dy: number) {
     if (!to) { if (dx) this.facing = dx; return; }
     const p = this.player, f = this.partner, dur = dx && dy ? STEP_MS * 1.3 : STEP_MS;
     const still = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
+    const bump = (u: Unit, tile: () => Point, sx: number) => {
+      // How far it leans, in sprite pixels: 6 straight, 4 a side on a diagonal. Out over the first 40%, back over the rest.
+      const art = B / 40, lean = dx && dy ? 4 : 6, own = tile(), out = 0.4;
+      const place = (k: number) => {
+        u.nudge = k ? { x: Math.round(sx * lean * k) * art, y: Math.round(dy * lean * k) * art } : undefined;
+        this.positionUnit(u);
+      };
+      this.effects.push({
+        t: 0, owner: u,
+        effect: {
+          durationMs: dur, impactMs: dur * out,
+          sample: ms => {
+            // Placed again (which stands it flat) or stepping on: the bump is over.
+            if (tile() !== own) return;
+            const t = Math.min(1, Math.max(0, ms / dur)), r = (t - out) / (1 - out);
+            place(t < out ? (t / out) ** 2 : (1 - r) * (1 - r) * (1 + 2 * r));
+          },
+          dispose: () => { if (tile() === own) place(0); },
+        },
+      });
+    };
+    // A bump the last step left a frame short of its end is over.
+    p.nudge = undefined;
+    if (f) f.unit.nudge = undefined;
     const stay = still(to.a, this.tile);
     if (dx) this.facing = dx;
     this.tile = { ...to.a };
     this.move = { fx: p.x, fy: p.y, tx: (to.a.x + 0.5) * B, ty: (to.a.y + 0.72) * B, t: 0, dur, dash: stay };
+    if (stay) bump(p, () => this.tile, dx);
     if (!f) return;
     if (dx) f.facing = -dx;
     const fStay = still(to.b, f.tile);
     f.tile = { ...to.b };
     f.move = { fx: f.unit.x, fy: f.unit.y, tx: (to.b.x + 0.5) * B, ty: (to.b.y + 0.72) * B, t: 0, dur, dash: fStay };
+    if (fStay) bump(f.unit, () => f.tile, -dx);
   }
 
   /** Stands the player and its partner on two tiles at once (the Mirror Hall's start, undo or restart). */

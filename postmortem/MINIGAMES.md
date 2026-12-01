@@ -259,23 +259,35 @@ A time trial as Vendetta over floor islands and holes. The dash crosses holes bu
 
 A mirror puzzle with Cassi and Issac, after the maps' symmetry and "one pick, two bodies". WASD walks Cassi, and Issac takes the mirrored step. Walls stop each body on its own, which is how you change where they stand relative to each other. A hole kills both. Both standing on their own pads at once wins.
 
-**Direction (user):** kept; one new level.
+**Direction (user):** kept; one new level, then three more (five in all). Cassi needn't start under level 2's pillar.
 
-**The MVP** (`rooms/mirror.ts`, `mirror-rules.ts` for the move rules and search, `mirror-level.ts` for the level; `Game.ts` runs the steps through the interface's `step`):
+**Now** (`rooms/mirror.ts` the room, `mirror-rules.ts` the move rules and search, `mirror-level.ts` the levels; `Game.ts`'s `stepTwins` runs the steps through the interface's `step` and draws the bump):
 
 | Part | What it does now |
 | --- | --- |
-| Level | One, with horizontal symmetry and a par of 18 steps that needs at least 3 wall-bumps. A search script found it, so the walls look arbitrary. |
+| Levels | Five, 14×10 each, laid out at each start from `ctx.arcade.level()` (the world's tiles and the floor's painting both). |
+| Level 1 | Horizontal symmetry, par 18, at least 3 wall-bumps. A search found it, so its walls look arbitrary. |
+| Level 2, the crossing | A hall mirrored about the seam, split by a wall with one doorway, with a trench of holes on each side. The one flaw in the mirror is a pillar at the foot of Cassi's trench; she starts a step down and to the left of it, not under it, so the first key a player tries doesn't give it away. The twins start as reflections, and each pad is in the far corner on the other's side. While they mirror each other they meet in the doorway and jam it, and every wall stops both at once, so only the pillar can put them out of step: from beside it, D holds Cassi against it while Issac steps on, and a second D drops Issac in a hole. Out of step, they pass the doorway in turn, and the corners bring them back in step. Par 18, at least 5 wall-bumps. Walking Cassi straight to her pad jams the doorway; walking Issac straight to his drops Cassi. The holes were placed by a search that kept them mirrored, from a hand-drawn layout. |
+| Level 3, the V | Holes ring the floor, so the outer walls are out of reach. The twins start on each other's side, two columns out of step, with each pad in a top corner on its own side; a mirrored V of walls and holes stands between them. They cross in the middle, each arm of the V holding one twin while the other walks on. Par 16, at least 4 wall-bumps; every bump on the par line stops a body outright (none is a slide). Walking either twin straight to its pad drops the other. |
+| Level 4, one step from home | Ringed by holes. Each twin starts beside its pad, both pads to their right, the twins two columns out of step: D puts Cassi home and walks Issac away, and A, toward Issac's pad, drops Cassi off the edge. Three mirrored pairs of pillars, with a bar of holes between the top pair, are all that can stop them. Par 19, at least 8 wall-bumps. |
+| Level 5, the copy | A wall down the seam and the same winding corridor on each side, copied, not mirrored, so where one corridor runs right the other runs left under the same key. One twin waits at a corridor's end while the other walks on, and a diagonal can move one along while the other climbs. Par 18. No holes. |
+| How the new levels were made | Levels 3 and 4 came from a search over structured layouts (a ring of holes, mirrored pillars and holes, the twins out of step), level 5 from carved mazes copied to both halves; each was picked by eye, and preferred where few par-length wins exist and the par line's bumps are straight stops rather than slides. |
 | Moves | Diagonals mirror too. A blocked diagonal slides along the wall, as walking does outdoors. If the two bodies would land on the same tile or swap, neither moves. |
-| Keys | R restarts and Z undoes. A step counter shows the par on winning. |
-| Falling | A hole drops both, and after a beat the game-over overlay reads "Fell!". |
+| Bump | A body a wall stops leans into it and springs back, on whole sprite pixels (6 straight, 4 a side on a diagonal), eased in over the step's first 40% and eased out over the rest, while the other body hops. A slide doesn't bump. A step neither body takes (both stopped, or a collision) shows nothing. |
+| Keys | R restarts and Z undoes, only during play: a fall or a win stands. |
+| Falling | A hole drops both: the room flashes red, and the hole's dark closes over the body that fell (drawn by the room, as Game eases champions' alpha back to 1 while play is held). After a beat, the game-over overlay reads "Fell!". |
+| Result | The strip shows the level and the steps. A win makes both glow gold, then the win overlay reads "Both home in N steps", "On par (P)" in gold or "K over par (P)", and the session's best for the level when this win wasn't it. Par is the solver's fewest steps, found on the level's first win. |
+| Card | Five lines: the walking, what a wall does, the fall, which pad is whose (purple for Cassi, orange for Issac: nothing else on screen says so), and Z and R. |
 | Champion | Played as Cassi & Issac, restored on leaving. Attacks and C do nothing in the room. |
+| Way in | Only the arcade's cabinet (or `?room=mirror`); no door, by decision. |
 
-**Solver:** `node scripts/mirror-solve.ts` (committed) verifies the level and gives its par. `node scripts/mirror-solve.ts climb N SEED` searches for new layouts. It shares the room's rules through `mirror-rules.ts`.
+**Solver:** `node scripts/mirror-solve.ts [N]` checks every level (or level N): par, the keys for it and the wall-bumps along it, the fewest bumps over any win, the number of par-length wins, and what a careless walk does. `node scripts/mirror-solve.ts file PATH` checks a layout in a text file, for designing one. `node scripts/mirror-solve.ts climb N SEED [LEVEL]` searches for layouts from a level. It shares the room's rules through `mirror-rules.ts`.
+
+**Checker:** `PORT=5182 node scripts/minigames/mirror-check.mjs [SHOTS]` walks the arcade flow (T, Arcade, the cabinet's card with every level but the first locked, Level 1) and plays each level's par line to a win and its overlay, Next Level between them. Then, on the last level with a hole a straight walk reaches (level 4; the copy has none), entered from the card, it checks a fall and the game-over overlay, Restart, Z and a win over par with the best shown, and Exit to the cabinet, whose card then has every level open. Last, Level 1 from the card lays level 1 out again. Screenshots go to `.shots/mirror-check-*`.
 
 **Known rough edges:**
-- A body stopped by a wall doesn't visibly bump.
-- Its only way in is the arcade (or the URL).
+- The art is placeholder: flat tiles, and pads told apart only by colour.
+- Now and then, after entering from the arcade, a few dark pixels show above Issac's ears. It comes and goes between runs, and shows with this branch's changes stashed too, so it isn't the hall's.
 
 ## Tactics Table
 

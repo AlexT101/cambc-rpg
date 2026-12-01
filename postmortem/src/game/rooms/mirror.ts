@@ -1,56 +1,78 @@
-import { Container, Graphics } from 'pixi.js';
+import { Graphics } from 'pixi.js';
 import { B } from '../foliage';
 import { Banner, INK, ink, Strip } from '../minigame/hud';
 import type { MinigameInfo } from '../minigame/types';
 import { Tile, World } from '../world';
 import type { RoomContext, RoomScene } from './index';
-import { MIRROR_LEVEL } from './mirror-level';
-import { isHole, mirrorStep, parseLevel, solve, won, type Pt } from './mirror-rules';
+import { MIRROR_LEVELS } from './mirror-level';
+import { isHole, mirrorStep, parseLevel, solve, won, type MirrorLevel, type Pt } from './mirror-rules';
 
 /**
- * The Mirror Hall (an MVP, placeholder art): Cassi walks, Issac takes the mirrored step across the seam, and each
- * wall stops only the body it is in front of. Both on their own pads at once wins; either in a hole and both fall,
- * and the arcade's game-over overlay follows. R starts again, Z takes a step back.
+ * The Mirror Hall (placeholder art): Cassi walks, Issac takes the mirrored step across the seam, and each wall stops
+ * only the body it is in front of, which bumps it (Game's `stepTwins`). Both on their own pads at once wins, with the
+ * steps against par; either in a hole and both fall, and the arcade's game-over overlay follows. R starts again, Z
+ * takes a step back. The levels are `mirror-level.ts`'s, each laid out at its start from `ctx.arcade.level()`.
  */
 
 /** The cabinet's card. */
 export const info: MinigameInfo = {
   id: 'mirror',
   title: 'Mirror Hall',
+  // The fall's rule is the game's own: if either of Cassi & Issac dies, both die (cambc-rules.yaml, cassi_and_issac).
   intro: [
-    'You walk Cassi. Issac takes the mirrored step.',
-    'A wall stops only the one in front of it. A hole drops both.',
-    'Get both onto their own pads at once. Z undoes a step, R restarts.',
+    'WASD walks Cassi. Issac takes the mirrored step across the seam.',
+    'A wall stops only the one who walks into it, which puts the two out of step.',
+    'If either steps into a hole, both fall.',
+    'Get both onto their pads at once: purple for Cassi, orange for Issac.',
+    'Z takes back a step. R restarts.',
   ],
+  levels: MIRROR_LEVELS.length,
 };
 
-const L = parseLevel(MIRROR_LEVEL);
-const PAR = solve(L)?.length ?? 0;
+const LEVELS = MIRROR_LEVELS.map(parseLevel);
+/** A level's fewest steps, by the solver's own search: found on its first win, not at load (it takes some 10-20 ms). */
+const pars: number[] = [];
+const parOf = (n: number) => (pars[n] ??= solve(LEVELS[n])?.length ?? 0);
+/** The room holds the largest level; every level is laid from its top left. */
+const W = Math.max(...LEVELS.map(l => l.w)), H = Math.max(...LEVELS.map(l => l.h));
 const CASSI = 0xc57cff, ISSAC = 0xffa64a;
-/** Seconds the fall shows before the level starts again. */
+/** Seconds the fall shows before the game-over overlay. */
 const FALL_BEAT = 1.1;
+/** The fewest steps each level was won in this session. */
+const best = new Map<number, number>();
 
-export function mirrorWorld(): World {
-  const w = new World(L.w, L.h);
-  for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
-    const c = L.rows[y][x];
+/** A level's tiles into the room's world. */
+function lay(w: World, l: MirrorLevel) {
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const c = x < l.w && y < l.h ? l.rows[y][x] : '#';
     w.set(x, y, c === '#' ? Tile.Wall : c === 'O' ? Tile.Void : Tile.Ground);
   }
-  w.start = { ...L.a };
+  w.start = { ...l.a };
+}
+
+export function mirrorWorld(): World {
+  const w = new World(W, H);
+  lay(w, LEVELS[0]);
   return w;
 }
 
-function paint(ground: Container) {
-  const g = new Graphics();
-  for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
-    const c = L.rows[y][x], px = x * B, py = y * B;
+/** A hole's tile: a rim round the dark. */
+function hole(g: Graphics, x: number, y: number) {
+  const px = x * B, py = y * B;
+  g.rect(px, py, B, B).fill(0x9a95a8);
+  g.rect(px + 3, py + 3, B - 6, B - 6).fill(0x050308);
+  g.rect(px + 3, py + 3, B - 6, 6).fill(0x1c1826);
+}
+
+function paint(g: Graphics, l: MirrorLevel) {
+  g.clear();
+  for (let y = 0; y < l.h; y++) for (let x = 0; x < l.w; x++) {
+    const c = l.rows[y][x], px = x * B, py = y * B;
     if (c === '#') {
       g.rect(px, py, B, B).fill(0x3a3448);
       g.rect(px, py, B, B * 0.3).fill(0x5a5270);
     } else if (c === 'O') {
-      g.rect(px, py, B, B).fill(0x9a95a8);
-      g.rect(px + 3, py + 3, B - 6, B - 6).fill(0x050308);
-      g.rect(px + 3, py + 3, B - 6, 6).fill(0x1c1826);
+      hole(g, x, y);
     } else {
       g.rect(px, py, B, B).fill((x + y) % 2 ? 0xb9b4c6 : 0xaea9bc);
     }
@@ -60,49 +82,59 @@ function paint(ground: Container) {
     g.rect(p.x * B + 4, p.y * B + 4, B - 8, B - 8).stroke({ color, width: 4 });
     g.rect(p.x * B + 16, p.y * B + 16, B - 32, B - 32).fill(color);
   };
-  pad(L.padA, CASSI);
-  pad(L.padB, ISSAC);
+  pad(l.padA, CASSI);
+  pad(l.padB, ISSAC);
   // The mirror's seam, down the middle of the floor.
-  const sx = (L.w / 2) * B;
-  g.rect(sx - 3, B, 6, (L.h - 2) * B).fill({ color: 0x8ff0ff, alpha: 0.35 });
-  g.rect(sx - 1, B, 2, (L.h - 2) * B).fill(0xe8ffff);
-  ground.addChild(g);
+  const sx = (l.w / 2) * B;
+  g.rect(sx - 3, B, 6, (l.h - 2) * B).fill({ color: 0x8ff0ff, alpha: 0.35 });
+  g.rect(sx - 1, B, 2, (l.h - 2) * B).fill(0xe8ffff);
 }
 
 export function buildMirror(ctx: RoomContext): RoomScene {
-  paint(ctx.ground);
-  const hud = new Strip(), banner = new Banner(), flash = new Graphics().rect(0, 0, L.w * B, L.h * B).fill(0xff2030);
+  const floor = new Graphics();
+  ctx.ground.addChild(floor);
+  const hud = new Strip(), banner = new Banner(), flash = new Graphics().rect(0, 0, W * B, H * B).fill(0xff2030);
   flash.alpha = 0;
-  ctx.over.addChild(flash);
+  // A body that falls is swallowed: its hole drawn again over it, coming in. Game keeps the bodies' own alpha (it
+  // eases them back in while play is held under the game-over overlay), so the room covers them instead.
+  const swallow = new Graphics();
+  ctx.over.addChild(swallow, flash);
 
-  let a = L.a, b = L.b, steps = 0, phase: 'play' | 'fell' | 'won' = 'play', at = 0, moving = false;
+  let n = 0, L = LEVELS[0], a = L.a, b = L.b, steps = 0, phase: 'play' | 'fell' | 'won' = 'play', at = 0, moving = false;
   const history: { a: Pt; b: Pt; steps: number }[] = [];
 
   const show = () => {
-    hud.set([`STEPS ${steps}`]);
-    if (phase === 'won') banner.set(`BOTH HOME IN ${steps} STEPS`, [`PAR ${PAR}`, ink('R TO PLAY AGAIN', INK.dim)]);
-    else if (phase === 'fell') banner.set('FELL!', [], INK.red);
+    hud.set([`${ink(`LEVEL ${n + 1}`, INK.dim)}   STEPS ${steps}`]);
+    if (phase === 'fell') banner.set('FELL!', [], INK.red);
     else banner.set(null);
   };
-  const bodies = (alphaA: number, alphaB: number) => {
-    const t = ctx.twins();
-    if (t) { t.a.alpha = alphaA; t.b.alpha = alphaB; }
+  /** The result on the win overlay: the steps against par, and the session's best when this wasn't it. */
+  const result = () => {
+    const par = parOf(n), prev = best.get(n);
+    best.set(n, Math.min(prev ?? Infinity, steps));
+    return [
+      `Both home in ${steps} steps`,
+      steps <= par ? ink(`On par (${par})`, INK.gold) : ink(`${steps - par} over par (${par})`, INK.dim),
+      ...(prev !== undefined && prev < steps ? [ink(`Best ${prev}`, INK.dim)] : []),
+    ];
   };
-  /** The level from the start; Game stands the two on their tiles. */
+  /** The arcade's level laid out and started; Game stands the two on their tiles. */
   const restart = () => {
+    n = Math.min(LEVELS.length - 1, Math.max(0, ctx.arcade.level()));
+    L = LEVELS[n];
+    lay(ctx.world, L);
+    paint(floor, L);
     a = L.a; b = L.b; steps = 0; phase = 'play'; moving = false;
     history.length = 0;
     flash.alpha = 0;
-    bodies(1, 1);
+    swallow.clear();
     show();
   };
   const undo = () => {
     const h = history.pop();
     if (!h) return;
     ({ a, b, steps } = h);
-    phase = 'play'; moving = false;
-    flash.alpha = 0;
-    bodies(1, 1);
+    moving = false;
     ctx.place(a, b);
     show();
   };
@@ -110,9 +142,9 @@ export function buildMirror(ctx: RoomContext): RoomScene {
   return {
     entry: { x: L.a.x, y: L.a.y, facing: 1 },
     camera: {
-      hold: { x0: (L.w / 2) * B, y0: (L.h / 2) * B, x1: (L.w / 2) * B, y1: (L.h / 2) * B },
+      hold: { x0: (W / 2) * B, y0: (H / 2) * B, x1: (W / 2) * B, y1: (H / 2) * B },
       margin: B,
-      bounds: { x0: -2 * B, y0: -2 * B, x1: (L.w + 2) * B, y1: (L.h + 2) * B },
+      bounds: { x0: -2 * B, y0: -2 * B, x1: (W + 2) * B, y1: (H + 2) * B },
     },
     minigame: {
       champion: 'Cassi & Issac',
@@ -136,12 +168,15 @@ export function buildMirror(ctx: RoomContext): RoomScene {
         if (isHole(L, a) || isHole(L, b)) {
           phase = 'fell'; at = ctx.time();
           ctx.shake(0.15);
-        } else if (won(L, a, b)) { phase = 'won'; at = ctx.time(); ctx.arcade.win(); }
+          for (const p of [a, b]) if (isHole(L, p)) hole(swallow, p.x, p.y);
+          swallow.alpha = 0;
+        } else if (won(L, a, b)) { phase = 'won'; at = ctx.time(); ctx.arcade.win(result()); }
         show();
       },
       key(k, repeat) {
         if (k === 'r') { if (!repeat) ctx.arcade.restart(); return true; }
-        if (k === 'z') { undo(); return true; }
+        // A fall or a win stands: Z takes back only steps in play.
+        if (k === 'z') { if (phase === 'play') undo(); return true; }
         return false;
       },
     },
@@ -150,11 +185,12 @@ export function buildMirror(ctx: RoomContext): RoomScene {
       if (phase === 'fell') {
         const k = Math.min(1, t / 0.5);
         flash.alpha = 0.35 * (1 - k);
-        bodies(isHole(L, a) ? 1 - k : 1, isHole(L, b) ? 1 - k : 1);
+        swallow.alpha = k * k * (3 - 2 * k);
         if (t > FALL_BEAT) { banner.set(null); ctx.arcade.fail('Fell!', `A hole after ${steps} ${steps === 1 ? 'step' : 'steps'}.`); }
       } else if (phase === 'won') {
-        const t2 = ctx.twins();
-        if (t2) { t2.a.tint = t2.b.tint = Math.sin(t * 8) > 0 ? 0xffffff : 0xfff2a0; }
+        // Both glow gold, swelling and easing back.
+        const t2 = ctx.twins(), k = 0.5 - 0.5 * Math.cos(t * 7);
+        if (t2) t2.a.tint = t2.b.tint = 0xff0000 | (Math.round(255 - 13 * k) << 8) | Math.round(255 - 95 * k);
       } else {
         const t2 = ctx.twins();
         if (t2) t2.a.tint = t2.b.tint = 0xffffff;
