@@ -277,6 +277,8 @@ export class Game {
   private mineSteps = new Map<Unit, Move>();
   /** The mine's floor is clear, its ladder raised. */
   private mineCleared = true;
+  /** The champion before a stealth room's, given back on leaving it. */
+  private stealthFrom: string | null = null;
   /** Game time (s) each ability is ready again, by id. */
   private readyAt = new Map<string, number>();
   private shown: { character: string; steps: number[] } | null = null;
@@ -884,6 +886,8 @@ export class Game {
       blocked: (x, y) => this.targets().some(t => t.tile.x === x && t.tile.y === y),
       shake: amount => { if (this.level === level) this.kick = Math.max(this.kick, amount); },
       refresh: () => { if (this.level === level) this.updatePrompt(); },
+      playerTile: () => ({ ...this.tile }),
+      respawn: () => { if (this.level === level) this.switchLevel({ level: level.name, ...level.room!.entry }); },
       marker: (at, dir) => {
         const key = {};
         this.addMarker(key, level, at, dir);
@@ -961,6 +965,10 @@ export class Game {
       else if (!this.level.room?.use?.(this.prompt)) this.callbacks.onInteract(this.prompt);
       return;
     }
+    if (k === 'r' && this.level.room?.stealth) {
+      if (!e.repeat && !this.paused && !this.busy) this.level.room.stealth.restart();
+      return;
+    }
     const ability = abilitiesFor(this.sprite).find(a => a.key === k);
     if (ability) {
       if (!e.repeat && !this.paused && !this.travel) this.trigger(ability, this.keyTarget(ability));
@@ -1025,6 +1033,8 @@ export class Game {
 
   /** `at`, the exact point clicked, makes unit casts take only a camp near it; keyed casts take the nearest. */
   private trigger(ability: Ability, tile: Point, at?: Point) {
+    // A stealth room has no combat: attacks and spells do nothing.
+    if (this.level.room?.stealth) return;
     if (this.move) this.queued = { ability, tile, at };
     else this.cast(ability, tile, at);
   }
@@ -1146,7 +1156,14 @@ export class Game {
       if (spot) { f.tile = spot; this.carry(f.unit, spot); f.unit.sprite.scale.x = f.facing * Math.abs(f.unit.sprite.scale.x); }
       else this.setPartner(champion(this.champ)!.partner);
     }
-    if (from !== to) { from.room?.enter?.(false); to.room?.enter?.(true); }
+    if (from !== to) {
+      // A stealth room is played as its champion; leaving it gives back the one before.
+      const s = to.room?.stealth;
+      if (s) { this.stealthFrom ??= this.champ; this.setCharacter(s.champion); }
+      else if (from.room?.stealth && this.stealthFrom) { this.setCharacter(this.stealthFrom); this.stealthFrom = null; }
+      from.room?.enter?.(false);
+      to.room?.enter?.(true);
+    }
     this.roomZoom = this.roomView()?.zoom ?? 1;
     this.cam = this.cameraTarget();
     this.updateCamera(0);
@@ -1230,6 +1247,7 @@ export class Game {
    */
   private destination(id: string): Portal | null {
     if (id === 'mine') return this.roomEntry('mine')();
+    if (id === 'hedge') return this.roomEntry('hedge')();
     const w = this.outdoor.world, home = (this.lair ?? this.fishLair())?.home;
     const door = w.entities.find(e => e.door === id);
     const at = id === 'spawn' ? w.start : id === 'fish' ? this.fishSpot : door ? w.doorstep(door) : null;
@@ -1368,7 +1386,7 @@ export class Game {
       }
       if (this.move) return;
     }
-    if (this.paused || this.busy || this.engaged || this.time < this.stunnedUntil) return;
+    if (this.paused || this.busy || this.engaged || this.time < this.stunnedUntil || this.level.room?.stealth?.held()) return;
     let [dx, dy] = this.heldDirection();
     if (!dx && !dy) return;
     const { x, y } = this.tile;
