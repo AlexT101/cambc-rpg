@@ -10,11 +10,11 @@ import { castShadow } from './mementos';
 import { placeX } from './props';
 
 /**
- * The brain in a vat, in the heartland on the green where the path from the start forks: a silver machine brain, a
+ * The brain in a vat, in the heartland's open north-east meadow north of the causeway: a silver machine brain, a
  * gear turning on its side, bobbing in a tall glass vat of glowing aqua liquid, wired down into a riveted steel base
  * with a control panel (two knobs, four lamps and a screen tracing its waves), under a dome of the same glass with a
  * spark gap on top that now and then runs an arc up its horns and throws sparks. Cables from the base snake off over
- * the ground into the tall grass round it. Read with E (`brainvat-plaque.ts`).
+ * the ground and go under into holes in the soil. Read with E (`brainvat-plaque.ts`).
  *
  * Seen nearly front on, as the characters are, at their 40 art pixels a tile: each round part a front face between
  * two shallow ellipses (`TILT` of its radius deep), lit from the west and above as the islands' sun lights things,
@@ -476,35 +476,60 @@ export function brainFrames(): { frames: Raster[]; nodes: [number, number][] } {
 
 // ---------------------------------------------------------------- on the island
 
-/** The ground cables' courses (art pixels from the footprint's corner), from their plugs into the tall grass, by plug. */
+/** The ground cables' courses (art pixels from the footprint's corner), from their plugs out over the meadow, by plug. */
 const COURSES: number[][][] = [
-  // West, across the path into the grass beyond it.
-  [[-6, 82], [-30, 76], [-58, 84], [-88, 72], [-112, 60], [-132, 54]],
-  [[-10, 74], [-36, 62], [-66, 60], [-96, 44], [-120, 28], [-136, 20]],
-  // South, into the grass in front.
+  // West.
+  [[-6, 82], [-28, 80], [-50, 88], [-72, 94]],
+  [[-10, 74], [-34, 62], [-60, 56], [-88, 40]],
+  // South.
   [[22, 96], [12, 112], [20, 126], [16, 140]],
   [[58, 98], [65, 112], [63, 127], [67, 142]],
   [[78, 92], [96, 104], [104, 122], [114, 138]],
-  // East, into the grass by the wolves.
+  // East.
   [[92, 82], [114, 76], [134, 90], [150, 100], [168, 98]],
 ];
 /** The footprint's row the vat's front edge stands on, and the cables' raster's corner west and north of the footprint. */
 const STAND = 78, CABLES = { ox: 160, oy: 0, w: 360, h: 160 };
+/** The meadow's soil where the cables go under: the hole's dark, the earth turned up round it, and that earth lit. */
+const SOIL = [0x22220f, 0x58562c, 0x716c3e];
+/** Pixels over which a cable sinks flush with the ground before it goes under. */
+const SINK = 10;
 
-/** The cables over the ground: two pixels thick, lit on their upper side, a contact shade under them, darkening into the grass. */
+/**
+ * The cables over the ground: two pixels thick, lit on their upper side, a contact shade under them. Over their last
+ * stretch each sinks flush with the ground, its shade going and the soil's dark coming up in it, and goes under into
+ * a hole of its own, the earth turned up on the hole's far side and round it, the cable over its near rim.
+ */
 function paintCables(vat: VatArt): Raster {
   const r = new Raster(CABLES.w, CABLES.h);
-  vat.plugs.forEach((p, k) => {
+  const lines = vat.plugs.map((p, k) => {
     const start = [40 + p.x - CX, STAND - (H - 1 - p.y)];
     const pts = [start, [start[0] + Math.sign(p.x - CX + 0.5) * 3, start[1] + 6], ...COURSES[k]];
-    const line = trace(spline(pts).map(([x, y]) => [Math.round(x + CABLES.ox), Math.round(y + CABLES.oy)] as [number, number]));
-    const [lit, dark] = p.colour, n = line.length;
+    return trace(spline(pts).map(([x, y]) => [Math.round(x + CABLES.ox), Math.round(y + CABLES.oy)] as [number, number]));
+  });
+  // The holes first, so the cables lie over their near rims.
+  lines.forEach(line => {
+    const n = line.length, [ex, ey] = line[n - 1], [bx, by] = line[Math.max(0, n - 6)];
+    const len = Math.hypot(ex - bx, ey - by) || 1, dx = (ex - bx) / len, dy = (ey - by) / len;
+    // Centred a little past the end, on the cable's two columns or rows.
+    const cx = ex + dx * 1.2 + 0.5, cy = ey + dy * 1.2 + 0.5;
+    for (let y = Math.floor(cy - 4); y <= cy + 4; y++) for (let x = Math.floor(cx - 4); x <= cx + 4; x++) {
+      const qx = x + 0.5 - cx, qy = y + 0.5 - cy, along = qx * dx + qy * dy, across = -qx * dy + qy * dx;
+      // An oval long across the cable's way, the turned earth heaped on its far side.
+      const d = Math.hypot(along / 1.6, across / 2.4);
+      if (d <= 1) r.set(x, y, SOIL[0]);
+      // Lit on its side toward the sun (west and above), the rest in the earth's own tone.
+      else if (d <= 1.9 && along > -0.6) r.set(x, y, qx + qy < -0.5 ? SOIL[2] : SOIL[1]);
+    }
+  });
+  lines.forEach((line, k) => {
+    const [lit, dark] = vat.plugs[k].colour, n = line.length;
     line.forEach(([x, y], j) => {
       const prev = line[Math.max(0, j - 1)], next = line[Math.min(n - 1, j + 1)];
       const steep = Math.abs(next[1] - prev[1]) > Math.abs(next[0] - prev[0]), [ox, oy] = steep ? [1, 0] : [0, 1];
-      // Into the grass's shade over its last stretch.
-      const into = Math.max(0, (j - (n - 14)) / 14), tint = (c: number) => mixColor(c, 0x16240e, Math.round(into * 3) / 4);
-      if (r.get(x + 2 * ox, y + 2 * oy) < 0) r.set(x + 2 * ox, y + 2 * oy, 0x0a0d10, 56);
+      // How far it has sunk: its shade goes, then the soil's dark comes up in it, in whole steps.
+      const sunk = Math.max(0, (j - (n - SINK)) / SINK), tint = (c: number) => mixColor(c, SOIL[0], Math.round(sunk * 3) / 5);
+      if (sunk < 0.5 && r.get(x + 2 * ox, y + 2 * oy) < 0) r.set(x + 2 * ox, y + 2 * oy, 0x0a0d10, 56);
       r.set(x + ox, y + oy, tint(dark));
       r.set(x, y, tint(lit));
     });

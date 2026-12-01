@@ -12,6 +12,7 @@ import { buildHall, hallWorld } from './hall';
 import { buildLab, labBuilding, labWorld } from './lab';
 import { buildMuseum, museumBuilding, museumWorld } from './museum';
 import { signpostBuilding } from './signpost';
+import { tomeBuilding } from './tome';
 import { buildWarRoom, warRoomBuilding, warRoomWorld } from './warroom';
 import { buildWorkshop, workshopBuilding, workshopWorld } from './workshop';
 import { buildMechanic, mechanicBuilding, mechanicWorld } from './mechanic';
@@ -154,6 +155,7 @@ export const BUILDINGS: Record<string, Building> = {
   warroom: warRoomBuilding,
   lab: grouped(labBuilding),
   signpost: signpostBuilding,
+  tome: tomeBuilding,
   arena: arenaHatch,
   workshop: workshopBuilding,
   brainvat: brainVat,

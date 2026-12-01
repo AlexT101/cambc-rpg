@@ -11,6 +11,7 @@ import { cavePlan, paintCave, paintMouth, rubble, stalagmite } from './rooms/cav
 import { catStatue, fishStatue } from './rooms/mementos';
 import { banner, brazier, canopy, flameFrames, pennantFrames, statue, tablet, torch } from './rooms/props';
 import { signpost } from './rooms/signpost';
+import { tome } from './rooms/tome';
 import { brainFrames, gearFrames as vatGearFrames, paintVat } from './rooms/brainvat';
 import { barrel as pitBarrel, CONCRETE, crate as pitCrate, etchedArrow, hatchArt, lantern, paintPit, slateBoard, spotHousing } from './rooms/pit';
 import { paintChamber, P as WAR_P, W as WAR_W } from './rooms/chamber';
@@ -96,6 +97,7 @@ export function auditArt(atlases: Atlases): Piece[] {
   frames('flame', flameFrames(8, 1));
   frames('torch flame', flameFrames(8, 90, 7, 10));
   frames('pennant', pennantFrames(10, TERRA));
+  frames('tome', [0, 1, 2].flatMap(lift => [-1, 0, 1].map(sway => tome(lift, sway))));
   prop('brain vat', paintVat(true).body);
   frames('machine brain', brainFrames().frames);
   frames('brain gear', vatGearFrames());

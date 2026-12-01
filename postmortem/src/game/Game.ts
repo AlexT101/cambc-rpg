@@ -71,7 +71,7 @@ const SLOW_ATTACKS: Record<string, { windup: number; line: boolean }> = {
 const SLEEP_PHASES = 2;
 /** The monsters as the death screen names them, and what it says they did, a different verb each death. */
 const MONSTER_NAMES: Record<string, string> = { wolf: 'wolf', elk: 'elk', 'golem-sprite': 'golem', monolith: 'monolith' };
-const VERBS = ['killed', 'eviscerated', 'demolished', 'obliterated', 'flattened', 'pulverised', 'annihilated', 'vanquished', 'wrecked', 'destroyed'];
+const VERBS = ['killed', 'eviscerated', 'demolished', 'obliterated', 'flattened', 'pulverized', 'annihilated', 'vanquished', 'wrecked', 'destroyed'];
 /** A stun takes the target's next turn; its stars stay up a few of the cooldown's 0.75 s rounds, long enough to read. */
 const STUN_SECONDS = 2.25;
 /** How far, in tiles, a click may miss a camp's sprite and still target it. */

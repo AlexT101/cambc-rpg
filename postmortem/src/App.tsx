@@ -350,6 +350,46 @@ function LabCard({ change, onClose }: { change: Change; onClose: () => void }) {
   );
 }
 
+const BATTLECODE = 'https://2026a.battlecode.co.uk/';
+
+/**
+ * The credits, read at the tome by the spawn: who made this and whom we thank, and a way to the competition's site.
+ * E, Space, Tab, Escape or a click outside closes it; Enter or a click on the button opens the site in a new tab.
+ */
+function Credits({ onClose }: { onClose: () => void }) {
+  const link = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      // Every key stops here, so none reaches the game while the credits are up.
+      e.stopPropagation();
+      if (!['e', ' ', 'enter', 'tab', 'escape'].includes(k)) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      if (k === 'enter') link.current?.click();
+      else onClose();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+  return (
+    <div className="credits" onPointerDown={e => { if (e.target === e.currentTarget && e.button === 0) onClose(); }}>
+      <div className="credits-panel">
+        <div className="tp-head">Credits</div>
+        <p className="credits-text">This postmortem was built by <b>AlexT</b> on behalf of team <b>Pantheon</b>.</p>
+        <p className="credits-text">Thank you to the <b>Cambridge Battlecode</b> organizers and <b>Kirby</b> for the game assets and inspiration.</p>
+        <a ref={link} className="tp-item focused credits-link" href={BATTLECODE} target="_blank" rel="noopener noreferrer">
+          Cambridge Battlecode
+          {/* An arrow on Silkscreen's own grid, as tall as its capitals (5 of its 8 pixels to the em), its strokes a pixel. */}
+          <svg className="credits-arrow" viewBox="0 0 7 5" shapeRendering="crispEdges" aria-hidden>
+            <path d="M4 0h1v1h-1zM5 1h1v1h-1zM0 2h7v1h-7zM5 3h1v1h-1zM4 4h1v1h-1z" />
+          </svg>
+        </a>
+      </div>
+    </div>
+  );
+}
+
 /** Seconds the reveal holds before the fight, and before a key can skip it. */
 const REVEAL_SECONDS = 2.9, REVEAL_SKIP = 0.9;
 
@@ -515,6 +555,7 @@ export default function App() {
   const [engaged, setEngaged] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [tested, setTested] = useState<Change | null>(null);
+  const [credits, setCredits] = useState(false);
   const [panel, setPanel] = useState<ArenaPanel | null>(null);
   const [banner, setBanner] = useState<{ title: string; subtitle?: string; victory?: boolean; n: number } | null>(null);
   useEffect(() => {
@@ -536,7 +577,10 @@ export default function App() {
     const g = new Game(host.current!, {
       onStatus: setStatus,
       onPrompt: setPrompt,
-      onInteract: e => { g.setPaused(true, 'dialogue'); setTalking(e); },
+      onInteract: e => {
+        if (e.credits) { g.setPaused(true, 'credits'); setCredits(true); }
+        else { g.setPaused(true, 'dialogue'); setTalking(e); }
+      },
       onAbilities: setAbilities,
       onDeath: setDeath,
       onReveal: setReveal,
@@ -558,13 +602,13 @@ export default function App() {
       if (TOUCH_ONLY || e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey) return;
       // Kept from the game's own key handler even when it can't open the menu.
       e.stopPropagation();
-      if (e.repeat || talking || tested || choosing || placing || reveal || status || title || death || game.current?.teleporting) return;
+      if (e.repeat || talking || tested || credits || choosing || placing || reveal || status || title || death || game.current?.teleporting) return;
       game.current?.setPaused(true, 'champions');
       setChoosing(true);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [talking, tested, choosing, placing, reveal, status, title, death]);
+  }, [talking, tested, credits, choosing, placing, reveal, status, title, death]);
 
   // T opens the teleport menu, wherever the player is, unless something else holds the screen or it is mid-change.
   useEffect(() => {
@@ -572,19 +616,20 @@ export default function App() {
       if (TOUCH_ONLY || e.key.toLowerCase() !== 't' || e.ctrlKey || e.metaKey || e.altKey) return;
       e.stopPropagation();
       const g = game.current;
-      if (e.repeat || !g || talking || tested || choosing || placing || reveal || status || title || death || !g.canTeleport) return;
+      if (e.repeat || !g || talking || tested || credits || choosing || placing || reveal || status || title || death || !g.canTeleport) return;
       g.setPaused(true, 'teleport');
       setPlacing(true);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [talking, tested, choosing, placing, reveal, status, title, death]);
+  }, [talking, tested, credits, choosing, placing, reveal, status, title, death]);
 
   const close = () => {
     setTalking(null);
     game.current?.setPaused(false, 'dialogue');
     if (talking) game.current?.talked(talking);
   };
+  const closeCredits = useCallback(() => { setCredits(false); game.current?.setPaused(false, 'credits'); }, []);
   const closeTested = useCallback(() => { setTested(null); game.current?.setPaused(false, 'lab'); game.current?.dismissed(); }, []);
   const closeMenu = () => { setChoosing(false); game.current?.setPaused(false, 'champions'); };
   const pick = (name: string) => { game.current?.setCharacter(name); closeMenu(); };
@@ -594,7 +639,7 @@ export default function App() {
   const retry = useCallback(() => { setDeath(null); game.current?.respawn(); }, []);
   const revealed = useCallback(() => { setReveal(null); game.current?.endReveal(); }, []);
   const act = useCallback((a: string) => game.current?.roomAct(a), []);
-  const hud = !TOUCH_ONLY && !status && !talking && !tested && !choosing && !placing && !title && !death && !reveal;
+  const hud = !TOUCH_ONLY && !status && !talking && !tested && !credits && !choosing && !placing && !title && !death && !reveal;
 
   return (
     <>
@@ -616,6 +661,7 @@ export default function App() {
       {hud && banner && <Banner key={banner.n} title={banner.title} subtitle={banner.subtitle} victory={banner.victory} />}
       {reveal && <RevealCard reveal={reveal} onDone={revealed} />}
       {talking && <Dialogue entity={talking} onClose={close} />}
+      {credits && <Credits onClose={closeCredits} />}
       {tested && <LabCard key={tested.title} change={tested} onClose={closeTested} />}
       {choosing && <ChampionMenu current={game.current?.character ?? 'Prism'} onPick={pick} onClose={closeMenu} />}
       {placing && <TeleportMenu onPick={place} onClose={closePlaces} />}

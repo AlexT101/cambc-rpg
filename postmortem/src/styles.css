@@ -215,6 +215,32 @@ kbd {
   box-shadow: 0 0 0 calc(3 * var(--px)) #1a1710, 0 0 0 calc(5 * var(--px)) var(--gold), 0 0 0 calc(7 * var(--px)) #1a1710;
 }
 
+/* The credits, read at the tome by the spawn: one panel as the touch screen's, its one button lit as a focused place. */
+.credits {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(5, 6, 9, 0.66); animation: fade 0.2s ease-out;
+  /* The UI's scale, but only as far up as the panel still fits (about 330 px tall at scale 1). */
+  --px: min(calc(1px * var(--ui)), max(1px, calc(88vh / 330)));
+}
+.credits-panel {
+  display: flex; flex-direction: column; gap: calc(14 * var(--px)); width: calc(440 * var(--px));
+  padding: calc(20 * var(--px)) calc(28 * var(--px)) calc(26 * var(--px)); text-align: center; background: var(--panel);
+  border: calc(2 * var(--px)) solid var(--gold-dim);
+  box-shadow: 0 0 0 calc(4 * var(--px)) rgba(0, 0, 0, 0.6), inset 0 0 0 var(--px) rgba(201, 168, 106, 0.25);
+  animation: pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.credits-text { margin: 0; font-size: calc(21 * var(--px)); line-height: 1.3; color: var(--ink); }
+.credits-text b { font-weight: 600; color: var(--gold); }
+.credits-link {
+  display: flex; align-items: center; justify-content: center; gap: calc(10 * var(--px));
+  width: auto; align-self: center; margin-top: calc(10 * var(--px)); padding-left: calc(22 * var(--px)); padding-right: calc(22 * var(--px));
+  text-decoration: none;
+}
+.credits-link.focused { transform: none; }
+.credits-link.focused::before { display: none; }
+.credits-link:hover .credits-arrow { transform: translateX(calc(3 * var(--px))); }
+.credits-arrow { width: 0.875em; height: 0.625em; fill: currentColor; transition: transform 0.12s ease-out; }
+
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: translateY(calc(10 * var(--px))); } }
 
