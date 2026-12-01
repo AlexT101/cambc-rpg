@@ -29,7 +29,7 @@ import type { ArenaPanel } from './arena/types';
 import type { CaveScene } from './rooms/cave';
 import { FISH_PLAQUE, fishMemento, type Memento } from './rooms/mementos';
 import { BattleCats } from './combat/battlecats';
-import { cheb, Foe, type Arena, type Boss, type BossBar, type Reveal, type Target } from './combat/boss';
+import { BUSH_HIDE, bushCluster, cheb, Foe, sees, type Arena, type Boss, type BossBar, type Reveal, type Target } from './combat/boss';
 import { abilityDamage } from './combat/damage';
 import { Fish } from './combat/fish';
 import { Mite } from './combat/mite';
@@ -48,6 +48,11 @@ const SHOWCASE_TILES = 13, SHOWCASE_SPEED = 0.33;
 /** Sight is a circle, closer than the game's 17-tile square, so the fog shows on screen. */
 const SIGHT_RADIUS = 7.5;
 const STEP_MS = 200;
+/**
+ * Every boss blow on the player's bodies is this much harder than its script's figure: raised 30% once the bosses kept
+ * to the game's kits (game ranges, no dashes they don't have, bush sight), which made them easier.
+ */
+const BOSS_DAMAGE = 1.3;
 /** How dark the shadow under a body's feet is. */
 const FOOT_ALPHA = 0.32;
 /** Seconds per breath for creatures standing still. */
@@ -312,6 +317,8 @@ export class Game {
   /** Game time until which the player's dash makes it untouchable, and until which it is stunned. */
   private dodgeUntil = 0;
   private stunnedUntil = 0;
+  /** Each of the player's bodies' bush cluster (-1 off bushes) and since when, in fight time, it has stood in it. */
+  private bushTime = new Map<Unit, { bush: number; since: number }>();
   /** Camera kick in tiles, decaying. */
   private kick = 0;
   /** Removed foes fading out, and channel rings at foes' feet. */
@@ -2186,6 +2193,7 @@ export class Game {
   private updateBoss(dt: number) {
     const level = this.level, boss = level.boss, live = !this.paused && !this.dead && !this.busy && !this.bossFrozen;
     if (live) this.fightTime += dt;
+    this.trackBushes();
     level.telegraphs.update(this.fightTime);
     if (boss && live) {
       const arena = this.arenaFor(level);
@@ -2226,7 +2234,7 @@ export class Game {
       world: level.world,
       get ctx() { return game.effectContext; },
       telegraphs: level.telegraphs,
-      targets: () => game.targets(),
+      targets: viewer => (viewer ? game.targets().filter(t => sees(level.world, viewer, t)) : game.targets()),
       spawn: (sprite, tile, maxHealth, kind = 'boss', label = '') => {
         const e = level.world.add({ sprite, x: tile.x, y: tile.y });
         const foe = new Foe(e, maxHealth, kind, label), u = game.addUnit(sprite, tile.x, tile.y, false, e, level);
@@ -2284,18 +2292,41 @@ export class Game {
   /** The player's bodies as a boss sees them; none while dead. */
   private targets(): Target[] {
     if (this.dead) return [];
-    const list: Target[] = [{ tile: this.tile, hp: this.health(this.player).hp, dashing: this.time < this.dodgeUntil, partner: false }];
+    const body = (u: Unit, tile: Point, partner: boolean): Target => {
+      const b = this.bushTime.get(u);
+      return { tile, hp: this.health(u).hp, dashing: this.time < this.dodgeUntil, partner, bush: b?.bush ?? -1, hidden: this.hiddenInBush(u) };
+    };
+    const list = [body(this.player, this.tile, false)];
     const f = this.partner;
-    if (f) list.push({ tile: f.tile, hp: this.health(f.unit).hp, dashing: this.time < this.dodgeUntil, partner: true });
+    if (f) list.push(body(f.unit, f.tile, true));
     return list;
   }
 
-  /** A boss's blow on one of the player's bodies: `damage` of a 1000-health champion, scaled to this one's base health. */
+  /** Keeps each body's time in its bush cluster: a step into another cluster, or off bushes, starts it again. */
+  private trackBushes() {
+    const bodies: [Unit, Point][] = [[this.player, this.tile]];
+    if (this.partner) bodies.push([this.partner.unit, this.partner.tile]);
+    for (const [u, tile] of bodies) {
+      const bush = bushCluster(this.level.world, tile), b = this.bushTime.get(u);
+      if (!b || b.bush !== bush) this.bushTime.set(u, { bush, since: this.fightTime });
+    }
+  }
+
+  /** In one bush cluster long enough that a boss body outside it can't see it. */
+  private hiddenInBush(u: Unit) {
+    const b = this.bushTime.get(u);
+    return !!b && b.bush >= 0 && this.fightTime - b.since >= BUSH_HIDE;
+  }
+
+  /**
+   * A boss's blow on one of the player's bodies: `damage` of a 1000-health champion (times BOSS_DAMAGE), scaled to this
+   * one's base health.
+   */
   private hurtBody(u: Unit, damage: number, by: Foe, stun = 0) {
     if (this.dead || this.beaming) return;
     const name = u === this.player ? this.sprite : champion(this.champ)!.partner!;
     this.hits.set(u, this.time);
-    this.hurt(u, (damage * 1000) / BASE_HEALTH[name]);
+    this.hurt(u, (damage * BOSS_DAMAGE * 1000) / BASE_HEALTH[name]);
     this.kick = Math.max(this.kick, 0.03 + damage * 0.25);
     if (stun > 0 && this.champ !== 'Marcella') {
       // Marcella is immune to stuns, as in the game.
@@ -2387,6 +2418,9 @@ export class Game {
     // In a dark room the light map draws the fighters' footing with their cast shadows, on the art's grid: the
     // day's soft blob gives way to it as night falls.
     const dark = this.level.room?.darkness?.() ?? 0;
+    // Hidden in a bush from a boss fighting: drawn faint, as an unseen foe is, though never gone.
+    const fight = this.level.boss?.started && !this.level.boss.defeated;
+    if (!this.beaming) for (const u of this.champions()) u.sprite.alpha += ((fight && this.hiddenInBush(u) ? 0.5 : 1) - u.sprite.alpha) * 0.18;
     for (const u of this.champions()) u.shadow.alpha = u.sprite.alpha * (1 - dark);
     for (const u of this.units) if (u.foe) u.shadow.alpha = u.sprite.alpha * (1 - dark);
   }

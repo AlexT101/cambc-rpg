@@ -356,8 +356,8 @@ export const BASALT = [0x77748a, 0x4a4856, 0x33313c, 0x25232c, 0x19181f, 0x100f1
 
 /**
  * A cat sitting upright, in polished black stone, front on: ears up, front legs together, haunches round either side,
- * a pink gem at its throat and two for eyes. For BattleCats, who kept every gem their Prism carried, and whose
- * Marcella waited in the dark, seen only by her eyes. At the room's 25 art pixels a tile, lit from above (the shaft).
+ * a pink gem at its throat and two for eyes. For BattleCats, who kept every gem their Prism carried. At the room's 25
+ * art pixels a tile, lit from above (the shaft).
  * Returns the gems' pixels too, which light themselves.
  */
 export function catStatue(tail = true): Statue & { eyes: [number, number][]; gem: [number, number] } {

@@ -40,8 +40,6 @@ const CLUSTER = { gem: { rx: 1.7, ry: 1.15, alpha: 0.5, color: 0xff6fdc }, gold:
 const SHAFT_POWER = 0.95, SHAFT_R = 3.4, BEAM_ALPHA = 0.11;
 /** The floor's foreshortening under the shaft: its pool's and the beam's footprint's height over width. */
 const SHAFT_FLAT = 0.8;
-/** Light on a tile under which a body standing there can't be made out. */
-export const DARK = 0.3;
 /** Seconds rubble lies before it crumbles; a rock's fall at the end of its warning. */
 const RUBBLE_LIFE = 12, FALL = 0.22;
 /** The tile left clear under the shaft, where the memento of the fight stands. */
@@ -54,12 +52,8 @@ const PRIZE_AFTER = 6.2, PRIZE_LEAD = 1, PRIZE_FALL = 0.55, PRIZE_HEIGHT = 8;
 
 export interface CaveScene extends RoomScene {
   readonly plan: Plan;
-  /** Light on a tile now: under DARK it hides what stands there. */
-  lux(x: number, y: number): number;
   /** Prism's gems, glowing round her: where (world pixels) and how strongly, 0 to 1. */
   glow(at: { x: number; y: number } | null, strength: number): void;
-  /** A pair of eyes in the dark at a world point, or none. */
-  eyes(at: { x: number; y: number } | null): void;
   /** Rock comes down on a tile in `seconds`: its shadow gathers, then it lands; `stay` leaves a heap that blocks walking and sight. */
   rock(tile: Pt, seconds: number, stay: boolean): void;
   /** The roof shakes: dust and grit fall all over. */
@@ -89,7 +83,7 @@ const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 function bakeWash(art: CaveArt, lights: Light[]): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = AW; c.height = AH;
-  // Read back more than once (the light per tile, the night's overlay): kept on the CPU, where readbacks are cheap.
+  // Read back for the night's overlay: kept on the CPU, where readbacks are cheap.
   const ctx = c.getContext('2d', { willReadFrequently: true })!, img = ctx.createImageData(AW, AH), d = img.data, steps = 22;
   // A light reaches no pixel further from it across than its reach, as a distance is no less than that.
   const near = Array.from({ length: AW }, (_, px) => lights.filter(l => Math.abs(l.x - px) <= l.reach));
@@ -289,20 +283,6 @@ export function buildCave(ctx: RoomContext): CaveScene {
   prismLamp.pool.alpha = 0;
   let glowAt: { x: number; y: number } | null = null, glowPower = 0, glowShown = 0;
 
-  // The light per tile, for what the dark hides: the baked lights and ambient at the tile's middle, read once.
-  const staticLux = new Float32Array(W * H);
-  {
-    const d = wash.getContext('2d')!.getImageData(0, 0, AW, AH).data;
-    for (let ty = 0; ty < H; ty++) for (let tx = 0; tx < W; tx++) {
-      let sum = 0, n = 0;
-      for (let j = 6; j < P; j += 6) for (let i = 4; i < P; i += 6) {
-        const k = (((ty * P + j) * AW) + tx * P + i) * 4;
-        sum += Math.max(d[k], d[k + 1], d[k + 2]) / 255; n++;
-      }
-      staticLux[ty * W + tx] = sum / n;
-    }
-  }
-
   const effects = new Container();
   over.addChild(night.overlay, night.effects, effects);
   // The shaft itself, over the dark, from the roof's break down onto its pool; dust turning in it.
@@ -348,20 +328,6 @@ export function buildCave(ctx: RoomContext): CaveScene {
     }
   };
   const heapTex = [0, 1, 2].map(k => rubble(90 + k).texture());
-
-  // Eyes in the dark: two art pixels each, hot in their middles, in a faint glow of their own.
-  const eyeTex = pixelTexture(6, 1, img => { for (const [x, c] of [[0, 0xd9893c], [1, 0xffdc8a], [4, 0xffdc8a], [5, 0xd9893c]] as const) setPixel(img, x, 0, c); });
-  const eyeSprite = new Sprite(eyeTex), eyeGlow = new Sprite(glowTexture(7, 3, 3, 1.2));
-  eyeSprite.anchor.set(0.5, 0.5);
-  eyeSprite.scale.set(PX);
-  eyeSprite.alpha = 0;
-  eyeGlow.anchor.set(0.5);
-  eyeGlow.scale.set(PX);
-  eyeGlow.tint = 0xffa040;
-  eyeGlow.blendMode = 'add';
-  eyeGlow.alpha = 0;
-  effects.addChild(eyeGlow, eyeSprite);
-  let eyesAt: { x: number; y: number } | null = null, eyePos = { x: 0, y: 0 }, eyesShown = 0, blinkAt = 0;
 
   // ------------------------------------------------ the memento
   // A cat in black stone falls down the shaft onto the floor under it once BattleCats are beaten: grit trickles down
@@ -411,7 +377,6 @@ export function buildCave(ctx: RoomContext): CaveScene {
     heaps.clear();
     for (const f of falls) { f.shade.destroy(); f.rock.destroy(); }
     falls.length = 0;
-    eyesAt = null;
     glowAt = null;
     glowPower = 0;
   };
@@ -430,17 +395,7 @@ export function buildCave(ctx: RoomContext): CaveScene {
     fighterFilter: () => (lit ? night.lift : null),
     darkness: () => (lit ? night.level : 0),
     sight: true,
-    lux(x, y) {
-      let v = staticLux[y * W + x] ?? 0;
-      for (const c of clusterLights) {
-        const d = Math.hypot(c.t.x - x, (c.t.y - y) * 1.3);
-        v += c.on * CLUSTER[c.kind].alpha * Math.max(0, 1 - d / (CLUSTER[c.kind].rx + 0.5));
-      }
-      if (glowAt) v += glowShown * 0.9 * Math.max(0, 1 - Math.hypot(glowAt.x / B - 0.5 - x, glowAt.y / B - 0.7 - y) / 3);
-      return v;
-    },
     glow(at, strength) { glowAt = at; glowPower = strength; },
-    eyes(at) { eyesAt = at; },
     rock(tile, seconds, stay) {
       const shade = new Sprite(rockShadeTex);
       shade.anchor.set(0.5);
@@ -736,19 +691,6 @@ export function buildCave(ctx: RoomContext): CaveScene {
           live.push({ s, frames: glint.gem, age: 0 });
         }
       }
-
-      // Eyes: they ease after the body, and blink now and then.
-      if (eyesAt) {
-        if (eyesShown <= 0.01) eyePos = { ...eyesAt };
-        else { const k = Math.min(1, dt * 10); eyePos.x += (eyesAt.x - eyePos.x) * k; eyePos.y += (eyesAt.y - eyePos.y) * k; }
-        eyeSprite.position.set(Math.round(eyePos.x / PX) * PX, Math.round(eyePos.y / PX) * PX);
-        eyeGlow.position.copyFrom(eyeSprite.position);
-      }
-      if (time > blinkAt + 0.16) blinkAt = time + 2 + hash(Math.floor(time), 9, 4) * 3;
-      const open = time >= blinkAt && time < blinkAt + 0.16 ? 0 : 1;
-      eyesShown += ((eyesAt ? 1 : 0) - eyesShown) * Math.min(1, dt * 4);
-      eyeSprite.alpha = 0.9 * eyesShown * open;
-      eyeGlow.alpha = 0.22 * eyesShown * open;
     },
   };
   console.debug(`cave painted in ${Math.round(performance.now() - t0)} ms`);

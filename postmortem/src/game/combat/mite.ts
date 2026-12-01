@@ -1,23 +1,31 @@
 import type { Origin, Point } from '../effects';
 import { rythSkyBeams, vesperFeather } from '../spells';
-import { cheb, dashTarget, freeAround, pickOne, stepToward, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
+import { cheb, dashTarget, freeAround, pickOne, stepToward, Timers, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
 import { DANGER, lineTiles, squareTiles, type Telegraph } from './telegraph';
 
 /**
  * Mite, our grand-final opponent, as its Vesper Vale: the body that took its gold and made its kills. Its habits
  * are the ones we read off its replays:
- * - it retreats below 0.4 health and recalls, and any damage cancels a recall, as in the game;
+ * - it retreats below 0.4 health (a dash, then on foot) and recalls, and any damage cancels a recall, as in the game;
  * - Vesper is its gold sink: gold appears on the floor, and each one it reaches is a Greed stack, hitting harder;
- * - it shoots the player's body with the lowest health (Cassi or Issac), and dashes and resets for a double shot;
- * - two lives: the grand final, then the bracket reset, fought at night, where its crew joins from the stands.
+ * - it shoots the player's body with the lowest health (Cassi or Issac) at Vesper's range of 3, and dashes and resets
+ *   for a double shot;
+ * - two lives: the grand final, then the bracket reset, fought at night, where its crew's Ryth comes down onto the
+ *   floor: it walks, strikes and resets for a second blow, and drops Sky Beams (the 3x3 stun) within 4.
  */
 
 /** Its health per life, in the game's damage units: about half a minute of a champion's blows each. */
 const LIFE = 1600;
+/** Ryth's health, in the same units: its base, scaled less than Mite's, as it is the lesser threat. */
+const RYTH = 1200 * 1.2;
 /** Damage, as a share of a 1000-health champion. */
-const FEATHER = 0.07, FAN = 0.12, DOUBLE = 0.08, SKY = 0.1;
+const FEATHER = 0.07, FAN = 0.12, DOUBLE = 0.08, SKY = 0.1, RYTH_HIT = 0.07;
 /** Seconds. */
 const STEP = 0.26, RECALL = 5 * 0.75, CAPTURE = 1, STUN = 1, STUN_IMMUNE = 4;
+/** Seconds: Ryth's step, and its spells' cooldown (8 rounds). */
+const RYTH_STEP = 0.32, SPELL_CD = 8 * 0.75;
+/** Vesper's basic attack range, and her spells'. */
+const RANGE = 3;
 const GREED_MAX = 3, GREED_DAMAGE = 0.25;
 /** Feathers fly this long; a warning lands this long before its strike. */
 const FLIGHT = 0.3;
@@ -42,7 +50,11 @@ export class Mite implements Boss {
   private timers: { at: number; epoch: number; fn: () => void }[] = [];
   private busyUntil = 0;
   private nextStep = 0;
-  private ready = { feather: 0, fan: 0, dash: 0, gold: 0, sky: 0 };
+  private ready = { feather: 0, fan: 0, dash: 0, gold: 0, sky: 0, reset: 0 };
+  /** Ryth's own pending moves and pace, apart from Mite's: a stun on one doesn't call off the other's. */
+  private crewTimers = new Timers();
+  private crewBusy = 0;
+  private crewStep = 0;
 
   /** `home`: where it waits and recalls to, at the floor's far end; `entry`: the player's way in. */
   constructor(arena: Arena, private home: Point, private entry: Point) {
@@ -57,7 +69,7 @@ export class Mite implements Boss {
     this.started = true;
     this.state = 'fight';
     const t = arena.time;
-    this.ready = { feather: t + 0.8, fan: t + 3, dash: t + 6, gold: t + 5, sky: t + 4 };
+    this.ready = { feather: t + 0.8, fan: t + 3, dash: t + 6, gold: t + 5, sky: t + 4, reset: t };
     arena.crowd('roar');
   }
 
@@ -71,9 +83,9 @@ export class Mite implements Boss {
   private later(delay: number, fn: () => void, time: number) { this.timers.push({ at: time + delay, epoch: this.epoch, fn }); }
   private interrupt(arena: Arena) { this.epoch++; arena.telegraphs.cancel(this.mite, arena.time); this.busyUntil = arena.time; }
 
-  /** The body it hunts: the lowest health in reach, as Mite's basic attacks pick. */
+  /** The body it hunts: the lowest health it can see, as Mite's basic attacks pick. */
   private target(arena: Arena): Target | null {
-    const ts = arena.targets();
+    const ts = arena.targets(this.mite);
     if (!ts.length) return null;
     return ts.reduce((a, b) => (b.hp < a.hp - 1e-6 ? b : a));
   }
@@ -85,7 +97,9 @@ export class Mite implements Boss {
       if (t.epoch !== this.epoch) { this.timers.splice(i--, 1); continue; }
       if (time >= t.at) { this.timers.splice(i--, 1); t.fn(); }
     }
+    this.crewTimers.run(time);
     if (!this.started) return;
+    if (this.state !== 'down' && this.state !== 'won' && this.state !== 'waiting') this.crewTurn(arena);
     const target = this.target(arena);
     if (target && m.tile.x !== target.tile.x && !m.motion) m.facing = Math.sign(target.tile.x - m.tile.x);
     switch (this.state) {
@@ -106,11 +120,9 @@ export class Mite implements Boss {
       }
     }
     if (m.stunned(time) || !target) return;
-    // The crew in the stands keeps casting through anything Mite does.
-    if (this.grandFinal && this.crew && time >= this.ready.sky) this.skyBeams(arena, target);
     if (time < this.busyUntil) return;
     this.special(arena, target) || this.walk(arena, target);
-    if (time >= this.ready.feather && cheb(m.tile, target.tile) <= 5 && time >= this.busyUntil) {
+    if (time >= this.ready.feather && cheb(m.tile, target.tile) <= RANGE && time >= this.busyUntil) {
       this.ready.feather = time + (this.grandFinal ? 0.9 : 1.15);
       this.feather(arena, target.tile, FEATHER, 0.55);
     }
@@ -136,7 +148,7 @@ export class Mite implements Boss {
       this.fan(arena, target);
       return true;
     }
-    if (time >= this.ready.dash && d <= 6) {
+    if (time >= this.ready.dash && d <= RANGE + 1) {
       this.ready.dash = time + 7.5 * quick;
       this.doubleTap(arena);
       return true;
@@ -153,8 +165,8 @@ export class Mite implements Boss {
     if (this.gold && !this.gold.dead) to = stepToward(arena, m.tile, this.gold.tile, 1);
     else {
       const d = cheb(m.tile, target.tile);
-      if (d > 4) to = stepToward(arena, m.tile, target.tile, 4);
-      else if (d < 3) {
+      if (d > RANGE) to = stepToward(arena, m.tile, target.tile, RANGE);
+      else if (d < RANGE) {
         // Backs off to the free neighbour farthest from the target, keeping off the walls' edge where it can.
         let best = -1;
         for (const p of freeAround(arena, m.tile, 1)) {
@@ -206,18 +218,78 @@ export class Mite implements Boss {
     const to = dashTarget(arena, m.tile, aim);
     if (to) arena.move(m, to, 0.09, true);
     this.busyUntil = time + 1.3;
-    this.later(0.12, () => { const a = this.target(arena); if (a) this.feather(arena, a.tile, DOUBLE, 0.45); }, time);
-    this.later(0.55, () => { const a = this.target(arena); if (a) this.feather(arena, a.tile, DOUBLE, 0.4); }, time);
+    // Each shot only at a body in reach, as a basic attack is.
+    const shoot = (windup: number) => { const a = this.target(arena); if (a && cheb(m.tile, a.tile) <= RANGE) this.feather(arena, a.tile, DOUBLE, windup); };
+    this.later(0.12, () => shoot(0.45), time);
+    this.later(0.55, () => shoot(0.4), time);
   }
 
-  /** Its crew's Ryth, in the loge: Sky Beams on the target's square, stunning. */
+  // ------------------------------------------------------------------ Ryth
+
+  /** Its crew's Ryth, on the floor for the reset: Sky Beams within 4, blows up close, and steps toward the nearest body. */
+  private crewTurn(arena: Arena) {
+    const c = this.crew, time = arena.time;
+    if (!c || c.dead || c.stunned(time) || time < this.crewBusy) return;
+    let t: Target | null = null, d = Infinity;
+    for (const b of arena.targets(c)) { const e = cheb(b.tile, c.tile); if (e < d) { d = e; t = b; } }
+    if (t && t.tile.x !== c.tile.x && !c.motion) c.facing = Math.sign(t.tile.x - c.tile.x);
+    if (!t) return;
+    if (time >= this.ready.sky && d <= 4) { this.skyBeams(arena, t); return; }
+    if (d === 1) { this.crewBlows(arena, t); return; }
+    if (c.motion || time < this.crewStep) return;
+    this.crewStep = time + RYTH_STEP;
+    const next = stepToward(arena, c.tile, t.tile, 1);
+    if (next) arena.move(c, next, RYTH_STEP);
+  }
+
+  /** Sky Beams on the target's square, stunning: a ground spell, so it excludes walking, and Ryth plants for it. */
   private skyBeams(arena: Arena, target: Target) {
-    const time = arena.time, c = this.crew!;
-    this.ready.sky = time + 5.5;
+    const time = arena.time, c = this.crew!, windup = 1.1;
+    this.ready.sky = time + SPELL_CD;
+    this.crewBusy = time + windup + 0.3;
     const tiles = squareTiles(target.tile, 1).filter(p => arena.world.isLand(p.x, p.y) && !arena.world.isWall(p.x, p.y));
-    const windup = 1.1;
     arena.telegraphs.add({ tiles, from: time, at: time + windup, color: DANGER, owner: c, onStrike: () => arena.strike(tiles, SKY, c, 1.1) });
-    this.later(windup - 0.15, () => arena.play(rythSkyBeams(arena.ctx, arena.centre(c), tiles)), time);
+    this.crewTimers.add(c, time + windup - 0.15, () => arena.play(rythSkyBeams(arena.ctx, arena.centre(c), tiles)));
+  }
+
+  /** A blow at the body beside it; with its attack reset ready, a second straight after. */
+  private crewBlows(arena: Arena, t: Target) {
+    const time = arena.time, c = this.crew!, reset = time >= this.ready.reset;
+    this.crewBusy = time + (reset ? 1.6 : 0.95);
+    this.crewBlow(arena, t.tile);
+    if (!reset) return;
+    this.ready.reset = time + SPELL_CD;
+    this.crewTimers.add(c, time + 0.65, () => {
+      const n = arena.targets(c).find(b => cheb(b.tile, c.tile) === 1);
+      if (n) this.crewBlow(arena, n.tile);
+    });
+  }
+
+  private crewBlow(arena: Arena, tile: Point) {
+    const time = arena.time, c = this.crew!, windup = 0.5;
+    arena.telegraphs.add({ tiles: [tile], from: time, at: time + windup, color: DANGER, owner: c, onStrike: () => arena.strike([tile], RYTH_HIT, c) });
+    this.crewTimers.add(c, time + windup - 0.09, () => arena.lunge(c, tile));
+  }
+
+  /** Ryth hit: a stun calls off its moves; at 0 it leaves the floor, and Mite fights on alone. */
+  private crewHit(arena: Arena, c: Foe, stun: boolean) {
+    const time = arena.time;
+    if (c.hp <= 0) {
+      this.crewTimers.cancel();
+      arena.remove(c);
+      this.crew = null;
+      arena.banner('Ryth down', 'Mite fights on');
+      arena.crowd('cheer');
+      arena.shake(0.1);
+      return;
+    }
+    if (stun && time >= c.stunImmuneUntil) {
+      this.crewTimers.cancel(c);
+      arena.telegraphs.cancel(c, time);
+      this.crewBusy = time;
+      c.stunnedUntil = time + STUN;
+      c.stunImmuneUntil = time + STUN + STUN_IMMUNE;
+    }
   }
 
   // ------------------------------------------------------------------ gold
@@ -251,17 +323,15 @@ export class Mite implements Boss {
       }
       return;
     }
+    if (foe === this.crew) { if (this.state !== 'won') this.crewHit(arena, foe, stun); return; }
     if (foe !== this.mite || this.state === 'down' || this.state === 'won') return;
     const m = this.mite;
     if (m.hp <= 0) { this.knockout(arena); return; }
     if (this.state === 'recall') {
-      // Damage cancels a recall: a flinch, and an opening.
+      // Damage cancels a recall, as in the game; a stun with it lands as any would.
       m.channel = null;
       this.state = 'fight';
-      m.stunnedUntil = time + STUN;
-      m.stunImmuneUntil = time + STUN + STUN_IMMUNE;
       arena.crowd('cheer');
-      return;
     }
     if (stun && time >= m.stunImmuneUntil && this.state !== 'retreat') {
       // A stun interrupts what it was winding up.
@@ -273,24 +343,27 @@ export class Mite implements Boss {
     if (m.hp < 0.4 && !this.recalled && (this.state === 'fight' || this.state === 'capture')) this.retreat(arena);
   }
 
-  /** Two dashes away from the target, then the recall's channel. */
+  /** Away from the target, by its one dash if ready and then on foot, then the recall's channel. */
   private retreat(arena: Arena) {
-    const m = this.mite;
+    const m = this.mite, time = arena.time;
     this.recalled = true;
     this.interrupt(arena);
     m.channel = null;
     this.state = 'retreat';
-    const away = () => {
+    const aim = () => {
       const t = this.target(arena);
-      if (!t) return;
-      const aim = { x: m.tile.x + Math.sign(m.tile.x - t.tile.x) * 3, y: m.tile.y + Math.sign(m.tile.y - t.tile.y || 1) * 3 };
-      const to = dashTarget(arena, m.tile, aim);
-      if (to) arena.move(m, to, 0.09, true);
+      return t && { x: m.tile.x + Math.sign(m.tile.x - t.tile.x) * 3, y: m.tile.y + Math.sign(m.tile.y - t.tile.y || 1) * 3 };
     };
-    const time = arena.time;
-    away();
-    this.later(0.35, away, time);
-    this.later(0.7, away, time);
+    const step = () => {
+      const a = aim(), best = a && freeAround(arena, m.tile, 1).sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y))[0];
+      if (best && !m.motion) arena.move(m, best, STEP);
+    };
+    if (time >= this.ready.dash) {
+      const a = aim(), to = a && dashTarget(arena, m.tile, a);
+      if (to) { arena.move(m, to, 0.09, true); this.ready.dash = time + 7.5; }
+    } else step();
+    this.later(0.35, step, time);
+    this.later(0.7, step, time);
     this.later(1.0, () => {
       this.state = 'recall';
       m.channel = { from: arena.time, until: arena.time + RECALL, color: 0xffffff };
@@ -343,16 +416,19 @@ export class Mite implements Boss {
       this.recalled = false;
       this.state = 'fight';
       const t = arena.time;
-      this.ready = { feather: t + 0.6, fan: t + 2, dash: t + 4, gold: t + 4, sky: t + 2.5 };
-      // Its crew's Ryth takes the loge for the reset, up in the stands over the floor's far end.
-      if (!this.crew) {
-        this.crew = arena.spawn('ryth', { x: this.home.x, y: this.home.y - 3 }, 1, 'prop');
-        this.crew.invulnerable = true;
-        this.crew.facing = 1;
-        this.foes.push(this.crew);
-      }
+      this.ready = { feather: t + 0.6, fan: t + 2, dash: t + 4, gold: t + 4, sky: t + 2.5, reset: t };
       const away = pickOne(freeAround(arena, this.home, 3).filter(p => p.y > this.home.y + 1));
       if (away) arena.place(m, away);
+      // Its crew's Ryth comes onto the floor for the reset, beside Mite at its end.
+      if (!this.crew) {
+        const at = m.tile, spot = pickOne(freeAround(arena, at, 3).filter(p => cheb(p, at) >= 2));
+        if (spot) {
+          this.crew = arena.spawn('ryth', spot, RYTH, 'boss', 'Ryth');
+          this.crew.facing = 1;
+          this.crewBusy = t + 0.8;
+          this.foes.push(this.crew);
+        }
+      }
       arena.crowd('roar');
     }, time);
   }
@@ -360,6 +436,7 @@ export class Mite implements Boss {
   dispose(arena: Arena) {
     this.epoch++;
     this.timers = [];
+    this.crewTimers.cancel();
     for (const f of [this.mite, this.crew, this.gold]) if (f && !f.dead) arena.remove(f);
   }
 }

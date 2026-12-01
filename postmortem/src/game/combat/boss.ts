@@ -41,8 +41,17 @@ export class Foe {
   stunned(time: number) { return time < this.stunnedUntil; }
 }
 
-/** One of the player's bodies, as a boss sees it. */
-export interface Target { tile: Point; hp: number; dashing: boolean; partner: boolean }
+/**
+ * One of the player's bodies, as a boss sees it. `bush` is the bush cluster it stands in (-1 off bushes); `hidden`, that
+ * it has stood in that cluster BUSH_HIDE or longer, so only a body in the same cluster sees it.
+ */
+export interface Target { tile: Point; hp: number; dashing: boolean; partner: boolean; bush: number; hidden: boolean }
+
+/**
+ * Seconds a body stands in one bush cluster before it can't be seen from outside it: the game hides it at once, but a
+ * moment's grace lets a body be seen going in.
+ */
+export const BUSH_HIDE = 2;
 
 /** What the HUD shows of a boss: its name, its health, its lives left, and any stacks it holds. */
 export interface BossBar {
@@ -63,7 +72,8 @@ export interface Arena {
   readonly world: World;
   readonly ctx: EffectContext;
   readonly telegraphs: Telegraphs;
-  targets(): Target[];
+  /** The player's bodies; with a `viewer`, only those it can see (a hidden one only from inside its bush cluster). */
+  targets(viewer?: Foe): Target[];
   /** Adds a foe on a free tile. */
   spawn(sprite: string, tile: Point, maxHealth: number, kind?: 'boss' | 'prop', label?: string): Foe;
   remove(foe: Foe): void;
@@ -152,6 +162,40 @@ export class Timers {
 }
 
 export const cheb = (a: Point, b: Point) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+
+/** Each world's bush clusters, labelled once: bushes never change once planted. */
+const clusters = new WeakMap<World, Int32Array>();
+
+/** The bush cluster a tile is in, edge-connected as the game clusters bushes (diagonal ones are apart), or -1 off bushes. */
+export function bushCluster(world: World, p: Point): number {
+  if (!world.isBush(p.x, p.y)) return -1;
+  let labels = clusters.get(world);
+  if (!labels) {
+    const w = world.width, h = world.height;
+    labels = new Int32Array(w * h).fill(-1);
+    let next = 0;
+    for (let i = 0; i < w * h; i++) {
+      if (labels[i] >= 0 || !world.isBush(i % w, (i / w) | 0)) continue;
+      labels[i] = next;
+      const queue = [i];
+      for (let k = 0; k < queue.length; k++) {
+        const j = queue[k], x = j % w, y = (j / w) | 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, ny = y + dy, n = ny * w + nx;
+          if (!world.inBounds(nx, ny) || labels[n] >= 0 || !world.isBush(nx, ny)) continue;
+          labels[n] = next;
+          queue.push(n);
+        }
+      }
+      next++;
+    }
+    clusters.set(world, labels);
+  }
+  return labels[p.y * world.width + p.x];
+}
+
+/** Whether a boss body sees a target: always, unless it is hidden in a bush cluster the body isn't standing in. */
+export const sees = (world: World, viewer: Foe, t: Target) => !t.hidden || bushCluster(world, viewer.tile) === t.bush;
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 

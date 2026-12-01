@@ -55,7 +55,6 @@ export interface AbilityState { id: string; name: string; input: string; icon: I
 
 type Input = Pick<AbilityBase, 'button' | 'key' | 'input'>;
 const RCLICK: Input = { button: 2, input: 'R-Click' }, Q: Input = { key: 'q', input: 'Q' }, E: Input = { key: 'e', input: 'E' };
-const SPACE: Input = { key: ' ', input: 'Space' };
 const SPELL_COOLDOWN = COOLDOWN_STEPS * ROUND;
 /** Each champion's icon row, by sprite, in the visualiser's order; its two spells are columns 1 and 2. */
 export const ROW: Record<string, number> = {
@@ -63,8 +62,6 @@ export const ROW: Record<string, number> = {
 };
 
 const dash = (input: Input, icon: IconCell, slam = false): DashAbility => ({ id: 'dash', name: 'Dash', ...input, icon, cooldown: 4, range: 2, kind: 'dash', slam });
-/** For champions the game gives no dash: on Space, with the action bar's move icon. */
-const DASH = dash(SPACE, { row: 0, column: 2 });
 const ownDash = (sprite: string, input: Input, slam = false) => dash(input, { row: ROW[sprite], column: 2 }, slam);
 
 type Spell = Omit<GroundAbility, keyof AbilityBase> | Omit<UnitAbility, keyof AbilityBase> | Omit<SelfAbility, keyof AbilityBase>;
@@ -97,32 +94,30 @@ const WILLOW_HEAL = ofHealth('willow', 3), VARG_SHIELD = ofHealth('varg', 2.5), 
  * or signature spell first. Willow's heal, which takes an ally in the game, heals herself.
  */
 const ABILITIES: Record<string, Ability[]> = {
-  ryth: [MELEE, spell('ryth', 0, RCLICK, 'Sky Beams', ground(rythSkyBeams, true)), reset('ryth', 1, Q), DASH],
+  ryth: [MELEE, spell('ryth', 0, RCLICK, 'Sky Beams', ground(rythSkyBeams, true)), reset('ryth', 1, Q)],
   xayah: [attack(vesperFeather), reset('xayah', 0, RCLICK), ownDash('xayah', Q)],
   prism: [
     attack(prismBolt),
     { id: 'barrage', name: 'Barrage', ...RCLICK, icon: { row: 7, column: 2 }, cooldown: SPELL_COOLDOWN, range: 4, kind: 'ground', radius: 1, effect: prismBarrage },
     spell('prism', 0, Q, 'Prism Beam', unit(true, true, prismBeam)),
-    DASH,
   ],
-  stella: [attack(stellarStars), spell('stella', 1, RCLICK, 'Star Shower', ground(stellarShower)), spell('stella', 0, Q, 'Stellar Beam', unit(true, false, stellarBeam)), DASH],
+  stella: [attack(stellarStars), spell('stella', 1, RCLICK, 'Star Shower', ground(stellarShower)), spell('stella', 0, Q, 'Stellar Beam', unit(true, false, stellarBeam))],
   vendetta: [MELEE, reset('vendetta', 0, RCLICK), ownDash('vendetta', Q)],
-  marcella: [MELEE, spell('marcella', 1, RCLICK, 'Slash', unit(true, false, castSlash)), reset('marcella', 0, Q, true), DASH],
-  tavi: [attack(taviArrow), spell('tavi', 1, RCLICK, 'Sleep Arrow', unit(true, true, taviSleepArrow)), reset('tavi', 0, Q), DASH],
-  willow: [attack(willowWisps), spell('willow', 0, RCLICK, 'Heal', { ...self(healMotes), heal: WILLOW_HEAL }), reset('willow', 1, Q), DASH],
+  marcella: [MELEE, spell('marcella', 1, RCLICK, 'Slash', unit(true, false, castSlash)), reset('marcella', 0, Q, true)],
+  tavi: [attack(taviArrow), spell('tavi', 1, RCLICK, 'Sleep Arrow', unit(true, true, taviSleepArrow)), reset('tavi', 0, Q)],
+  willow: [attack(willowWisps), spell('willow', 0, RCLICK, 'Heal', { ...self(healMotes), heal: WILLOW_HEAL }), reset('willow', 1, Q)],
   ren: [MELEE, spell('ren', 0, RCLICK, 'Slash', unit(true, true, castSlash)), ownDash('ren', Q)],
-  varg: [attack(undefined, true), reset('varg', 0, RCLICK), spell('varg', 1, Q, 'Shield', shield(VARG_SHIELD)), DASH],
+  varg: [attack(undefined, true), reset('varg', 0, RCLICK), spell('varg', 1, Q, 'Shield', shield(VARG_SHIELD))],
   'heart-of-ruin-sprite': [MELEE, ownDash('heart-of-ruin-sprite', RCLICK, true), spell('heart-of-ruin-sprite', 0, Q, 'Shield', shield(RUIN_SHIELD))],
   // Issac walks behind Cassi, so of his kit (attack reset, dash) only the reset is his own to cast.
   cassi: [
     attack(cassiPurpleBlast),
     spell('cassi', 0, RCLICK, 'Blue Blast', unit(true, false, cassiBlueBlast)),
     spell('cassi', 1, Q, 'Stun Wave', unit(false, true, cassiStunWave)),
-    DASH,
     spell('issac', 0, E, "Issac's Reset", { ...self(resetFists, true), resets: true }),
   ],
 };
 
 export function abilitiesFor(champion: string): Ability[] {
-  return ABILITIES[champion] ?? [DASH];
+  return ABILITIES[champion] ?? [];
 }

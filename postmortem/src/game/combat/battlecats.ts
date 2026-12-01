@@ -1,8 +1,8 @@
 import { prismBarrage, type Origin, type Point } from '../effects';
 import { B } from '../foliage';
-import { DARK, type CaveScene } from '../rooms/cave';
+import type { CaveScene } from '../rooms/cave';
 import { castSlash, prismBeam, prismBolt, ruinSlam } from '../spells';
-import { cheb, dashable, dashTarget, freeAround, stepToward, Timers, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
+import { cheb, dashable, freeAround, stepToward, Timers, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
 import { DANGER, lineTiles, squareTiles } from './telegraph';
 
 /**
@@ -10,12 +10,15 @@ import { DANGER, lineTiles, squareTiles } from './telegraph';
  * bank. Their habits:
  * - Prism keeps every share she mines and banks only when her bag covers the whole goal, escorted: if a bank
  *   completes, they have won. Damage doesn't stop it; a stun does, and the gems stay carried. Each gem is +1.5 Focus,
- *   so she hits harder as her bag fills. Her basic attacks go to the lowest health, her spells to the nearest body, and
- *   her beam needs a clear line, so pillars and rubble are cover;
+ *   so she hits harder as her bag fills. Her basic attacks (range 3) go to the lowest health, her spells (range 4) to
+ *   the nearest body: a Barrage on its square, and a beam that stuns it, which needs a clear line, so pillars and
+ *   rubble are cover. She has no dash: hurt, she walks back to her escort;
  * - Heart of Ruin keeps by her and slams down on whoever comes near, and each slam shakes rock loose from the roof,
  *   which falls on anyone below, its own side too: a falling rock stuns as it lands;
- * - Marcella waits in the dark, seen only by her eyes, and falls on whoever is mining or hitting Prism a few rounds in,
- *   as their altar locks fell on tributes; she is immune to stuns, and slips back into the dark after.
+ * - Marcella keeps by the altar Prism banks at, and comes for whoever has been mining or hitting Prism a few rounds,
+ *   as their altar locks fell on tributes a few rounds in. Her kit is the game's: she walks (she has no dash), her
+ *   slash is one body's (twice her Focus, range 4, her feet planted for it), and her attack reset makes her next
+ *   blow stun. She is immune to stuns, so she is outrun, never held.
  * Clusters in the walls are the bag's source and the player's: break one first and its gems are yours.
  */
 
@@ -26,13 +29,17 @@ const VEIN = 100;
 /** A gem cluster's capture share, and the bag Prism banks: a share from seven of the eight clusters. */
 const SHARE = 7, NEED = 7, GOAL = SHARE * NEED;
 /** Damage, as a share of a 1000-health champion. */
-const BOLT = 0.05, BARRAGE = 0.07, BEAM = 0.08, SLAM = 0.13, RUIN_HIT = 0.07, ROCK = 0.1, SLASH = 0.11, CUT = 0.05;
+const BOLT = 0.05, BARRAGE = 0.07, BEAM = 0.08, SLAM = 0.13, RUIN_HIT = 0.07, ROCK = 0.1, SLASH = 0.11, BLOW = 0.05;
 /** A falling rock on one of their own, in game units. */
 const ROCK_FOE = 60;
 /** Seconds. A bank takes this per 10 gems, as a tribute takes a turn per 10. */
 const STEP = 0.3, MINE = 3 * 0.75, BANK_TURN = 2, REGROW = 30, GOLD_REGROW = 30, STUN = 1, STUN_IMMUNE = 4;
-/** Marcella falls on a miner this long after they start: three rounds. */
-const AMBUSH_DELAY = 3 * 0.75;
+/** Seconds: a spell's cooldown, 8 rounds, as Marcella's slash and reset have in the game. */
+const SPELL_CD = 8 * 0.75;
+/** Marcella comes for a miner this long after they start (three rounds), and keeps at it this long after the last blow. */
+const CALL_DELAY = 3 * 0.75, HUNT = 5;
+/** Tiles from her post by the altar within which Marcella answers anyone, called or not. */
+const GUARD = 4;
 
 type Who = 'prism' | 'ruin' | 'marcella';
 
@@ -59,18 +66,20 @@ export class BattleCats implements Boss {
   private timers = new Timers();
   private busy = new Map<Foe, number>();
   private nextStep = new Map<Foe, number>();
-  private ready = { bolt: 0, barrage: 0, beam: 0, slam: 0, shield: 0, ambush: 0, bank: 0, lurk: 0 };
+  private ready = { bolt: 0, barrage: 0, beam: 0, slam: 0, shield: 0, slash: 0, reset: 0, bank: 0 };
   private bag = 0;
   private mining: { vein: BattleCats['veins'][number] } | null = null;
   private banking = false;
   /** Whether she has set off for the altar with this bag. */
   private heading = false;
   private retreated = { prism: false };
+  /** Until when Prism, low, is walking back to her escort instead of fighting. */
+  private fleeUntil = 0;
   /** When the player began hitting a cluster or Prism, and last did: Marcella's cue. */
   private pressure = { from: -1, last: -1 };
-  /** Where Marcella is creeping to, and whether she is out of the dark after a strike. */
-  private lurk: Point | null = null;
-  private exposedUntil = 0;
+  /** Marcella's post by the altar, and until when she is out hunting, called away from it. */
+  private post: Point;
+  private huntUntil = -1;
   private over = false;
 
   constructor(arena: Arena, private cave: CaveScene) {
@@ -78,10 +87,9 @@ export class BattleCats implements Boss {
     const near = (p: Point) => freeNear(arena, p) ?? p;
     this.prism = arena.spawn('prism', near({ x: altar.x, y: altar.y + 3 }), PRISM, 'boss', 'Prism');
     this.ruin = arena.spawn('heart-of-ruin-sprite', near({ x: altar.x + 1, y: altar.y + 4 }), RUIN, 'boss', 'Heart of Ruin');
-    // Marcella waits in the darkest bay, off to one side of the floor.
-    const dark = darkTiles(arena, cave).filter(p => cheb(p, altar) >= 5 && p.y < plan.entry.y - 8);
-    const spot = dark.sort((a, b) => cave.lux(a.x, a.y) - cave.lux(b.x, b.y))[0] ?? near({ x: altar.x - 6, y: altar.y + 6 });
-    this.marcella = arena.spawn('marcella', spot, MARCELLA, 'boss', 'Marcella');
+    // Marcella keeps by the altar, on Prism's other side from Heart of Ruin, clear of the tiles Prism banks from.
+    this.post = near({ x: altar.x - 2, y: altar.y + 1 });
+    this.marcella = arena.spawn('marcella', this.post, MARCELLA, 'boss', 'Marcella');
     this.prism.facing = 1;
     this.foes = [this.prism, this.ruin, this.marcella];
     this.veins = [
@@ -89,7 +97,6 @@ export class BattleCats implements Boss {
       ...plan.gold.map(tile => ({ tile, kind: 'gold' as const, foe: null, back: 0 })),
     ];
     for (const v of this.veins) this.grow(arena, v);
-    this.updateHidden(arena);
   }
 
   wakes(p: Point) { return !this.started && !this.over && (p.y < this.cave.plan.entry.y - 8 || cheb(p, this.prism.tile) <= 7); }
@@ -97,7 +104,7 @@ export class BattleCats implements Boss {
   start(arena: Arena) {
     this.started = true;
     const t = arena.time;
-    this.ready = { bolt: t + 1, barrage: t + 3, beam: t + 5.5, slam: t + 2.5, shield: t, ambush: t + 6, bank: t, lurk: t };
+    this.ready = { bolt: t + 1, barrage: t + 3, beam: t + 5.5, slam: t + 2.5, shield: t, slash: t + 3, reset: t, bank: t };
   }
 
   bar(): BossBar | null {
@@ -120,26 +127,26 @@ export class BattleCats implements Boss {
   private free(foe: Foe, time: number) { return !foe.dead && !foe.invulnerable && !foe.stunned(time) && time >= (this.busy.get(foe) ?? 0); }
   private alone() { return this.foes.filter(f => !f.dead).length === 1; }
 
-  private nearest(arena: Arena, p: Point): Target | null {
+  /** The body nearest `p` that `viewer` can see. */
+  private nearest(arena: Arena, p: Point, viewer: Foe): Target | null {
     let best: Target | null = null, d = Infinity;
-    for (const t of arena.targets()) { const e = cheb(t.tile, p); if (e < d) { d = e; best = t; } }
+    for (const t of arena.targets(viewer)) { const e = cheb(t.tile, p); if (e < d) { d = e; best = t; } }
     return best;
   }
-  private weakest(arena: Arena): Target | null {
-    const ts = arena.targets();
+  private weakest(arena: Arena, viewer: Foe): Target | null {
+    const ts = arena.targets(viewer);
     return ts.length ? ts.reduce((a, b) => (b.hp < a.hp - 1e-6 ? b : a)) : null;
   }
 
   update(arena: Arena, _dt: number) {
     const time = arena.time;
     this.timers.run(time);
-    this.updateHidden(arena);
     this.updateGlow(arena);
     if (!this.started || this.over) return;
     for (const v of this.veins) if (!v.foe && v.back && time >= v.back) this.grow(arena, v);
     for (const f of this.foes) {
       if (f.dead || f.motion || f.channel) continue;
-      const t = this.nearest(arena, f.tile);
+      const t = this.nearest(arena, f.tile, f);
       if (t && t.tile.x !== f.tile.x) f.facing = Math.sign(t.tile.x - f.tile.x);
     }
     if (this.pressure.last >= 0 && time - this.pressure.last > 1.5) this.pressure = { from: -1, last: -1 };
@@ -195,7 +202,8 @@ export class BattleCats implements Boss {
       return;
     }
     if (!this.free(p, time)) return;
-    const t = this.nearest(arena, p.tile);
+    if (time < this.fleeUntil) { this.flee(arena); return; }
+    const t = this.nearest(arena, p.tile, p);
     if (!t) return;
     const altar = this.cave.plan.altar;
     // A full bag goes to the altar.
@@ -219,7 +227,7 @@ export class BattleCats implements Boss {
     }
     // Nothing to mine: she keeps at her range.
     const d = cheb(p.tile, t.tile);
-    if (d > 4) this.walk(arena, p, t.tile, 4, STEP);
+    if (d > 3) this.walk(arena, p, t.tile, 3, STEP);
     else if (d < 3) this.backOff(arena, p, t.tile);
   }
 
@@ -238,13 +246,10 @@ export class BattleCats implements Boss {
   /** Her spells, on their cooldowns; returns whether one began. */
   private cast(arena: Arena, near: Target): boolean {
     const time = arena.time, p = this.prism, d = cheb(p.tile, near.tile), quick = this.alone() ? 0.75 : 1;
-    if (time >= this.ready.beam && d <= 6) {
-      const line = this.sightLine(arena, p.tile, near.tile);
-      if (line) { this.ready.beam = time + 8 * quick; this.beam(arena, line); return true; }
-    }
-    if (time >= this.ready.barrage && d <= 5) { this.ready.barrage = time + 6 * quick; this.barrage(arena, near); return true; }
-    const weak = this.weakest(arena);
-    if (weak && time >= this.ready.bolt && cheb(p.tile, weak.tile) <= 4 && this.sightLine(arena, p.tile, weak.tile)) {
+    if (time >= this.ready.beam && d <= 4 && this.sightLine(arena, p.tile, near.tile)) { this.ready.beam = time + 8 * quick; this.beam(arena, near); return true; }
+    if (time >= this.ready.barrage && d <= 4) { this.ready.barrage = time + 6 * quick; this.barrage(arena, near); return true; }
+    const weak = this.weakest(arena, p);
+    if (weak && time >= this.ready.bolt && cheb(p.tile, weak.tile) <= 3 && this.sightLine(arena, p.tile, weak.tile)) {
       this.ready.bolt = time + 1.3 * quick;
       this.bolt(arena, weak);
     }
@@ -280,13 +285,16 @@ export class BattleCats implements Boss {
     this.later(p, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time, () => fx.dispose());
   }
 
-  /** The stun beam down a clear line: off the line or behind cover, it misses. */
-  private beam(arena: Arena, line: Point[]) {
-    const time = arena.time, p = this.prism, windup = 0.95, end = line[line.length - 1];
+  /** The stun beam on one body in clear sight, warned on its tile: stepping off it, or behind cover, it misses. */
+  private beam(arena: Arena, t: Target) {
+    const time = arena.time, p = this.prism, windup = 0.95, tile = t.tile;
     this.busy.set(p, time + windup + 0.3);
     const damage = BEAM * this.focus;
-    arena.telegraphs.add({ tiles: line, from: time, at: time + windup, color: DANGER, owner: p, onStrike: () => arena.strike(line, damage, p, STUN) });
-    this.later(p, windup - 0.05, () => arena.play(prismBeam(arena.ctx, arena.centre(p), at(end))), time);
+    arena.telegraphs.add({
+      tiles: [tile], from: time, at: time + windup, color: DANGER, owner: p,
+      onStrike: () => { if (this.sightLine(arena, p.tile, tile)) arena.strike([tile], damage, p, STUN); },
+    });
+    this.later(p, windup - 0.05, () => arena.play(prismBeam(arena.ctx, arena.centre(p), at(tile))), time);
   }
 
   private bank(arena: Arena) {
@@ -329,7 +337,7 @@ export class BattleCats implements Boss {
       arena.bubble(r, 5 * 0.75);
     }
     const p = this.prism, ward = p.dead ? r.tile : p.tile;
-    const t = this.nearest(arena, ward);
+    const t = this.nearest(arena, ward, r);
     if (!t) return;
     const d = cheb(r.tile, t.tile), threat = p.dead || cheb(t.tile, p.tile) <= 4 || d <= 3;
     if (threat && time >= this.ready.slam && d <= 3 && d >= 1 && this.slam(arena, t)) return;
@@ -401,81 +409,55 @@ export class BattleCats implements Boss {
 
   // ------------------------------------------------------------------ Marcella
 
-  /** Unseen on a dark tile, unless a body of the player's is beside her, she was walked into, or she's just struck. */
-  private updateHidden(arena: Arena) {
-    const m = this.marcella, time = arena.time;
-    if (m.dead) { this.cave.eyes(null); return; }
-    const dark = this.cave.lux(m.tile.x, m.tile.y) < DARK;
-    m.hidden = dark && time >= this.exposedUntil && time >= m.revealedUntil && !arena.targets().some(t => cheb(t.tile, m.tile) <= 1);
-    if (!m.hidden) { this.cave.eyes(null); return; }
-    const c = arena.centre(m);
-    this.cave.eyes({ x: (c.x + 0.5 + c.offsetX * 0.3) * B, y: (c.y + 0.5 - c.offsetY * 1.45) * B });
-  }
-
+  /**
+   * At her post she answers whoever comes within GUARD of it; called (the player has been mining or hitting Prism
+   * CALL_DELAY, or has hit her), she goes after the nearest body until HUNT passes without another such blow. Alone,
+   * she is always hunting. She walks, a little quicker on the hunt, but never as fast as the player.
+   */
   private marcellaTurn(arena: Arena) {
     const time = arena.time, m = this.marcella;
+    if (this.pressure.from >= 0 && time - this.pressure.from >= CALL_DELAY) this.huntUntil = Math.max(this.huntUntil, this.pressure.last + HUNT);
     if (!this.free(m, time)) return;
-    const t = this.nearest(arena, m.tile);
+    const t = this.nearest(arena, m.tile, m);
     if (!t) return;
-    const d = cheb(m.tile, t.tile), cue = this.pressure.from >= 0 && time - this.pressure.from >= AMBUSH_DELAY;
-    const idle = time >= this.ready.ambush + (this.alone() ? 0 : 3);
-    if (time >= this.ready.ambush && d <= 3 && (cue || idle) && this.ambush(arena, t)) return;
-    // Creeping through the dark: closer while someone is mining, at a distance otherwise.
-    const want = cue || this.pressure.from >= 0 ? [2, 3] : [3, 5];
-    if (!this.lurk || time >= this.ready.lurk || cheb(this.lurk, t.tile) < want[0] || cheb(this.lurk, t.tile) > want[1] + 1) {
-      this.ready.lurk = time + 2.5;
-      const spots = darkTiles(arena, this.cave).filter(p => { const e = cheb(p, t.tile); return e >= want[0] && e <= want[1]; });
-      this.lurk = spots.sort((a, b) => cheb(a, m.tile) - cheb(b, m.tile))[0] ?? null;
+    const d = cheb(m.tile, t.tile), hunting = this.alone() || time < this.huntUntil;
+    if (hunting || cheb(t.tile, this.post) <= GUARD) {
+      if (d === 1) { this.blows(arena, t); return; }
+      if (time >= this.ready.slash && d <= 4 && this.sightLine(arena, m.tile, t.tile)) { this.slash(arena, t); return; }
+      this.walk(arena, m, t.tile, 1, hunting ? STEP * 0.85 : STEP);
+      return;
     }
-    if (this.lurk && cheb(this.lurk, m.tile) > 0) {
-      const step = cue ? STEP * 0.75 : STEP * 1.1;
-      if (m.motion || time < (this.nextStep.get(m) ?? 0)) return;
-      const next = darkStep(arena, this.cave, m.tile, this.lurk) ?? stepToward(arena, m.tile, this.lurk);
-      this.nextStep.set(m, time + step);
-      if (next) arena.move(m, next, step);
-    }
+    this.walk(arena, m, this.post, 0, STEP);
   }
 
-  /** Out of the dark: a slash along a warned line as she dashes in, then a blow that stuns, then back into the dark. */
-  private ambush(arena: Arena, t: Target): boolean {
-    const time = arena.time, m = this.marcella, windup = 0.75;
-    const land = freeAround(arena, t.tile, 1).filter(p => dashable(arena, m.tile, p)).sort((a, b) => cheb(b, m.tile) - cheb(a, m.tile)).pop()
-      ?? (cheb(m.tile, t.tile) === 1 ? m.tile : null);
-    if (!land) return false;
-    this.ready.ambush = time + (this.alone() ? 5 : 7);
-    this.pressure = { from: -1, last: -1 };
-    this.exposedUntil = time + windup + 2.6;
-    this.busy.set(m, time + windup + 1.2);
-    const line = lineTiles(m.tile, t.tile, cheb(m.tile, t.tile)).filter(p => arena.world.isLand(p.x, p.y) && !arena.world.isWall(p.x, p.y));
-    arena.telegraphs.add({ tiles: line, from: time, at: time + windup, color: DANGER, owner: m, onStrike: () => arena.strike(line, SLASH, m) });
-    this.later(m, windup - 0.12, () => {
-      if (land.x !== m.tile.x || land.y !== m.tile.y) { if (!arena.free(land.x, land.y)) return; arena.move(m, land, 0.09, true); }
-      arena.play(castSlash(arena.ctx, arena.centre(m), at(t.tile)));
-    }, time);
-    // Her attack reset: the next blow stuns, on wherever the body is now.
+  /** Her slash: twice her Focus on one body, warned on its tile; her feet planted, as the spell excludes walking. */
+  private slash(arena: Arena, t: Target) {
+    const time = arena.time, m = this.marcella, tile = t.tile, windup = 0.75;
+    this.ready.slash = time + SPELL_CD;
+    this.busy.set(m, time + windup + 0.4);
+    arena.telegraphs.add({ tiles: [tile], from: time, at: time + windup, color: DANGER, owner: m, onStrike: () => arena.strike([tile], SLASH, m) });
+    const fx = castSlash(arena.ctx, arena.centre(m), at(tile));
+    this.later(m, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time, () => fx.dispose());
+  }
+
+  /** A blow at the body beside her; with her reset ready, a second straight after it that stuns. */
+  private blows(arena: Arena, t: Target) {
+    const time = arena.time, m = this.marcella, windup = 0.5, reset = time >= this.ready.reset;
+    this.busy.set(m, time + windup + (reset ? 1.5 : 0.45));
+    this.blow(arena, t.tile, windup, 0);
+    if (!reset) return;
+    this.ready.reset = time + SPELL_CD;
+    // Her attack reset: the next blow stuns, on whichever body is beside her now.
     this.later(m, windup + 0.15, () => {
-      const n = this.nearest(arena, m.tile);
-      if (!n || cheb(n.tile, m.tile) > 1) return;
-      const tile = n.tile, w2 = 0.5;
-      arena.telegraphs.add({ tiles: [tile], from: arena.time, at: arena.time + w2, color: DANGER, owner: m, onStrike: () => arena.strike([tile], CUT, m, STUN) });
-      this.later(m, w2 - 0.09, () => arena.lunge(m, tile), arena.time);
+      const n = this.nearest(arena, m.tile, m);
+      if (n && cheb(n.tile, m.tile) === 1) this.blow(arena, n.tile, 0.5, STUN);
     }, time);
-    this.later(m, windup + 1.2, () => this.slip(arena), time);
-    return true;
   }
 
-  /** Back into the dark: two dashes away from the nearest body, toward a dark tile. */
-  private slip(arena: Arena) {
-    const m = this.marcella, t = this.nearest(arena, m.tile);
-    if (!t) return;
-    const spots = darkTiles(arena, this.cave).filter(p => cheb(p, t.tile) >= 4 && cheb(p, t.tile) <= 7);
-    const goal = spots.sort((a, b) => cheb(a, m.tile) - cheb(b, m.tile))[0];
-    if (!goal) return;
-    this.lurk = goal;
-    this.ready.lurk = arena.time + 3;
-    const hop = () => { const to = dashTarget(arena, m.tile, goal); if (to && !m.dead) arena.move(m, to, 0.12, true); };
-    hop();
-    this.later(m, 0.3, hop, arena.time);
+  private blow(arena: Arena, tile: Point, windup: number, stun: number) {
+    const time = arena.time, m = this.marcella;
+    arena.telegraphs.add({ tiles: [tile], from: time, at: time + windup, color: DANGER, owner: m, onStrike: () => arena.strike([tile], BLOW, m, stun || undefined) });
+    this.later(m, windup - 0.09, () => arena.lunge(m, tile), time);
   }
 
   // ------------------------------------------------------------------ shared
@@ -514,6 +496,8 @@ export class BattleCats implements Boss {
     }
     if (this.over || foe.dead) return;
     if (foe === this.prism) this.press(time);
+    // Hit, Marcella leaves her post for whoever is nearest.
+    if (foe === this.marcella) this.huntUntil = Math.max(this.huntUntil, time + HUNT);
     if (foe.hp <= 0) { this.fall(arena, foe); return; }
     // Marcella is immune to stuns, as in the game.
     if (stun && foe !== this.marcella && time >= foe.stunImmuneUntil) {
@@ -522,21 +506,20 @@ export class BattleCats implements Boss {
       foe.stunImmuneUntil = time + STUN + STUN_IMMUNE;
       if (foe === this.prism) this.cancelChannel(arena);
     }
-    // Low, Prism falls back on her escort once: two dashes away from whoever hit her.
+    // Low, Prism falls back on her escort once, on foot: she has no dash.
     if (foe === this.prism && foe.hp < 0.1 && !this.retreated.prism && !this.banking) {
       this.retreated.prism = true;
       this.cancelChannel(arena);
-      const away = () => {
-        const t = this.nearest(arena, foe.tile);
-        if (!t || foe.dead || foe.stunned(arena.time)) return;
-        const aim = this.ruin.dead ? { x: 2 * foe.tile.x - t.tile.x, y: 2 * foe.tile.y - t.tile.y } : this.ruin.tile;
-        const to = dashTarget(arena, foe.tile, aim);
-        if (to) arena.move(foe, to, 0.09, true);
-      };
-      away();
-      this.later(foe, 0.35, away, time);
-      this.busy.set(foe, time + 1);
+      this.fleeUntil = time + 2;
     }
+  }
+
+  /** A step back toward Heart of Ruin, or, with it down, away from the nearest body. */
+  private flee(arena: Arena) {
+    const p = this.prism;
+    if (!this.ruin.dead && cheb(p.tile, this.ruin.tile) > 1) { this.walk(arena, p, this.ruin.tile, 1, STEP * 0.8); return; }
+    const t = this.nearest(arena, p.tile, p);
+    if (t) this.backOff(arena, p, t.tile);
   }
 
   private press(time: number) {
@@ -560,7 +543,6 @@ export class BattleCats implements Boss {
     if (this.foes.every(f => f.dead)) {
       this.defeated = true;
       this.over = true;
-      this.cave.eyes(null);
       arena.banner('Victory', 'BattleCats defeated', true);
       arena.shake(0.12);
       arena.trophy();
@@ -574,7 +556,7 @@ export class BattleCats implements Boss {
     // Heart of Ruin brings the roof down as it falls.
     if (who === 'ruin') {
       this.cave.quake(1);
-      const t = this.nearest(arena, foe.tile);
+      const t = this.nearest(arena, foe.tile, foe);
       const spots = freeAround(arena, foe.tile, 5).filter(p => cheb(p, foe.tile) >= 2 && (!t || cheb(p, t.tile) >= 1));
       for (let k = 0; k < 5 && spots.length; k++) this.rock(arena, spots.splice(Math.floor(Math.random() * spots.length), 1)[0], 1.2 + k * 0.25, arena.time);
     }
@@ -584,7 +566,6 @@ export class BattleCats implements Boss {
     this.timers.cancel();
     this.over = true;
     this.cave.glow(null, 0);
-    this.cave.eyes(null);
     for (const f of this.foes) if (!f.dead) arena.remove(f);
     for (const v of this.veins) if (v.foe && !v.foe.dead) arena.remove(v.foe);
   }
@@ -596,34 +577,6 @@ function freeNear(arena: Arena, p: Point): Point | null {
   for (let r = 0; r < 6; r++) {
     const ring = freeAround(arena, p, r).filter(q => cheb(q, p) === r);
     if (ring.length) return ring[0];
-  }
-  return null;
-}
-
-/** Free tiles of the fight's floor dark enough to hide in. */
-function darkTiles(arena: Arena, cave: CaveScene): Point[] {
-  const w = arena.world, out: Point[] = [];
-  for (let y = 0; y < w.height; y++) for (let x = 0; x < w.width; x++) if (cave.lux(x, y) < DARK && arena.free(x, y)) out.push({ x, y });
-  return out;
-}
-
-/** The next step on a king-step path to `goal` through dark tiles only, or null. */
-function darkStep(arena: Arena, cave: CaveScene, from: Point, goal: Point): Point | null {
-  const w = arena.world.width, key = (p: Point) => p.y * w + p.x;
-  const prev = new Map<number, number>([[key(from), -1]]), queue: Point[] = [from];
-  for (let i = 0; i < queue.length && i < 600; i++) {
-    const p = queue[i];
-    if (p.x === goal.x && p.y === goal.y) {
-      let k = key(p);
-      while (prev.get(k) !== key(from)) k = prev.get(k)!;
-      return { x: k % w, y: Math.floor(k / w) };
-    }
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const q = { x: p.x + dx, y: p.y + dy }, kq = key(q);
-      if ((!dx && !dy) || prev.has(kq) || !arena.free(q.x, q.y) || cave.lux(q.x, q.y) >= DARK) continue;
-      prev.set(kq, key(p));
-      queue.push(q);
-    }
   }
   return null;
 }
