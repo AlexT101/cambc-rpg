@@ -26,11 +26,21 @@ export function groundKey(world: World, island: Island, resolution: number): str
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
+const warnedMissing = new Set<string>();
+
 /** The ground pre-baked by `npm run bake` (public/baked/ground-KEY.webp), if there is one and it loads; else null, to bake live. */
 export async function loadBakedGround(island: Island, key: string): Promise<BakedGround | null> {
   try {
     const response = await fetch(`/baked/ground-${key}.webp`);
-    if (!response.ok || !response.headers.get('content-type')?.includes('image')) return null;
+    if (!response.ok || !response.headers.get('content-type')?.includes('image')) {
+      // A key no bake matches: its terrain changed since `npm run bake`, so it is painted live on every load.
+      // Once per key, however many games a page starts.
+      if (!warnedMissing.has(key)) {
+        warnedMissing.add(key);
+        console.warn(`no baked ground for island ${island.name} (ground-${key}.webp), baking live: rerun npm run bake and delete the stale image`);
+      }
+      return null;
+    }
     const bitmap = await createImageBitmap(await response.blob());
     return { image: bitmap, texelsPerTile: bitmap.width / island.width };
   } catch (e) {
