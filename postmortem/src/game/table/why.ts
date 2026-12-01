@@ -7,7 +7,7 @@ import { CHAMPION_NAMES, CHAMPIONS, type DraftResult } from './draft';
  */
 
 /** What each base feature says about the map, when high and when low (tools/mapgen metrics, draftlab extras). */
-const SAYS: Record<string, [string, string]> = {
+export const SAYS: Record<string, [string, string]> = {
   area: ['a big map', 'a small map'],
   reach_frac: ['most of the map open to walk', 'much of the map walled or holed off'],
   spawn_dist: ['a long walk between the spawns', 'spawns close on foot'],

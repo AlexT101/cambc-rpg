@@ -12,7 +12,7 @@ import { middle, placeX } from './props';
  * characters' 40 art pixels a tile, so its pixels match the sprites beside it.
  */
 const P = 40;
-const LINES = ['KEYS', 'WASD to move', 'T to teleport', 'C for champs', 'E to interact'];
+export const LINES = ['KEYS', 'WASD to move', 'T to teleport', 'C for champs', 'E to interact'];
 
 /** Letters a pixel wide: caps 7 rows tall, lowercase 5 with ascenders from row 0 and descenders to row 8. [top row, rows] */
 const GLYPHS: Record<string, [number, string[]]> = {

@@ -78,7 +78,7 @@ const GATE = { after: 0.5, rise: 1.9, width: 3, reach: 0.3 };
 /** Seconds the camera eases onto the gate, and back off it once it is open. */
 const GATE_LOOK = { in: 0.8, hold: 0.5, out: 1.3 };
 /** The trophy's plaque, read on inspecting it. */
-const TROPHY_LINES = [
+export const TROPHY_LINES = [
   'Pantheon: Champions of Cambridge Battlecode Autumn 2026.',
   'Mite beat us 11–10 in the upper bracket. We met them again in the grand final and won 12–9, then 14–7 after the bracket reset.',
   'Someone has scratched "prism best fih" into the stone.',
