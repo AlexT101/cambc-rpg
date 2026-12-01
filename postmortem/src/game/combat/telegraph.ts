@@ -17,6 +17,14 @@ export interface Telegraph {
   onStrike(): void;
   /** Whose it is: a stun to the caster can cancel its pending warnings. */
   owner?: unknown;
+  /** A tell that strikes nothing (Issac's dash path): no threat to step around. */
+  tell?: boolean;
+  /**
+   * A unit spell's: its one tile follows its target body (`follow` gives its tile, or null once gone) until `lockAt`,
+   * drawn as an outline only, then holds and fills until the strike, so the fill is the time left to step aside.
+   */
+  follow?: () => Point | null;
+  lockAt?: number;
   /** Set on striking, or cancelled: a short flash, or a fade out. */
   struck?: number;
   cancelled?: number;
@@ -41,15 +49,7 @@ export class Telegraphs {
   add(t: Telegraph): Telegraph {
     const fill = new Graphics(), edge = new Graphics();
     this.view.addChild(fill, edge);
-    // The outline of the struck area as a whole: only the sides no neighbour shares.
-    const keys = new Set(t.tiles.map(p => `${p.x},${p.y}`));
-    for (const p of t.tiles) {
-      const x0 = p.x * B, y0 = p.y * B, side = (dx: number, dy: number) => !keys.has(`${p.x + dx},${p.y + dy}`);
-      if (side(0, -1)) edge.rect(x0, y0, B, PX).fill(t.color);
-      if (side(0, 1)) edge.rect(x0, y0 + B - PX, B, PX).fill(t.color);
-      if (side(-1, 0)) edge.rect(x0, y0, PX, B).fill(t.color);
-      if (side(1, 0)) edge.rect(x0 + B - PX, y0, PX, B).fill(t.color);
-    }
+    outline(edge, t.tiles, t.color);
     this.list.push({ t, fill, edge, inner: 0 });
     return t;
   }
@@ -57,6 +57,15 @@ export class Telegraphs {
   /** Withdraws an owner's pending warnings, which fade without striking. */
   cancel(owner: unknown, time: number) {
     for (const { t } of this.list) if (t.owner === owner && t.struck === undefined && t.cancelled === undefined) t.cancelled = time;
+  }
+
+  /** Whether a pending blow, laid at least `seen` seconds before `time`, will strike `tile`. */
+  threatens(tile: Point, time: number, seen = 0): boolean {
+    for (const { t } of this.list) {
+      if (t.tell || t.struck !== undefined || t.cancelled !== undefined || time - t.from < seen) continue;
+      if (onTiles(t.tiles, tile)) return true;
+    }
+    return false;
   }
 
   clear() {
@@ -67,6 +76,15 @@ export class Telegraphs {
   update(time: number) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const w = this.list[i], t = w.t;
+      // A unit spell's tile follows its target until it locks.
+      if (t.follow && t.lockAt !== undefined && time < t.lockAt && t.cancelled === undefined) {
+        const p = t.follow();
+        if (p && !onTiles(t.tiles, p)) {
+          t.tiles = [{ ...p }];
+          outline(w.edge.clear(), t.tiles, t.color);
+          w.inner = -1;
+        }
+      }
       if (t.cancelled === undefined && t.struck === undefined && time >= t.at) { t.struck = time; t.onStrike(); }
       const end = t.struck !== undefined ? t.struck + FLASH : t.cancelled !== undefined ? t.cancelled + FADE : Infinity;
       if (time >= end) { w.fill.destroy(); w.edge.destroy(); this.list.splice(i, 1); continue; }
@@ -75,8 +93,8 @@ export class Telegraphs {
   }
 
   private draw(w: { t: Telegraph; fill: Graphics; edge: Graphics; inner: number }, time: number) {
-    const t = w.t;
-    const span = Math.max(1e-3, t.at - t.from), n = Math.min(1, (time - t.from) / span);
+    const t = w.t, from = t.lockAt ?? t.from;
+    const span = Math.max(1e-3, t.at - from), n = Math.max(0, Math.min(1, (time - from) / span));
     const fade = t.cancelled !== undefined ? 1 - smooth((time - t.cancelled) / FADE) : 1;
     const flash = t.struck !== undefined ? 1 - smooth((time - t.struck) / FLASH) : 0;
     // Faint on landing, firmer toward the strike, so the last moment reads.
@@ -89,6 +107,18 @@ export class Telegraphs {
     w.inner = inner;
     const g = w.fill.clear(), c = tile / 2, a = Math.round(c - inner) * PX, size = 2 * inner * PX;
     for (const p of t.tiles) g.rect(p.x * B + a, p.y * B + a, size, size).fill(t.color);
+  }
+}
+
+/** The outline of a struck area as a whole: only the sides no neighbour shares. */
+function outline(edge: Graphics, tiles: Point[], color: number) {
+  const keys = new Set(tiles.map(p => `${p.x},${p.y}`));
+  for (const p of tiles) {
+    const x0 = p.x * B, y0 = p.y * B, side = (dx: number, dy: number) => !keys.has(`${p.x + dx},${p.y + dy}`);
+    if (side(0, -1)) edge.rect(x0, y0, B, PX).fill(color);
+    if (side(0, 1)) edge.rect(x0, y0 + B - PX, B, PX).fill(color);
+    if (side(-1, 0)) edge.rect(x0, y0, PX, B).fill(color);
+    if (side(1, 0)) edge.rect(x0 + B - PX, y0, PX, B).fill(color);
   }
 }
 

@@ -1,6 +1,6 @@
 import type { Origin, Point } from '../effects';
 import { rythSkyBeams, vesperFeather } from '../spells';
-import { cheb, dashTarget, freeAround, pickOne, stepToward, Timers, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
+import { cheb, dashTarget, fairStun, freeAround, pickOne, stepToward, Timers, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
 import { DANGER, lineTiles, squareTiles, type Telegraph } from './telegraph';
 
 /**
@@ -15,11 +15,11 @@ import { DANGER, lineTiles, squareTiles, type Telegraph } from './telegraph';
  */
 
 /** Its health per life, in the game's damage units: about half a minute of a champion's blows each. */
-const LIFE = 1600;
+const LIFE = 1400;
 /** Ryth's health, in the same units: its base, scaled less than Mite's, as it is the lesser threat. */
 const RYTH = 1200 * 1.2;
 /** Damage, as a share of a 1000-health champion. */
-const FEATHER = 0.07, FAN = 0.12, DOUBLE = 0.08, SKY = 0.1, RYTH_HIT = 0.07;
+const FEATHER = 0.07, FAN = 0.12, DOUBLE = 0.08, SKY = 0.1, RYTH_HIT = 0.055;
 /** Seconds. */
 const STEP = 0.26, RECALL = 5 * 0.75, CAPTURE = 1, STUN = 1, STUN_IMMUNE = 4;
 /** Seconds: Ryth's step, and its spells' cooldown (8 rounds). */
@@ -143,6 +143,12 @@ export class Mite implements Boss {
         return true;
       }
     }
+    // A melee champion at its side: the dash takes it clear first, and the reset's two shots follow.
+    if (time >= this.ready.dash && d <= 1 && target.reach === 1) {
+      this.ready.dash = time + 7.5 * quick;
+      this.doubleTap(arena, true);
+      return true;
+    }
     if (time >= this.ready.fan && d <= 6) {
       this.ready.fan = time + 6.5 * quick;
       this.fan(arena, target);
@@ -210,18 +216,21 @@ export class Mite implements Boss {
     }, time);
   }
 
-  /** The kit's dash and attack reset: a hop aside, then two quick shots, the second at wherever the target went. */
-  private doubleTap(arena: Arena) {
+  /**
+   * The kit's dash and attack reset: a hop aside (or, from a melee champion at its side, away), then two quick shots,
+   * the second at wherever the target went.
+   */
+  private doubleTap(arena: Arena, away = false) {
     const time = arena.time, m = this.mite, t = this.target(arena)!;
     const dx = t.tile.x - m.tile.x, dy = t.tile.y - m.tile.y, side = Math.random() < 0.5 ? 1 : -1;
-    const aim = { x: m.tile.x - dy * side * 2, y: m.tile.y + dx * side * 2 };
+    const aim = away ? { x: m.tile.x - Math.sign(dx) * 3, y: m.tile.y - Math.sign(dy) * 3 } : { x: m.tile.x - dy * side * 2, y: m.tile.y + dx * side * 2 };
     const to = dashTarget(arena, m.tile, aim);
     if (to) arena.move(m, to, 0.09, true);
     this.busyUntil = time + 1.3;
     // Each shot only at a body in reach, as a basic attack is.
     const shoot = (windup: number) => { const a = this.target(arena); if (a && cheb(m.tile, a.tile) <= RANGE) this.feather(arena, a.tile, DOUBLE, windup); };
-    this.later(0.12, () => shoot(0.45), time);
-    this.later(0.55, () => shoot(0.4), time);
+    this.later(0.12, () => shoot(0.5), time);
+    this.later(0.55, () => shoot(0.5), time);
   }
 
   // ------------------------------------------------------------------ Ryth
@@ -234,7 +243,7 @@ export class Mite implements Boss {
     for (const b of arena.targets(c)) { const e = cheb(b.tile, c.tile); if (e < d) { d = e; t = b; } }
     if (t && t.tile.x !== c.tile.x && !c.motion) c.facing = Math.sign(t.tile.x - c.tile.x);
     if (!t) return;
-    if (time >= this.ready.sky && d <= 4) { this.skyBeams(arena, t); return; }
+    if (time >= this.ready.sky && d <= 4 && fairStun(t, 1.1)) { this.skyBeams(arena, t); return; }
     if (d === 1) { this.crewBlows(arena, t); return; }
     if (c.motion || time < this.crewStep) return;
     this.crewStep = time + RYTH_STEP;
@@ -262,6 +271,8 @@ export class Mite implements Boss {
     this.crewTimers.add(c, time + 0.65, () => {
       const n = arena.targets(c).find(b => cheb(b.tile, c.tile) === 1);
       if (n) this.crewBlow(arena, n.tile);
+      // No one beside it for the reset's blow: it doesn't stand waiting out the swing.
+      else this.crewBusy = arena.time + 0.15;
     });
   }
 

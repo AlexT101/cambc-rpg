@@ -2,7 +2,7 @@ import { prismBarrage, type Origin, type Point } from '../effects';
 import { B } from '../foliage';
 import type { CaveScene } from '../rooms/cave';
 import { castSlash, prismBeam, prismBolt, ruinSlam } from '../spells';
-import { cheb, dashable, freeAround, stepToward, Timers, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
+import { cheb, dashable, fairStun, freeAround, stepToward, Timers, unitWarning, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
 import { DANGER, lineTiles, squareTiles } from './telegraph';
 
 /**
@@ -29,15 +29,23 @@ const VEIN = 100;
 /** A gem cluster's capture share, and the bag Prism banks: a share from seven of the eight clusters. */
 const SHARE = 7, NEED = 7, GOAL = SHARE * NEED;
 /** Damage, as a share of a 1000-health champion. */
-const BOLT = 0.05, BARRAGE = 0.07, BEAM = 0.08, SLAM = 0.13, RUIN_HIT = 0.07, ROCK = 0.1, SLASH = 0.11, BLOW = 0.05;
+const BOLT = 0.05, BARRAGE = 0.07, BEAM = 0.08, SLAM = 0.13, RUIN_HIT = 0.055, ROCK = 0.1, SLASH = 0.11, BLOW = 0.04;
 /** A falling rock on one of their own, in game units. */
 const ROCK_FOE = 60;
-/** Seconds. A bank takes this per 10 gems, as a tribute takes a turn per 10. */
-const STEP = 0.3, MINE = 3 * 0.75, BANK_TURN = 2, REGROW = 30, GOLD_REGROW = 30, STUN = 1, STUN_IMMUNE = 4;
+/**
+ * Seconds. Mining a cluster takes a capture's hold, paid 6 rounds after it starts in the game; a bank takes BANK_TURN
+ * per 10 gems, as a tribute takes a turn per 10.
+ */
+const STEP = 0.3, MINE = 6 * 0.75, BANK_TURN = 2, REGROW = 30, GOLD_REGROW = 30, STUN = 1, STUN_IMMUNE = 4;
 /** Seconds: a spell's cooldown, 8 rounds, as Marcella's slash and reset have in the game. */
 const SPELL_CD = 8 * 0.75;
 /** Marcella comes for a miner this long after they start (three rounds), and keeps at it this long after the last blow. */
 const CALL_DELAY = 3 * 0.75, HUNT = 5;
+/**
+ * Tiles from a cluster within which a body of the player's contests Prism's mining, restarting it, as a capture is
+ * contested; and from Prism, within which she starts no mining.
+ */
+const CONTEST = 1, PRESSED = 3;
 /** Tiles from her post by the altar within which Marcella answers anyone, called or not. */
 const GUARD = 4;
 
@@ -193,6 +201,8 @@ export class BattleCats implements Boss {
     if (this.mining) {
       const v = this.mining.vein;
       if (!v.foe || v.foe.dead) { this.mining = null; p.channel = null; }
+      // Contested, as a capture is in the game: a body of the player's beside the cluster starts her count over.
+      else if (arena.targets().some(t => cheb(t.tile, v.tile) <= CONTEST)) p.channel = { from: time, until: time + MINE, color: 0xff8ae6 };
       else if (time >= p.channel!.until) {
         p.channel = null;
         this.mining = null;
@@ -216,7 +226,9 @@ export class BattleCats implements Boss {
       return;
     }
     if (this.cast(arena, t)) return;
-    const v = this.bag < GOAL ? this.pickVein(arena) : null;
+    // She starts no mining with a body of the player's on her: she fights it first.
+    const pressed = arena.targets().some(b => cheb(b.tile, p.tile) <= PRESSED);
+    const v = this.bag < GOAL && !pressed ? this.pickVein(arena) : null;
     if (v) {
       if (cheb(p.tile, v.tile) <= 1) {
         this.mining = { vein: v };
@@ -232,12 +244,12 @@ export class BattleCats implements Boss {
     else if (d < 3) this.backOff(arena, p, t.tile);
   }
 
-  /** The cluster she heads for: the nearest gem cluster not crowded by the player. */
+  /** The cluster she heads for: the nearest gem cluster with no body of the player's near it. */
   private pickVein(arena: Arena) {
     const p = this.prism.tile, ts = arena.targets();
     let best: BattleCats['veins'][number] | null = null, score = Infinity;
     for (const v of this.veins) {
-      if (v.kind !== 'gem' || !v.foe || v.foe.dead) continue;
+      if (v.kind !== 'gem' || !v.foe || v.foe.dead || ts.some(t => cheb(t.tile, v.tile) <= PRESSED)) continue;
       const crowded = ts.some(t => cheb(t.tile, v.tile) <= 2) ? 12 : 0, s = cheb(p, v.tile) + crowded;
       if (s < score) { score = s; best = v; }
     }
@@ -247,7 +259,7 @@ export class BattleCats implements Boss {
   /** Her spells, on their cooldowns; returns whether one began. */
   private cast(arena: Arena, near: Target): boolean {
     const time = arena.time, p = this.prism, d = cheb(p.tile, near.tile), quick = this.alone() ? 0.75 : 1;
-    if (time >= this.ready.beam && d <= 4 && this.sightLine(arena, p.tile, near.tile)) { this.ready.beam = time + 8 * quick; this.beam(arena, near); return true; }
+    if (time >= this.ready.beam && d <= 4 && fairStun(near, 0.95) && this.sightLine(arena, p.tile, near.tile)) { this.ready.beam = time + 8 * quick; this.beam(arena, near); return true; }
     if (time >= this.ready.barrage && d <= 4) { this.ready.barrage = time + 6 * quick; this.barrage(arena, near); return true; }
     const weak = this.weakest(arena, p);
     if (weak && time >= this.ready.bolt && cheb(p.tile, weak.tile) <= 3 && this.sightLine(arena, p.tile, weak.tile)) {
@@ -286,16 +298,16 @@ export class BattleCats implements Boss {
     this.later(p, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time, () => fx.dispose());
   }
 
-  /** The stun beam on one body in clear sight, warned on its tile: stepping off it, or behind cover, it misses. */
+  /**
+   * The stun beam on one body in clear sight, warned on its tile and following it until it locks (a unit spell):
+   * stepping off it after that, or behind cover, it misses.
+   */
   private beam(arena: Arena, t: Target) {
-    const time = arena.time, p = this.prism, windup = 0.95, tile = t.tile;
+    const time = arena.time, p = this.prism, windup = 0.95;
     this.busy.set(p, time + windup + 0.3);
     const damage = BEAM * this.focus;
-    arena.telegraphs.add({
-      tiles: [tile], from: time, at: time + windup, color: DANGER, owner: p,
-      onStrike: () => { if (this.sightLine(arena, p.tile, tile)) arena.strike([tile], damage, p, STUN); },
-    });
-    this.later(p, windup - 0.05, () => arena.play(prismBeam(arena.ctx, arena.centre(p), at(tile))), time);
+    const tg = unitWarning(arena, t, windup, DANGER, p, tile => { if (this.sightLine(arena, p.tile, tile)) arena.strike([tile], damage, p, STUN); });
+    this.later(p, windup - 0.05, () => arena.play(prismBeam(arena.ctx, arena.centre(p), at(tg.tiles[0]))), time);
   }
 
   private bank(arena: Arena) {
@@ -343,7 +355,7 @@ export class BattleCats implements Boss {
     const t = this.nearest(arena, ward, r);
     if (!t) return;
     const d = cheb(r.tile, t.tile), threat = p.dead || cheb(t.tile, p.tile) <= 4 || d <= 3;
-    if (threat && time >= this.ready.slam && d <= 3 && d >= 1 && this.slam(arena, t)) return;
+    if (threat && time >= this.ready.slam && d <= 3 && d >= 1 && fairStun(t, 0.95) && this.slam(arena, t)) return;
     if (d === 1) { this.strike(arena, t); return; }
     // The escort: by Prism unless someone comes at her.
     if (threat && (p.dead || cheb(t.tile, p.tile) <= 6)) this.walk(arena, r, t.tile, 1, STEP * 1.15);
@@ -440,17 +452,20 @@ export class BattleCats implements Boss {
 
   /** Her slash: twice her Focus on one body, warned on its tile; her feet planted, as the spell excludes walking. */
   private slash(arena: Arena, t: Target) {
-    const time = arena.time, m = this.marcella, tile = t.tile, windup = 0.75;
+    const time = arena.time, m = this.marcella, windup = 0.75;
     this.ready.slash = time + SPELL_CD;
     this.busy.set(m, time + windup + 0.4);
-    arena.telegraphs.add({ tiles: [tile], from: time, at: time + windup, color: DANGER, owner: m, onStrike: () => arena.strike([tile], SLASH, m) });
-    const fx = castSlash(arena.ctx, arena.centre(m), at(tile));
-    this.later(m, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time, () => fx.dispose());
+    const tg = unitWarning(arena, t, windup, DANGER, m, tile => arena.strike([tile], SLASH, m));
+    // Built after it locks (its sweep, a tenth of a second, takes its length when built), so it lands on the locked tile.
+    this.later(m, windup - 0.1, () => {
+      const fx = castSlash(arena.ctx, arena.centre(m), at(tg.tiles[0]));
+      this.later(m, Math.max(0, 0.1 - fx.impactMs / 1000), () => arena.play(fx), arena.time, () => fx.dispose());
+    }, time);
   }
 
   /** A blow at the body beside her; with her reset ready, a second straight after it that stuns. */
   private blows(arena: Arena, t: Target) {
-    const time = arena.time, m = this.marcella, windup = 0.5, reset = time >= this.ready.reset;
+    const time = arena.time, m = this.marcella, windup = 0.5, reset = time >= this.ready.reset && fairStun(t, windup + 0.65);
     this.busy.set(m, time + windup + (reset ? 1.5 : 0.45));
     this.blow(arena, t.tile, windup, 0);
     if (!reset) return;
@@ -458,7 +473,9 @@ export class BattleCats implements Boss {
     // Her attack reset: the next blow stuns, on whichever body is beside her now.
     this.later(m, windup + 0.15, () => {
       const n = this.nearest(arena, m.tile, m);
-      if (n && cheb(n.tile, m.tile) === 1) this.blow(arena, n.tile, 0.5, STUN);
+      if (n && cheb(n.tile, m.tile) === 1) this.blow(arena, n.tile, 0.5, fairStun(n, 0.5) ? STUN : 0);
+      // No one beside her for the stunning blow: she doesn't stand waiting out the swing (the reset is spent).
+      else this.busy.set(m, arena.time + 0.15);
     }, time);
   }
 

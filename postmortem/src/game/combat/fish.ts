@@ -1,6 +1,6 @@
 import type { Origin, Point } from '../effects';
-import { cassiBlueBlast, cassiStunWave, ruinSlam } from '../spells';
-import { BUSH_HIDE, bushCluster, cheb, dashable, freeAround, pickOne, stepToward, Timers, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
+import { cassiBlueBlast, cassiPurpleBlast, cassiStunWave, ruinSlam } from '../spells';
+import { aimAt, BUSH_HIDE, bushCluster, cheb, dashable, fairStun, freeAround, pickOne, stepToward, Timers, unitWarning, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
 import { DANGER, lineTiles, squareTiles } from './telegraph';
 
 /**
@@ -19,10 +19,16 @@ import { DANGER, lineTiles, squareTiles } from './telegraph';
 /** Health in the game's damage units: their base health, scaled so the fight runs about a minute. */
 const SCALE = 1.6;
 const CASSI = 600 * SCALE, ISSAC = 900 * SCALE, RUIN = 1000 * SCALE;
-/** Damage, as a share of a 1000-health champion. */
-const BLAST = 0.11, STRIKE = 0.08, SLAM = 0.13, RUIN_HIT = 0.07;
+/** Damage, as a share of a 1000-health champion: Cassi's basic attack (BOLT) is her Strength's share, the rest ours. */
+const BLAST = 0.11, BOLT = 0.035, STRIKE = 0.065, SLAM = 0.13, RUIN_HIT = 0.055;
 /** Seconds a step takes; tiles from home the crew will chase before giving up the ground. */
 const STEP = 0.3, TETHER = 18;
+/** Issac's step on the chase: about the player's, as every champion steps once a turn in the game. */
+const ISSAC_STEP = 0.22;
+/** Seconds a body pulled to the tether walks back toward home before it will chase again. */
+const LEASH = 3;
+/** Cassi's basic attack: one a round, at range 3, as a ranged champion's. */
+const ROUND = 0.75, CASSI_RANGE = 3, SPELL_RANGE = 4, SPELL_CD = 8 * ROUND;
 /** Seconds a stun holds a body, and it is immune after, as the other bosses' are. */
 const STUN = 1, STUN_IMMUNE = 4;
 
@@ -44,7 +50,9 @@ export class Fish implements Boss {
   private timers = new Timers();
   private busy = new Map<Foe, number>();
   private nextStep = new Map<Foe, number>();
-  private ready = { blast: 0, wave: 0, charge: 0, slam: 0, shield: 0, relocate: 0 };
+  private ready = { blast: 0, wave: 0, charge: 0, slam: 0, shield: 0, relocate: 0, bolt: 0, reset: 0 };
+  /** Until when each body, pulled to the tether, walks home instead of chasing. */
+  private leash = new Map<Foe, number>();
   /** Where Cassi is headed: a bush tile in another cluster, after she's found. */
   private hideout: Point | null = null;
   /** Cassi's bush cluster (-1 off bushes) and since when she has stood in it. */
@@ -55,6 +63,10 @@ export class Fish implements Boss {
    */
   private lastSeen: Point | null = null;
   private found = { tile: null as Point | null, until: 0 };
+  /** When Heart of Ruin's dash is back from its last slam. */
+  private slamBack = 0;
+  /** Since when the target has been out of Cassi's reach (-1: in it). */
+  private outOfReach = -1;
 
   constructor(arena: Arena, private home: Point) {
     const bush = nearestBush(arena, home) ?? home;
@@ -70,7 +82,7 @@ export class Fish implements Boss {
   start(arena: Arena) {
     this.started = true;
     const t = arena.time;
-    this.ready = { blast: t + 2.5, wave: t + 5, charge: t + 1.5, slam: t + 3.5, shield: t, relocate: t };
+    this.ready = { blast: t + 2.5, wave: t + 5, charge: t + 1.5, slam: t + 3.5, shield: t, relocate: t, bolt: t + 1.5, reset: t };
   }
 
   private get pairDown() { return this.cassi.dead; }
@@ -152,7 +164,8 @@ export class Fish implements Boss {
     const time = arena.time, c = this.cassi;
     if (!this.free(c, time)) return;
     const t = this.nearest(arena, c);
-    if (!t) return;
+    // No body in her sight: she moves up on where the crew last saw one.
+    if (!t) { if (this.lastSeen && !this.hideout) this.cassiApproach(arena, this.lastSeen); return; }
     const d = cheb(c.tile, t.tile);
     // Found: she slips away to another patch.
     if (!c.hidden && time >= this.ready.relocate && d <= 2) {
@@ -168,30 +181,72 @@ export class Fish implements Boss {
       }
     }
     // Both her spells take a body in sight within 4, as the game's unit spells do.
-    if (time >= this.ready.wave && d <= 4) { this.stunWave(arena, t); return; }
-    if (time >= this.ready.blast && d <= 4) this.blueBlast(arena, t);
+    if (time >= this.ready.wave && d <= SPELL_RANGE && fairStun(t, 0.9)) { this.stunWave(arena, t); return; }
+    if (time >= this.ready.blast && d <= SPELL_RANGE) { this.blueBlast(arena, t); return; }
+    // Her basic attack, every 1.4 rounds, on the lowest-health body in reach, as Fish's bots pick.
+    const weak = this.weakest(arena, c, CASSI_RANGE);
+    if (weak && time >= this.ready.bolt) { this.bolt(arena, weak); return; }
+    this.cassiApproach(arena, t.tile);
   }
 
-  /** Seven blue blasts curling in on where the target stands. */
+  /** The body in reach of `viewer` with the least health left, or null. */
+  private weakest(arena: Arena, viewer: Foe, range: number): Target | null {
+    let best: Target | null = null;
+    for (const t of this.visible(arena, viewer)) if (cheb(t.tile, viewer.tile) <= range && (!best || t.hp < best.hp - 1e-6)) best = t;
+    return best;
+  }
+
+  /**
+   * Cassi keeps the fight within her spells' reach, as Fish's back line fought: through her own bush cluster, so she
+   * stays unseen, to a tile 3 or 4 from the target; with none in it and the target out of reach a while, to another
+   * cluster's, seen as she crosses.
+   */
+  private cassiApproach(arena: Arena, goal: Point) {
+    const time = arena.time, c = this.cassi;
+    if (c.motion || time < (this.nextStep.get(c) ?? 0) || this.leashed(c, time)) return;
+    const d = cheb(c.tile, goal);
+    if (d >= 3 && d <= SPELL_RANGE) { this.outOfReach = -1; return; }
+    if (this.outOfReach < 0) this.outOfReach = time;
+    const w = arena.world, mine = bushCluster(w, c.tile);
+    const spots = freeAround(arena, c.tile, 8).filter(p => w.isBush(p.x, p.y) && cheb(p, goal) >= 3 && cheb(p, goal) <= SPELL_RANGE && cheb(p, this.home) <= TETHER);
+    const own = mine >= 0 ? spots.filter(p => bushCluster(w, p) === mine) : [];
+    const pool = own.length ? own : time - this.outOfReach > 2.5 ? spots : [];
+    const to = pool.sort((a, b) => cheb(a, c.tile) - cheb(b, c.tile))[0];
+    if (!to) return;
+    const next = own.length ? stepWithin(arena, c.tile, to, q => bushCluster(w, q) === mine) : stepToward(arena, c.tile, to);
+    if (!next) return;
+    this.nextStep.set(c, time + STEP);
+    arena.move(c, next, STEP);
+  }
+
+  /** Her basic attack: a purple blast at one body, warned on its tile. */
+  private bolt(arena: Arena, t: Target) {
+    const time = arena.time, c = this.cassi, tile = t.tile, windup = 0.55;
+    this.ready.bolt = time + ROUND * 1.4;
+    this.busy.set(c, time + 0.3);
+    arena.telegraphs.add({ tiles: [tile], from: time, at: time + windup, color: DANGER, owner: c, onStrike: () => arena.strike([tile], BOLT, c) });
+    const fx = cassiPurpleBlast(arena.ctx, arena.centre(c), at(tile));
+    this.later(c, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time, () => fx.dispose());
+  }
+
+  /** Seven blue blasts curling in on the target, following it until they lock (a unit spell). */
   private blueBlast(arena: Arena, t: Target) {
-    const time = arena.time, c = this.cassi, tile = t.tile, windup = 0.85;
-    this.ready.blast = time + 3.2;
+    const time = arena.time, c = this.cassi, windup = 0.85;
+    // A spell slot readies 8 rounds after its cast, as in the game.
+    this.ready.blast = time + SPELL_CD;
     this.busy.set(c, time + 1);
-    arena.telegraphs.add({ tiles: [tile], from: time, at: time + windup, color: DANGER, owner: c, onStrike: () => arena.strike([tile], BLAST, c) });
-    const fx = cassiBlueBlast(arena.ctx, arena.centre(c), at(tile));
+    const tg = unitWarning(arena, t, windup, DANGER, c, tile => arena.strike([tile], BLAST, c));
+    const fx = cassiBlueBlast(arena.ctx, arena.centre(c), aimAt(tg));
     this.later(c, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time, () => fx.dispose());
   }
 
   /** Waves weaving out to the target's tile: a stun and no damage on one body, for the others to punish. */
   private stunWave(arena: Arena, t: Target) {
-    const time = arena.time, c = this.cassi, windup = 0.9, tile = t.tile;
+    const time = arena.time, c = this.cassi, windup = 0.9;
     this.ready.wave = time + 8;
     this.busy.set(c, time + 1.1);
-    arena.telegraphs.add({
-      tiles: [tile], from: time, at: time + windup, color: STUN_COLOR, owner: c,
-      onStrike: () => { if (arena.strike([tile], 0, c, 1.3)) this.ready.slam = Math.min(this.ready.slam, arena.time + 0.2); },
-    });
-    const fx = cassiStunWave(arena.ctx, arena.centre(c), at(tile));
+    const tg = unitWarning(arena, t, windup, STUN_COLOR, c, tile => { if (arena.strike([tile], 0, c, 1.3)) this.hasten(arena.time + 0.2); });
+    const fx = cassiStunWave(arena.ctx, arena.centre(c), aimAt(tg));
     this.later(c, Math.max(0, windup - fx.impactMs / 1000), () => arena.play(fx), time, () => fx.dispose());
   }
 
@@ -201,11 +256,18 @@ export class Fish implements Boss {
     const time = arena.time, s = this.issac;
     if (!this.free(s, time)) return;
     const t = this.nearest(arena, s);
-    if (!t) { this.search(arena, s, STEP); return; }
-    const d = cheb(s.tile, t.tile);
-    if (d === 1) { this.strike(arena, s, t, STRIKE, true); return; }
+    const d = t ? cheb(s.tile, t.tile) : Infinity;
+    if (t && d === 1) {
+      // His attack reset, a spell slot on the game's 8-round cooldown, makes a blow a double.
+      const reset = time >= this.ready.reset;
+      if (reset) this.ready.reset = time + SPELL_CD;
+      this.strike(arena, s, t, STRIKE, reset);
+      return;
+    }
+    if (this.leashed(s, time)) { this.goHome(arena, s, STEP); return; }
+    if (!t) { this.search(arena, s, ISSAC_STEP); return; }
     if (d <= 3 && time >= this.ready.charge) { this.charge(arena, t); return; }
-    this.chase(arena, s, t.tile, 1, STEP);
+    this.chase(arena, s, t.tile, 1, ISSAC_STEP);
   }
 
   /** A melee blow at an adjacent target, warned on its tile; Issac's resets for a second. */
@@ -217,30 +279,40 @@ export class Fish implements Boss {
     if (again) this.later(f, windup + 0.15, () => {
       const n = this.nearest(arena, f);
       if (n && cheb(n.tile, f.tile) === 1) this.strike(arena, f, n, damage, false);
+      // No one beside it for the reset's blow: it doesn't stand waiting out the swing.
+      else this.busy.set(f, arena.time + 0.15);
     }, time);
   }
 
   /**
-   * Issac's dash, which deals no damage in the game: its path shown as a tell, then a dash in beside the target and
-   * his blow on the tile it stood on, warned from the start. Nowhere to land, and the blow is called off.
+   * Issac's dash, which deals no damage in the game: its path shown as a short tell, then the dash in beside wherever
+   * the target stands by then, and his blow on its tile, warned from the landing. Nowhere to land, and it's off.
    */
   private charge(arena: Arena, t: Target) {
-    const time = arena.time, s = this.issac, tile = t.tile, windup = 0.65, blow = windup + 0.25;
+    const time = arena.time, s = this.issac, tell = 0.45, blow = 0.42;
     this.ready.charge = time + 5;
-    this.busy.set(s, time + blow + 0.45);
-    const path = lineTiles(s.tile, tile, cheb(s.tile, tile) - 1);
-    if (path.length) arena.telegraphs.add({ tiles: path, from: time, at: time + windup, color: TELL_COLOR, owner: s, onStrike: () => {} });
-    arena.telegraphs.add({ tiles: [tile], from: time, at: time + blow, color: DANGER, owner: s, onStrike: () => arena.strike([tile], STRIKE, s) });
-    this.later(s, windup - 0.09, () => {
-      // The near side of the target: a dash can't pass through a champion in sight.
-      const land = freeAround(arena, tile, 1).filter(p => dashable(arena, s.tile, p)).sort((a, b) => cheb(b, s.tile) - cheb(a, s.tile)).pop();
-      if (!land) { arena.telegraphs.cancel(s, arena.time); return; }
+    this.busy.set(s, time + tell + blow + 0.45);
+    const path = lineTiles(s.tile, t.tile, cheb(s.tile, t.tile) - 1);
+    if (path.length) arena.telegraphs.add({ tiles: path, from: time, at: time + tell, color: TELL_COLOR, owner: s, tell: true, onStrike: () => {} });
+    this.later(s, tell, () => {
+      const now = arena.time, n = arena.targets(s).find(b => b.partner === t.partner) ?? this.nearest(arena, s);
+      // The near side of the target, as a dash can't pass through a champion in sight.
+      const land = n && freeAround(arena, n.tile, 1).filter(p => dashable(arena, s.tile, p)).sort((a, b) => cheb(b, s.tile) - cheb(a, s.tile)).pop();
+      if (!n || !land) { this.busy.set(s, now + 0.2); return; }
+      const tile = { ...n.tile };
       arena.move(s, land, 0.09, true);
-      this.later(s, blow - windup, () => arena.lunge(s, tile), arena.time);
+      arena.telegraphs.add({ tiles: [tile], from: now, at: now + blow, color: DANGER, owner: s, onStrike: () => arena.strike([tile], STRIKE, s) });
+      this.later(s, blow - 0.09, () => arena.lunge(s, tile), now);
     }, time);
   }
 
   // ------------------------------------------------------------------ Heart of Ruin
+
+  /**
+   * Heart of Ruin's slam comes as soon as `at` for a stunned body or one hitting the pair, but never before its dash is
+   * back from its last (a spell slot's cooldown).
+   */
+  private hasten(at: number) { this.ready.slam = Math.max(this.slamBack, Math.min(this.ready.slam, at)); }
 
   /** All Heart of Ruin's damage grows as its health falls, as its passive does. */
   private ruinPower(f: Foe) { return f === this.ruin ? 1 + 0.5 * (1 - f.hp) : 1; }
@@ -257,23 +329,32 @@ export class Fish implements Boss {
     }
     // It peels for the pair: whoever is nearest them, else nearest it.
     const t = this.pairDown ? this.nearest(arena, r) : this.nearest(arena, this.cassi.hidden ? this.issac : this.cassi, r);
-    if (!t) { this.search(arena, r, STEP * 1.15); return; }
+    if (!t) {
+      // Hit from a bush it can't see into: its slam lands on whoever stands round its landing, seen or not, as the
+      // game's does, so it slams down where the blow came from.
+      const g = this.lastSeen;
+      if (g && time >= this.ready.slam && cheb(r.tile, g) <= 3 && cheb(r.tile, g) >= 1 && !this.leashed(r, time) && this.slam(arena, g)) return;
+      if (this.leashed(r, time)) this.goHome(arena, r, STEP * 1.15);
+      else this.search(arena, r, STEP * 1.15);
+      return;
+    }
     const d = cheb(r.tile, t.tile);
-    if (time >= this.ready.slam && d <= 3 && d >= 1) { this.slam(arena, t); return; }
+    if (time >= this.ready.slam && d <= 3 && d >= 1 && fairStun(t, 0.95) && this.slam(arena, t.tile)) return;
     if (d === 1) { this.strike(arena, r, t, RUIN_HIT, false); return; }
+    if (this.leashed(r, time)) { this.goHome(arena, r, STEP * 1.15); return; }
     // Packed with Issac: it never strays far from him.
     const goal = cheb(r.tile, this.issac.tile) > 3 && !this.issac.dead ? this.issac.tile : t.tile;
     this.chase(arena, r, goal, 1, STEP * 1.15);
   }
 
-  /** The dash slam: lands beside the target, striking and stunning the square around the landing. */
-  private slam(arena: Arena, t: Target) {
+  /** The dash slam: lands beside the target's tile, striking and stunning the square around the landing. */
+  private slam(arena: Arena, tile: Point): boolean {
     const time = arena.time, r = this.ruin, windup = 0.95;
     // The near side of the target, the shortest dash.
-    const land = freeAround(arena, t.tile, 1).filter(p => dashable(arena, r.tile, p)).sort((a, b) => cheb(b, r.tile) - cheb(a, r.tile)).pop()
-      ?? (cheb(r.tile, t.tile) === 1 ? r.tile : null);
-    if (!land) return;
-    this.ready.slam = time + 6.5;
+    const land = freeAround(arena, tile, 1).filter(p => dashable(arena, r.tile, p)).sort((a, b) => cheb(b, r.tile) - cheb(a, r.tile)).pop()
+      ?? (cheb(r.tile, tile) === 1 ? r.tile : null);
+    if (!land) return false;
+    this.ready.slam = this.slamBack = time + 6.5;
     this.busy.set(r, time + windup + 0.6);
     const area = squareTiles(land, 1).filter(p => arena.world.isLand(p.x, p.y) && !arena.world.isWall(p.x, p.y));
     arena.telegraphs.add({ tiles: area, from: time, at: time + windup, color: DANGER, owner: r, onStrike: () => arena.strike(area, SLAM * this.ruinPower(r), r, 1) });
@@ -287,6 +368,7 @@ export class Fish implements Boss {
       arena.play(ruinSlam(arena.ctx, ring, ring.map(p => ({ ...p, offsetX: 0, offsetY: 0 }))));
       arena.shake(0.08);
     }, time);
+    return true;
   }
 
   // ------------------------------------------------------------------ shared
@@ -294,10 +376,23 @@ export class Fish implements Boss {
   private chase(arena: Arena, f: Foe, goal: Point, within: number, step: number) {
     const time = arena.time;
     if (f.motion || time < (this.nextStep.get(f) ?? 0)) return;
-    this.nextStep.set(f, time + step);
     const next = stepToward(arena, f.tile, goal, within);
-    // They chase, but not far from their ground: the fight ends once the player is out of sight for long enough.
-    if (next && cheb(next, this.home) <= TETHER) arena.move(f, next, step);
+    if (!next) return;
+    // They chase, but not far from their ground: pulled to its edge, a body walks back a while rather than stand there
+    // to be shot, and the fight ends once the player is out of sight for long enough.
+    if (cheb(next, this.home) > TETHER) { this.leash.set(f, time + LEASH); this.goHome(arena, f, step); return; }
+    this.nextStep.set(f, time + step);
+    arena.move(f, next, step);
+  }
+
+  private leashed(f: Foe, time: number) { return time < (this.leash.get(f) ?? 0); }
+
+  private goHome(arena: Arena, f: Foe, step: number) {
+    const time = arena.time;
+    if (f.motion || time < (this.nextStep.get(f) ?? 0)) return;
+    this.nextStep.set(f, time + step);
+    const next = stepToward(arena, f.tile, this.home, 2);
+    if (next) arena.move(f, next, step);
   }
 
   hit(arena: Arena, foe: Foe, _damage: number, stun: boolean) {
@@ -308,7 +403,7 @@ export class Fish implements Boss {
       foe.stunImmuneUntil = time + STUN + STUN_IMMUNE;
     }
     // Hitting the pair draws Heart of Ruin's slam sooner.
-    if (foe !== this.ruin) this.ready.slam = Math.min(this.ready.slam, time + 1.2);
+    if (foe !== this.ruin) this.hasten(time + 1.2);
     // Hit by a body it can't see: the crew goes to where the blow came from.
     if (!this.nearest(arena, foe)) {
       let from: Target | null = null;
@@ -368,4 +463,24 @@ function farBush(arena: Arena, from: Point, player: Point): Point | null {
   const mine = bushCluster(arena.world, from);
   const options = freeAround(arena, from, 8).filter(q => arena.world.isBush(q.x, q.y) && bushCluster(arena.world, q) !== mine && cheb(q, from) >= 4 && cheb(q, player) > cheb(from, player));
   return pickOne(options) ?? null;
+}
+
+/** The next tile on a shortest king-step path from `from` to `to` over tiles that pass `keep`, or null. */
+function stepWithin(arena: Arena, from: Point, to: Point, keep: (p: Point) => boolean): Point | null {
+  const w = arena.world.width, key = (p: Point) => p.y * w + p.x, prev = new Map<number, number>([[key(from), -1]]), queue = [from];
+  for (let i = 0; i < queue.length && i < 600; i++) {
+    const p = queue[i];
+    if (p.x === to.x && p.y === to.y) {
+      let k = key(p);
+      while (prev.get(k) !== key(from)) k = prev.get(k)!;
+      return { x: k % w, y: Math.floor(k / w) };
+    }
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const q = { x: p.x + dx, y: p.y + dy }, kq = key(q);
+      if ((!dx && !dy) || prev.has(kq) || !arena.free(q.x, q.y) || !keep(q)) continue;
+      prev.set(kq, key(p));
+      queue.push(q);
+    }
+  }
+  return null;
 }

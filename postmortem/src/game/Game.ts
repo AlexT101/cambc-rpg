@@ -107,6 +107,10 @@ const CAMP_HIT = 1 / 8, RECOVER = 5, DEATH_FADE = 0.6, CAMP_RESPAWN = 10;
 const DODGE = 0.25;
 /** Seconds a body takes to sink into a hole a dash took it into (a minigame where dashes fall). */
 const SINK_TIME = 0.5;
+/** Seconds the partner (Issac) takes to notice a warning under it and step off it, about a player's reaction. */
+const PARTNER_SEES = 0.35;
+/** Ren's passive: a blow on him deals this times his Focus back to its attacker. */
+const REN_THORNS = 0.2;
 /** The other team's health bar: the visualiser's red. */
 const ENEMY_COLOR = 0xe8534f;
 /**
@@ -1078,6 +1082,7 @@ export class Game {
     this.time += dt;
     this.stepPlayer(dt);
     this.stepPartner(dt);
+    this.guardPartner();
     this.updateCamera(dt);
     this.animateUnits(dt);
     this.updateBeaming(dt);
@@ -1498,13 +1503,54 @@ export class Game {
     }
   }
 
-  /** The partner steps into the tile the player just left, in time with it. */
+  /**
+   * The partner steps into the tile the player just left, in time with it, unless a blow is coming down on that tile
+   * (the player has just stepped out of it): then onto another free tile beside the player, a step from its own.
+   */
   private follow(x: number, y: number, dur: number, dash = false) {
     const f = this.partner;
     if (!f || (f.tile.x === x && f.tile.y === y)) return;
-    if (x !== f.tile.x) f.facing = Math.sign(x - f.tile.x);
-    f.tile = { x, y };
-    f.move = { fx: f.unit.x, fy: f.unit.y, tx: (x + 0.5) * B, ty: (y + 0.72) * B, t: 0, dur, dash };
+    let to: Point | null = { x, y };
+    if (this.level.telegraphs.threatens(to, this.fightTime)) to = this.partnerRefuge(f.tile, dash ? 2 : 1, { x, y }) ?? to;
+    if (to.x === f.tile.x && to.y === f.tile.y) return;
+    this.partnerTo(to, dur, dash);
+  }
+
+  private partnerTo(to: Point, dur: number, dash = false) {
+    const f = this.partner!;
+    if (to.x !== f.tile.x) f.facing = Math.sign(to.x - f.tile.x);
+    f.tile = { ...to };
+    f.move = { fx: f.unit.x, fy: f.unit.y, tx: (to.x + 0.5) * B, ty: (to.y + 0.72) * B, t: 0, dur, dash };
+  }
+
+  /**
+   * A tile for the partner clear of every warning: beside the player, within `reach` of `from`, nearest `near`; its own
+   * tile counts if it is beside the player and clear. Null if none.
+   */
+  private partnerRefuge(from: Point, reach: number, near: Point): Point | null {
+    const tg = this.level.telegraphs, now = this.fightTime, me = this.tile;
+    let best: Point | null = null, bestD = Infinity;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const p = { x: me.x + dx, y: me.y + dy };
+      if ((!dx && !dy) || Math.max(Math.abs(p.x - from.x), Math.abs(p.y - from.y)) > reach) continue;
+      if (!(p.x === from.x && p.y === from.y) && !this.world.walkable(p.x, p.y)) continue;
+      if (tg.threatens(p, now)) continue;
+      const d = Math.hypot(p.x - near.x, p.y - near.y);
+      if (d < bestD) { bestD = d; best = p; }
+    }
+    return best;
+  }
+
+  /**
+   * The partner, standing on a warning it has had PARTNER_SEES to notice, steps off it, as a player steering it would:
+   * the player steers only its lead body here.
+   */
+  private guardPartner() {
+    const f = this.partner;
+    if (!f || f.move || this.paused || this.busy || this.time < this.stunnedUntil) return;
+    if (!this.level.telegraphs.threatens(f.tile, this.fightTime, PARTNER_SEES)) return;
+    const to = this.partnerRefuge(f.tile, 1, f.tile);
+    if (to && (to.x !== f.tile.x || to.y !== f.tile.y)) this.partnerTo(to, STEP_MS);
   }
 
   private stepPartner(dt: number) {
@@ -1991,6 +2037,7 @@ export class Game {
     const breakable = !!this.minigame?.breakables;
     this.hurt(u, breakable ? 1 : this.mineDealt(u, damage) ?? (CAMP_HIT * scale) / (u.tough?.hp ?? 1));
     if (u.health!.hp > 0) return;
+    if (MONSTERS.has(u.entity!.sprite) || CAMPS.has(u.entity!.sprite)) this.killed();
     u.dead = { at: this.time, unseen: 0 };
     this.callOff(u);
     this.world.vacate(u.entity!);
@@ -2187,6 +2234,7 @@ export class Game {
         if (this.dead || this.beaming) return;
         this.hits.set(target, this.time);
         this.hurt(target, damage);
+        this.thorns(target, u);
         if (target.health!.hp <= 0) this.die(u.entity!.sprite, MONSTER_NAMES[u.entity!.sprite]);
       },
     });
@@ -2215,11 +2263,23 @@ export class Game {
           const body = t.partner ? this.partner!.unit : this.player, name = t.partner ? champion(this.champ)!.partner! : this.sprite;
           this.hits.set(body, this.time);
           this.hurt(body, this.mineTaken(u, name) ?? (MONSTER_STATS[e.sprite].strength * (u.tough?.dmg ?? 1)) / BASE_HEALTH[name]);
+          this.thorns(body, u);
           this.kick = Math.max(this.kick, 0.05);
           if (body.health!.hp <= 0) { this.die(e.sprite, MONSTER_NAMES[e.sprite]); return; }
         }
       },
     });
+  }
+
+  /**
+   * Ren's passive on a camp that struck him: 0.2x his Focus back, as a share of one of his own blows (a camp loses a
+   * fixed share of its health to each).
+   */
+  private thorns(body: Unit, camp: Unit) {
+    if (this.sprite !== 'ren' || body !== this.player || camp.dead) return;
+    // The Deep Mine deals blows in the game's units, with Focus grown by the run's shards.
+    const focus = this.minigame?.descent?.stats?.(this.sprite).focus ?? STATS.ren.focus;
+    this.hit(camp, REN_THORNS * focus, (REN_THORNS * STATS.ren.focus) / STATS.ren.strength);
   }
 
   /** A camp's warnings and the attacks still winding up behind them, called off. */
@@ -2854,7 +2914,7 @@ export class Game {
         const dest = !to ? undefined : to instanceof Foe ? () => { const u = game.foeUnit(level, to); return u ? { x: u.x, y: u.y - B * 0.5 } : at(to.tile); } : () => ({ x: at(to).x, y: at(to).y - B * 0.6 });
         game.flyLoot(at(from), gems, gold, dest);
       },
-      hitFoe: (foe, damage, stun) => { const u = game.foeUnit(level, foe); if (u && !foe.dead) game.hitFoe(u, damage, stun); },
+      hitFoe: (foe, damage, stun) => { const u = game.foeUnit(level, foe); if (u && !foe.dead) game.hitFoe(u, damage, stun, false); },
       defeat: (by, verb) => game.die(by.sprite, level.boss?.name ?? by.sprite, true, verb),
     };
     this.arenas.set(level, arena);
@@ -2865,8 +2925,8 @@ export class Game {
   private targets(): Target[] {
     if (this.dead) return [];
     const body = (u: Unit, tile: Point, partner: boolean): Target => {
-      const b = this.bushTime.get(u);
-      return { tile, hp: this.health(u).hp, dashing: this.time < this.dodgeUntil, partner, bush: b?.bush ?? -1, hidden: this.hiddenInBush(u) };
+      const b = this.bushTime.get(u), reach = partner ? 1 : abilitiesFor(this.sprite).find(a => a.kind === 'attack')?.range ?? 1;
+      return { tile, hp: this.health(u).hp, dashing: this.time < this.dodgeUntil, partner, bush: b?.bush ?? -1, hidden: this.hiddenInBush(u), reach, stunned: Math.max(0, this.stunnedUntil - this.time) };
     };
     const list = [body(this.player, this.tile, false)];
     const f = this.partner;
@@ -2900,25 +2960,38 @@ export class Game {
     this.hits.set(u, this.time);
     this.hurt(u, (damage * BOSS_DAMAGE * 1000) / BASE_HEALTH[name]);
     this.kick = Math.max(this.kick, 0.03 + damage * 0.25);
-    if (stun > 0 && this.champ !== 'Marcella') {
-      // Marcella is immune to stuns, as in the game.
-      this.stunnedUntil = Math.max(this.stunnedUntil, this.time + stun);
+    // Marcella is immune to stuns, as in the game; and as there, stuns don't stack: one landing while the champion is
+    // already stunned is wasted.
+    if (stun > 0 && this.champ !== 'Marcella' && this.time >= this.stunnedUntil) {
+      this.stunnedUntil = this.time + stun;
       const s = this.stuns.get(this.player);
       if (s) s.until = this.stunnedUntil;
       else this.stuns.set(this.player, { orbit: new StunOrbit(this.effectContext), until: this.stunnedUntil });
     }
+    // Ren's passive: a blow on him deals 0.2x his Focus back to the body that struck, even as he falls.
+    if (this.sprite === 'ren' && u === this.player && !by.dead && by.kind === 'boss') {
+      const att = this.foeUnit(this.level, by);
+      if (att) this.hitFoe(att, REN_THORNS * STATS.ren.focus, false);
+    }
     if (u.health!.hp <= 0) this.die(by.sprite, this.level.boss?.name ?? by.sprite, true);
   }
 
+  /** Vendetta's passive: killing a champion or monster readies both her abilities. */
+  private killed() {
+    if (this.sprite !== 'vendetta') return;
+    for (const a of abilitiesFor(this.sprite)) if (a.kind !== 'attack') this.readyAt.delete(a.id);
+  }
+
   /** A blow on a boss's body: its shield first, then health; its boss decides what follows. */
-  private hitFoe(u: Unit, damage: number, stun: boolean) {
+  private hitFoe(u: Unit, damage: number, stun: boolean, byPlayer = true) {
     const f = u.foe!, boss = this.level.boss;
     if (f.dead || f.invulnerable || this.dead) return;
     if (damage > 0) {
       this.hits.set(u, this.time);
-      const d = damage / f.maxHealth, absorbed = Math.min(f.shield, d);
+      const d = damage / f.maxHealth, absorbed = Math.min(f.shield, d), was = f.hp;
       f.shield -= absorbed;
       f.hp = Math.max(0, f.hp - (d - absorbed));
+      if (was > 0 && f.hp <= 0 && byPlayer) this.killed();
     }
     // Frozen, a boss reacts only to a knockout (or gold broken), never by moving.
     if (this.bossFrozen && f.hp > 0) return;

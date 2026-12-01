@@ -1,6 +1,6 @@
 import type { Effect, EffectContext, Origin, Point } from '../effects';
 import type { Entity, World } from '../world';
-import type { Telegraphs } from './telegraph';
+import type { Telegraph, Telegraphs } from './telegraph';
 
 /**
  * Boss fights: rival teams' champions with scripted kits, ours. A boss's bodies are foes, which the game draws and
@@ -43,9 +43,18 @@ export class Foe {
 
 /**
  * One of the player's bodies, as a boss sees it. `bush` is the bush cluster it stands in (-1 off bushes); `hidden`, that
- * it has stood in that cluster BUSH_HIDE or longer, so only a body in the same cluster sees it.
+ * it has stood in that cluster BUSH_HIDE or longer, so only a body in the same cluster sees it. `reach` is its basic
+ * attack's range (1 melee, 3 ranged): every champion's type is known all game, as in the game.
  */
-export interface Target { tile: Point; hp: number; dashing: boolean; partner: boolean; bush: number; hidden: boolean }
+/** `stunned`: seconds until the body can move again (a stun on either of the player's bodies holds both). */
+export interface Target { tile: Point; hp: number; dashing: boolean; partner: boolean; bush: number; hidden: boolean; reach: number; stunned: number }
+
+/**
+ * Whether a stunning attack with this windup may be laid on a body now: one already stunned is struck only inside its
+ * stun, which is wasted, as stuns don't stack; one landing after it would chain a second stun with no time to step
+ * off, so the attack waits for the body to be free and gives it the whole warning.
+ */
+export const fairStun = (t: Target, windup: number) => t.stunned <= 0 || windup < t.stunned;
 
 /**
  * Seconds a body stands in one bush cluster before it can't be seen from outside it: the game hides it at once, but a
@@ -262,3 +271,23 @@ export function dashTarget(arena: Arena, from: Point, aim: Point): Point | null 
 }
 
 export const pickOne = <T>(list: T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
+
+/**
+ * Seconds before a unit spell strikes that its warning stops following its target, ours: in the game a unit spell
+ * takes its unit wherever it goes; here it follows the body until then, and stepping aside after it locks dodges it.
+ */
+export const LOCK = 0.5;
+
+/** A unit spell's warning on one of the player's bodies, following it until LOCK before the strike, on its tile then. */
+export function unitWarning(arena: Arena, t: Target, windup: number, color: number, owner: Foe, onStrike: (tile: Point) => void): Telegraph {
+  const time = arena.time;
+  const tg: Telegraph = {
+    tiles: [{ ...t.tile }], from: time, at: time + windup, color, owner, lockAt: time + Math.max(0, windup - LOCK),
+    follow: () => arena.targets().find(b => b.partner === t.partner)?.tile ?? null,
+    onStrike: () => onStrike(tg.tiles[0]),
+  };
+  return arena.telegraphs.add(tg);
+}
+
+/** A warning's tile at a body's height, live as it follows: where a unit spell's projectile flies. */
+export const aimAt = (tg: Telegraph): Origin => ({ get x() { return tg.tiles[0].x; }, get y() { return tg.tiles[0].y + 0.22; }, offsetX: 0, offsetY: 0.42 });

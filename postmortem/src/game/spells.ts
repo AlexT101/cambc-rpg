@@ -119,7 +119,8 @@ function flights(from: Origin, to: Origin, c: FlightConfig): Flight[] {
     const phase = k * 2.4 + rand() * 1.5, angle = rand() * Math.PI * 2, loop = c.spread * (0.5 + rand() * 0.5), lift = c.height * rand();
     const jitter = k > 0 && (c.path === 'wave' || c.path === 'homing') ? rand() * c.launchIntervalMs * 0.25 : 0;
     return {
-      target: { x: to.x, y: to.y },
+      // Live, as the path is: a unit spell's aim may follow its target until it locks.
+      target: { get x() { return to.x; }, get y() { return to.y; } },
       startMs: Math.min(c.flightMs * 0.6, k * c.launchIntervalMs + jitter),
       landMs: c.flightMs + k * (c.impactIntervalMs ?? 0),
       path(r) {
