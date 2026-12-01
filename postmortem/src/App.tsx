@@ -627,7 +627,7 @@ export default function App() {
       // Kept from the game's own key handler even when it can't open the menu.
       e.stopPropagation();
       // Nor during the ward's cutscene or a change of level, as the teleport menu waits.
-      if (e.repeat || talking || tested || credits || choosing || placing || reveal || status || title || death || cutscene || game.current?.changingLevel) return;
+      if (e.repeat || talking || tested || credits || choosing || placing || reveal || status || title || death || cutscene || game.current?.changingLevel || game.current?.championLocked) return;
       game.current?.setPaused(true, 'champions');
       setChoosing(true);
     };

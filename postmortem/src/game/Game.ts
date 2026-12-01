@@ -29,6 +29,7 @@ import { Marker, type MarkerDirection } from './marker';
 import { BUILDINGS, ROOMS, VIEW_TILES, type MinigameFrame, type Rect, type RoomScene, type ViewRect } from './rooms';
 import type { ArenaPanel } from './arena/types';
 import type { CaveScene } from './rooms/cave';
+import { MINE } from './rooms/mine';
 import { FISH_PLAQUE, fishMemento, type Memento } from './rooms/mementos';
 import { BattleCats } from './combat/battlecats';
 import { BUSH_HIDE, bushCluster, cheb, Foe, sees, type Arena, type Boss, type BossBar, type Reveal, type Target } from './combat/boss';
@@ -173,6 +174,8 @@ interface Unit {
   awake?: { quiet: number; fresh: boolean };
   /** A boss's body, which its script moves. */
   foe?: Foe;
+  /** A Deep Mine camp: its health and damage over the camp's own. It walks after the player and never sleeps again. */
+  tough?: { hp: number; dmg: number };
 }
 
 type Move = { fx: number; fy: number; tx: number; ty: number; t: number; dur: number; dash?: boolean };
@@ -270,6 +273,10 @@ export class Game {
    */
   private sparkleGroups = new Map<Unit, Container>();
   private litSparkles = new Set<Graphics>();
+  /** Deep Mine monsters mid-step. */
+  private mineSteps = new Map<Unit, Move>();
+  /** The mine's floor is clear, its ladder raised. */
+  private mineCleared = true;
   /** Game time (s) each ability is ready again, by id. */
   private readyAt = new Map<string, number>();
   private shown: { character: string; steps: number[] } | null = null;
@@ -942,6 +949,8 @@ export class Game {
     if ((k === 'e' || k === 'enter') && !e.repeat && !this.paused && !this.travel && this.prompt) {
       this.markers.get(this.prompt)?.dismiss(this.time);
       if (this.prompt.door) this.travelTo(this.roomEntry(this.prompt.door));
+      else if (this.level.room?.mine && this.prompt.sprite === 'mine-ladder') this.mineDescend();
+      else if (this.level.room?.mine && this.prompt.sprite === 'mine-altar') this.mineBank();
       else if (this.level === this.outdoor && this.strays?.owns(this.prompt)) this.strays.pet(this.prompt, this.time);
       else if (this.level === this.outdoor && this.ward?.owns(this.prompt) && this.ward.waiting) this.launchWard();
       else if (this.canTribute(this.prompt)) this.startTribute(this.prompt);
@@ -1040,6 +1049,7 @@ export class Game {
     this.animateUnits(dt);
     this.updateBeaming(dt);
     this.updateCamps();
+    this.updateMine(dt);
     this.updateBoss(dt);
     this.updateEffects(dt);
     this.updateHits();
@@ -1118,6 +1128,8 @@ export class Game {
     this.framing = null;
     const from = this.level, to = p.level === 'outdoor' ? this.outdoor : this.room(p.level);
     this.clearCombat(from);
+    // Into the Deep Mine from elsewhere: a fresh run, from the top.
+    if (from !== to && to.room?.mine) p = { ...p, ...this.mineFloor(to, 0) };
     if (from !== to && from.boss?.started && !from.boss.defeated) this.resetBoss(from);
     from.view.visible = false;
     to.view.visible = true;
@@ -1134,6 +1146,7 @@ export class Game {
       if (spot) { f.tile = spot; this.carry(f.unit, spot); f.unit.sprite.scale.x = f.facing * Math.abs(f.unit.sprite.scale.x); }
       else this.setPartner(champion(this.champ)!.partner);
     }
+    if (from !== to) { from.room?.enter?.(false); to.room?.enter?.(true); }
     this.roomZoom = this.roomView()?.zoom ?? 1;
     this.cam = this.cameraTarget();
     this.updateCamera(0);
@@ -1216,6 +1229,7 @@ export class Game {
    * does); or on the walk into Fish's clearing, facing it.
    */
   private destination(id: string): Portal | null {
+    if (id === 'mine') return this.roomEntry('mine')();
     const w = this.outdoor.world, home = (this.lair ?? this.fishLair())?.home;
     const door = w.entities.find(e => e.door === id);
     const at = id === 'spawn' ? w.start : id === 'fish' ? this.fishSpot : door ? w.doorstep(door) : null;
@@ -1850,7 +1864,7 @@ export class Game {
     if (u.foe) { this.hitFoe(u, damage, false); return; }
     this.wake(u);
     this.hits.set(u, this.time);
-    this.hurt(u, CAMP_HIT * scale);
+    this.hurt(u, (CAMP_HIT * scale) / (u.tough?.hp ?? 1));
     if (u.health!.hp > 0) return;
     u.dead = { at: this.time, unseen: 0 };
     this.callOff(u);
@@ -1864,6 +1878,7 @@ export class Game {
 
   /** Gems (pink diamonds) and gold (squares) flying from a cleared group's camps to the player. */
   private takeRewards(group: Unit[]) {
+    this.level.room?.mine?.loot(group.reduce((s, m) => s + (CAMP_GEMS[m.entity!.sprite] ?? 0), 0));
     for (const m of group) this.flyLoot({ x: m.x, y: m.y }, CAMP_GEMS[m.entity!.sprite] ?? 0, CAMP_GOLD[m.entity!.sprite] ?? 0);
   }
 
@@ -1921,6 +1936,8 @@ export class Game {
     u.sprite.alpha = u.shadow.alpha = fade;
     u.sprite.visible = u.shadow.visible = fade > 0;
     if (u.bar) u.bar.view.visible = false;
+    // The mine's dead stay dead.
+    if (u.tough) return;
     d.unseen = this.visible[e.y * this.world.width + e.x] ? 0 : d.unseen + dt;
     const taken = (t: Point) => t.x === e.x && t.y === e.y;
     if (fade > 0 || d.unseen < CAMP_RESPAWN || taken(this.tile) || (this.partner && taken(this.partner.tile))) return;
@@ -1949,7 +1966,7 @@ export class Game {
       // A boss body's shield is its foe's, which keeps its own time.
       if (!f && h.shield && this.time >= h.shieldUntil) h.shield = 0;
       // No healing back mid-fight.
-      if (h.hp < 1 && this.time - h.hitAt >= RECOVER && !f && !(this.fighting && !u.entity)) h.hp = 1;
+      if (h.hp < 1 && this.time - h.hitAt >= RECOVER && !f && !((this.fighting || this.level.room?.mine) && !u.entity)) h.hp = 1;
       // In a fight every body wears its bar, full or not, as in the visualiser: red for the boss's, blue for ours, so a
       // boss body of the player's own champion still reads as the enemy.
       const marked = this.fighting && (!!f || !u.entity);
@@ -2016,7 +2033,7 @@ export class Game {
       }
       a.quiet = target || a.fresh ? 0 : a.quiet + 1;
       a.fresh = false;
-      if (a.quiet >= SLEEP_PHASES) u.awake = undefined;
+      if (a.quiet >= SLEEP_PHASES && !u.tough) u.awake = undefined;
       else if (target && !this.stuns.has(u)) this.campAttack(u, target);
     }
   }
@@ -2024,7 +2041,7 @@ export class Game {
   /** A monster's attack on one of the player's bodies, which takes its Strength over the champion's base health. */
   private campAttack(u: Unit, target: Unit) {
     const name = target === this.player ? this.sprite : champion(this.champ)!.partner!;
-    const damage = MONSTER_STATS[u.entity!.sprite].strength / BASE_HEALTH[name];
+    const damage = (MONSTER_STATS[u.entity!.sprite].strength * (u.tough?.dmg ?? 1)) / BASE_HEALTH[name];
     const slow = SLOW_ATTACKS[u.entity!.sprite];
     // Their warnings run on the fight clock, which P's freeze stops: frozen, they would pile up unlanded.
     if (slow) { if (!this.bossFrozen) this.slowAttack(u, target === this.player ? this.tile : this.partner!.tile, slow); return; }
@@ -2061,7 +2078,7 @@ export class Game {
           if (t.dashing || !onTiles(tiles, t.tile)) continue;
           const body = t.partner ? this.partner!.unit : this.player, name = t.partner ? champion(this.champ)!.partner! : this.sprite;
           this.hits.set(body, this.time);
-          this.hurt(body, MONSTER_STATS[e.sprite].strength / BASE_HEALTH[name]);
+          this.hurt(body, (MONSTER_STATS[e.sprite].strength * (u.tough?.dmg ?? 1)) / BASE_HEALTH[name]);
           this.kick = Math.max(this.kick, 0.05);
           if (body.health!.hp <= 0) { this.die(e.sprite, MONSTER_NAMES[e.sprite]); return; }
         }
@@ -2108,13 +2125,15 @@ export class Game {
     this.dead = false;
     this.deathScene?.leave();
     // A fight left half done waits, fresh, for the next visit.
-    const lvl = this.level;
+    const lvl = this.level, mine = lvl.room?.mine;
     if (lvl.boss?.started) this.resetBoss(lvl);
-    if (lvl !== this.outdoor) this.switchLevel({ level: 'outdoor', ...this.spawn });
+    // In the Deep Mine, back at its top with the run lost.
+    if (lvl !== this.outdoor && !mine) this.switchLevel({ level: 'outdoor', ...this.spawn });
     else this.clearCombat(lvl);
     this.empowered = false;
     this.readyAt.clear();
-    this.tile = { ...this.spawn };
+    mine?.died();
+    this.tile = mine ? this.mineFloor(lvl, 0) : { ...this.spawn };
     this.facing = 1;
     const old = this.player;
     this.player = this.addUnit(this.sprite, this.tile.x, this.tile.y);
@@ -2126,6 +2145,119 @@ export class Game {
     this.updateFov(true);
     this.updatePrompt();
     this.setPaused(false, 'death');
+  }
+
+  // ------------------------------------------------------------------ the Deep Mine
+
+  /** Past the Deep Mine's top: the champion can't be changed. */
+  get championLocked() { return !!this.level.room?.mine?.running; }
+
+  /** Lays out the mine's floor n and puts in its monsters, the last floor's gone: where the player stands. */
+  private mineFloor(level: Level, n: number): Point {
+    const mine = level.room!.mine!;
+    for (const u of level.units) { this.mineSteps.delete(u); this.dropUnit(u); }
+    level.units.length = 0;
+    level.telegraphs.clear();
+    const plan = mine.lay(n);
+    for (const pack of plan.packs) {
+      const group: Unit[] = [];
+      for (const t of pack.tiles) {
+        const e = level.world.add({ sprite: pack.sprite, x: t.x, y: t.y });
+        const u = this.addUnit(pack.sprite, t.x, t.y, t.x > plan.entry.x, e, level);
+        u.tough = { hp: pack.hp, dmg: pack.dmg };
+        u.group = group;
+        group.push(u);
+        level.units.push(u);
+      }
+    }
+    this.mineCleared = !plan.packs.some(p => MONSTERS.has(p.sprite));
+    return plan.entry;
+  }
+
+  /** Down the ladder: a little health back, and the next floor, through the iris. */
+  private mineDescend() {
+    const lvl = this.level, mine = lvl.room?.mine;
+    if (!mine || this.busy || this.dead) return;
+    for (const u of this.champions()) { const h = this.health(u); h.hp = Math.min(1, h.hp + MINE.ladderHeal); }
+    this.travelTo(() => ({ level: lvl.name, ...this.mineFloor(lvl, mine.floor + 1), facing: 1 }));
+  }
+
+  /** The altar: the run banked, and back to the top at full health. */
+  private mineBank() {
+    const lvl = this.level, mine = lvl.room?.mine;
+    if (!mine || this.busy || this.dead) return;
+    mine.bank();
+    this.travelTo(() => {
+      for (const u of this.champions()) if (u.health) Object.assign(u.health, { hp: 1, trail: 1, shield: 0 });
+      return { level: lvl.name, ...this.mineFloor(lvl, 0), facing: 1 };
+    });
+  }
+
+  /**
+   * The mine's monsters: each wakes with the player near (or on a hit, as camps do), then walks after it, a step at a
+   * time on the shortest way round walls and holes, until it has the player in its range; stunned, it holds. Once
+   * every monster is dead, the floor's ladder rises.
+   */
+  private updateMine(dt: number) {
+    const mine = this.level.room?.mine;
+    if (!mine) return;
+    let dist: Int32Array | null = null;
+    const w = this.world, others = this.partner ? [this.tile, this.partner.tile] : [this.tile];
+    for (const u of this.units) {
+      const e = u.entity;
+      if (!e || u.dead || !MONSTERS.has(e.sprite)) continue;
+      const s = this.mineSteps.get(u);
+      if (s) {
+        s.t += (dt * 1000) / s.dur;
+        const t = Math.min(1, s.t);
+        u.x = lerp(s.fx, s.tx, t);
+        u.y = lerp(s.fy, s.ty, t);
+        this.placeUnit(u, Math.sin(Math.PI * t) * B * 0.12);
+        if (s.t >= 1) this.mineSteps.delete(u);
+        continue;
+      }
+      if (this.paused || this.busy || this.dead) continue;
+      const d = Math.min(...others.map(t => Math.max(Math.abs(t.x - e.x), Math.abs(t.y - e.y))));
+      if (!u.awake) { if (d <= MINE.wake) this.wake(u); else continue; }
+      if (this.stuns.has(u) || d <= MONSTER_STATS[e.sprite].range) continue;
+      dist ??= this.mineDistances();
+      let next: Point | null = null, best = dist[e.y * w.width + e.x];
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const x = e.x + dx, y = e.y + dy, v = dist[y * w.width + x];
+        if (!w.inBounds(x, y) || v < 0 || v >= best || !w.walkable(x, y) || others.some(t => t.x === x && t.y === y)) continue;
+        best = v;
+        next = { x, y };
+      }
+      if (!next) continue;
+      const dur = (MINE.step[e.sprite] ?? 0.5) * 1000 * (next.x !== e.x && next.y !== e.y ? 1.3 : 1);
+      if (next.x !== e.x) u.sprite.scale.x = Math.sign(next.x - e.x) * Math.abs(u.sprite.scale.x);
+      w.vacate(e);
+      e.x = next.x;
+      e.y = next.y;
+      w.occupy(e);
+      this.mineSteps.set(u, { fx: u.x, fy: u.y, tx: (next.x + 0.5) * B, ty: (next.y + 0.72) * B, t: 0, dur });
+    }
+    if (!this.mineCleared && !this.dead && this.units.every(u => u.dead || !MONSTERS.has(u.entity!.sprite))) {
+      this.mineCleared = true;
+      mine.clear(this.tile);
+      this.updatePrompt();
+    }
+  }
+
+  /** Steps from the player to each floor tile, round walls and holes (monsters don't block it); -1 where none. */
+  private mineDistances(): Int32Array {
+    const w = this.world, W = w.width, dist = new Int32Array(W * w.height).fill(-1), queue = [this.tile.y * W + this.tile.x];
+    dist[queue[0]] = 0;
+    for (let i = 0; i < queue.length; i++) {
+      const k = queue[i], x = k % W, y = (k - x) / W;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy, n = ny * W + nx;
+        if ((!dx && !dy) || !w.inBounds(nx, ny) || dist[n] >= 0 || w.at(nx, ny) !== Tile.Ground) continue;
+        dist[n] = dist[k] + 1;
+        queue.push(n);
+      }
+    }
+    return dist;
   }
 
   private get effectContext(): EffectContext {
@@ -2275,7 +2407,7 @@ export class Game {
   private updateAbilityBar() {
     const t = this.tile;
     if (!this.pastStart && (this.level !== this.outdoor || !this.startIslet.has(t.y * this.outdoor.world.width + t.x))) this.pastStart = true;
-    const wanted = this.pastStart && (this.level === this.outdoor || !!this.level.boss);
+    const wanted = (this.pastStart && (this.level === this.outdoor || !!this.level.boss)) || !!this.level.room?.mine;
     const change = this.travel ?? this.beaming;
     const shown = !change || this.barShown === null ? wanted : change.switched && !wanted ? false : this.barShown;
     if (shown === this.barShown) return;
@@ -2585,6 +2717,8 @@ export class Game {
 
   /** Walking into an unseen boss body shows it, as acting onto a hidden unit's tile does in the game. */
   private bump(x: number, y: number) {
+    const id = this.world.entityAt(x, y);
+    if (this.level.room?.mine && id >= 0 && this.world.entities[id]?.sprite === 'mine-ladder') { this.mineDescend(); return; }
     const u = this.units.find(u => u.foe && !u.foe.dead && u.foe.hidden && u.entity!.x === x && u.entity!.y === y);
     if (u) u.foe!.revealedUntil = this.fightTime + 2.5;
   }
