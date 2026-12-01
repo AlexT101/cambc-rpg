@@ -1,6 +1,6 @@
 import { Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import type { Frame } from '../atlas';
-import { Body } from '../breath';
+import { Body, contentBounds } from '../breath';
 import { B } from '../foliage';
 import { facets, glintFrames } from '../fx/glints';
 import { bayer, FOOT_OFFSET, footSize, footTexture, glowTexture, pixelTexture, setPixel } from '../fx/pixel';
@@ -509,6 +509,7 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
     shadow(castShadow(41, 7, 4), W * P - 1 - 175 - 20, foot - 7 - 4, 0.2);
   }
   // Willow keeps the desk.
+  let curatorArrow: { dismiss(): void } | null = null;
   const curator = (() => {
     const frame = atlases.sprite('characters', 'willow', 0), body = new Body('willow', frame), x = 7 * B, y = (footOf(23, 3) - 21) * PX;
     body.scale.set(CPX, CPX);
@@ -522,6 +523,10 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
     foot.alpha = 0.3;
     foot.position.set((Math.floor((x + B * FOOT_OFFSET.x) / PX) + 0.5) * PX, (Math.floor((y + B * FOOT_OFFSET.y) / PX) + 0.5) * PX);
     shadows.addChild(foot);
+    // An arrow over her head until she is first spoken to, as over the fight pit's bookie (by the signed scale, as
+    // `Game.headOf` measures a head: she faces east, the bookie west).
+    const c = contentBounds(frame);
+    curatorArrow = ctx.marker({ x: x + (c.left + c.width / 2 - frame.anchorX) * body.scale.x, y: y - (frame.anchorY - c.top) * CPX }, 'down');
     return body;
   })();
   // Daylight through the door, warm on the mat.
@@ -534,6 +539,11 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
       hold: { x0: 10.5 * B, y0: 5.8 * B, x1: 10.5 * B, y1: 24 * B },
       margin: 3 * B,
       bounds: { x0: 0, y0: 0.2 * B, x1: W * B, y1: 29.4 * B },
+    },
+    use(e: Entity) {
+      // She is spoken to at the desk: her arrow has done its work, and the game shows her lines.
+      if (e.sprite === 'desk') { curatorArrow?.dismiss(); curatorArrow = null; }
+      return false;
     },
     update({ dt, time, view }) {
       curator.breathe(time / 2.9 + 0.3);

@@ -158,7 +158,7 @@ Code: `rooms/`, `iris.ts`, `Game.ts`.
 **The museum** (`rooms/museum.ts`; `rooms/gallery.ts` paints it), entered from a 5x3 temple front in the meadow south of the altar.
 
 - **Building:** a travertine hall behind a marble portico of four columns (`MUSEUM` on its blue frieze, the gem in its pediment), each screen pixel cast as a ray into the solids. It rises a tile above its footprint, so only the row behind it is hidden.
-- **Plan:** a foyer (Willow sitting on the desk) and a pillared doorway north into the hall, symmetric about a runner up the nave to a dais; the doorway's wall draws over whoever walks under it.
+- **Plan:** a foyer (Willow sitting on the desk, under an amber arrow until she is first spoken to: the room's `use` dismisses it and declines, so the game shows her lines) and a pillared doorway north into the hall, symmetric about a runner up the nave to a dais; the doorway's wall draws over whoever walks under it.
 - **Exhibits:** eight on two rows of plinths, and three on the dais behind ropes (the altar, floating, between Prism and Vesper Vale recast in bronze, by their tones' ranks so the two match). Each is the game's own art, under glass for items, with a plaque read with E; Willow introduces them. Their lines are our season's measured results, sourced in `research/`.
 - **Light:** three shafts of daylight with dust turning in them; glow pools under the gems, gold and altar; glints on the crystals.
 - **Exit:** the foyer's south door.
