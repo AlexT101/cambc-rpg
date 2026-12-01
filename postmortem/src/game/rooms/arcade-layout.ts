@@ -56,8 +56,9 @@ export const ATTENDANT = {
   label: 'Ryth',
   // The scoreboard counts each game's levels won (the Deep Mine its floors) this session, in memory (MINIGAMES.md, Results).
   lines: [
-    'Each machine here is a small game played with champions from the real one.',
-    'Press E at a machine to pick a level. The board above me counts the levels you clear.',
+    'Ready to test your skills?',
+    "There's 5 different minigames here for you to choose from.",
+    "They're only loosely based on Battlecode, no complaining!",
   ],
 };
 
