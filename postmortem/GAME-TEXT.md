@@ -113,10 +113,10 @@ The outdoor map is 210×122 tiles. Doors are listed per island; each room has it
 
 **Doors:**
 
-- **Coliseum**, tile (117, 65), 18 tiles north of the War Room: E goes in (see [Rooms](#rooms))
-- **Arcade**, tile (86, 82), 8 tiles east of the Museum: E goes in (see [Rooms](#rooms))
+- **Arcade**, tile (99, 63), 18 tiles west of the Coliseum: E goes in (see [Rooms](#rooms))
+- **Coliseum**, tile (117, 65), 18 tiles east of the Arcade: E goes in (see [Rooms](#rooms))
 - **War Room**, tile (122, 82), 18 tiles south of the Coliseum: E goes in (see [Rooms](#rooms))
-- **Museum**, tile (78, 84), 8 tiles west of the Arcade: E goes in (see [Rooms](#rooms))
+- **Museum**, tile (78, 84), 16 tiles south of the Altar: E goes in (see [Rooms](#rooms))
 
 #### Brain in a Vat
 
@@ -154,7 +154,7 @@ Dialogue, 2 pages:
 
 #### Heart of Ruin
 
-**NPC** · tile (104, 96), 21 tiles south-east of the Arcade
+**NPC** · tile (104, 96), 23 tiles south-west of the War Room
 
 Prompt: **E** Heart of Ruin
 
@@ -270,7 +270,7 @@ Each room is entered by its door outdoors (the Hall of Banners through the colis
 
 ### Museum
 
-Door: the heartland, tile (78, 84), 8 tiles west of the Arcade. 21×30 tiles.
+Door: the heartland, tile (78, 84), 16 tiles south of the Altar. 21×30 tiles.
 
 #### Prism Statue
 
@@ -1207,7 +1207,7 @@ Dialogue, 3 pages:
 
 ### Coliseum
 
-Door: the heartland, tile (117, 65), 18 tiles north of the War Room. 41×41 tiles.
+Door: the heartland, tile (117, 65), 18 tiles east of the Arcade. 41×41 tiles.
 
 #### Champions' Trophy
 
@@ -1473,7 +1473,7 @@ Dialogue, 4 pages:
 
 ### Arcade
 
-Door: the heartland, tile (86, 82), 8 tiles east of the Museum. 17×9 tiles.
+Door: the heartland, tile (99, 63), 18 tiles west of the Coliseum. 17×9 tiles.
 
 #### Scoreboard
 
