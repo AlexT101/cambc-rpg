@@ -57,7 +57,7 @@ export const ATTENDANT = {
   // The scoreboard counts each game's levels won (the Deep Mine its floors) this session, in memory (MINIGAMES.md, Results).
   lines: [
     'Ready to test your skills?',
-    "There's 5 different minigames here for you to choose from.",
+    'There are 5 different minigames here for you to choose from.',
     "They're only loosely based on Battlecode, no complaining!",
   ],
 };
