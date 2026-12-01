@@ -43,6 +43,10 @@ import { Board } from './workshop/board';
 import { paintGarage } from './rooms/garage';
 import { heads as garageHeads } from './rooms/garage-heads';
 import { paintGarageHouse } from './rooms/garagehouse';
+import { paintHall as paintArcadeHall } from './rooms/arcade-art';
+import * as A from './rooms/arcade-props';
+import { UPRIGHTS } from './rooms/arcade-layout';
+import { paintArcadeHouse } from './rooms/arcadehouse';
 import { CORE, paintCore } from './rooms/core';
 import * as G from './rooms/garage-props';
 import { generateWorld } from './world';
@@ -349,6 +353,25 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('mug', G.mug(BLUE), false);
   prop('can', G.can(BLUE), false);
   for (const h of garageHeads()) prop(`head ${h.name}`, h.r, false);
+
+  // The arcade: the hall (no box, so no mirror check), its house outside, the cabinets, the furniture, the sign and the
+  // board.
+  const arcade = image(paintArcadeHall().base), aSpots = orphans(arcade);
+  out.push({ name: 'arcade', image: arcade, spots: aSpots, checks: { orphans: aSpots.length } });
+  const arcadeHouse = paintArcadeHouse().body.image(), ahSpots = orphans(arcadeHouse);
+  out.push({ name: 'arcade house', image: arcadeHouse, spots: ahSpots, checks: { orphans: ahSpots.length } });
+  for (const u of UPRIGHTS) prop(`cabinet ${u.id}`, A.cabinet({ body: u.body, trim: u.trim, h: u.h, marquee: u.marquee(), ball: u.ball, buttons: u.buttons }).piece.r, false);
+  prop('cocktail table', A.cocktail().piece.r, false);
+  prop('stool', A.stool());
+  prop('counter', A.counter().r, false);
+  prop('arcade bin', A.bin().r, false);
+  prop('neon', A.neon().on);
+  prop('scoreboard', A.board().r);
+  prop('duck', A.duck(), false);
+  prop('mop bucket', A.mopBucket(), false);
+  prop('bench', A.bench().r, false);
+  prop('laptop', A.laptop().r, false);
+  prop('backpack', A.backpack(), false);
   {
     const board = new Board();
     board.show(['CHOOSING SPEC…', '49×39 ROTATIONAL'], 'amber', 0);

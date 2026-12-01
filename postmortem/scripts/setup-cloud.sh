@@ -38,12 +38,13 @@ grep -q '.local/bin' "$HOME/.bashrc" 2>/dev/null || echo 'export PATH="$HOME/.lo
 command -v cambc >/dev/null 2>&1 && log "cambc: $(cambc --version 2>&1 | head -1)"
 
 # The cambc binary carries its SDK, map editor and visualiser and unpacks them under its data folder on first use;
-# `cambc init` in a scratch folder makes it do so.
+# `cambc init --yes` in a scratch folder makes it do so (--yes: with no terminal, init otherwise stops at its language
+# prompt before unpacking anything).
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/cambc"
 visualiser() { find "$HOME" "${XDG_DATA_HOME:-/nonexistent}" -maxdepth 6 -type d -path '*/cambc/assets/*/visualiser' 2>/dev/null | head -1; }
 if [ -z "$(visualiser)" ] && command -v cambc >/dev/null 2>&1; then
   scratch="${PM:-$HOME}/.tmp/cambc-init"; mkdir -p "$scratch"
-  (cd "$scratch" && timeout 300 cambc init . </dev/null >/dev/null 2>&1) || true
+  (cd "$scratch" && timeout 300 cambc init --yes . </dev/null >/dev/null 2>&1) || true
 fi
 VIS="$(visualiser)"
 [ -n "$VIS" ] && log "visualiser: $VIS" || log "the visualiser's art was not found under $DATA: ask the user"

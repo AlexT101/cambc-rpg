@@ -20,6 +20,7 @@ import { buildMechanic, mechanicBuilding, mechanicWorld } from './mechanic';
 import { koiPond } from './pond';
 import type { ArcadeApi, Minigame } from '../minigame/types';
 import { arcadeWorld, buildArcade } from './arcade';
+import { arcadeHouse } from './arcadehouse';
 import { buildMine, mineWorld } from './mine';
 import { buildHedge, hedgeWorld } from './hedge';
 import { buildDash, dashWorld } from './dash';
@@ -202,4 +203,5 @@ export const BUILDINGS: Record<string, Building> = {
   mechanic: mechanicBuilding,
   pond: koiPond,
   core: coreBuilding,
+  arcade: arcadeHouse,
 };

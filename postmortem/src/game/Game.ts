@@ -1267,8 +1267,6 @@ export class Game {
    * does); or on the walk into Fish's clearing, facing it.
    */
   private destination(id: string): Portal | null {
-    // The arcade has no door yet: it is reached only by teleport.
-    if (id === 'arcade') return this.roomEntry('arcade')();
     const w = this.outdoor.world, home = (this.lair ?? this.fishLair())?.home;
     const door = w.entities.find(e => e.door === id);
     const at = id === 'spawn' ? w.start : id === 'fish' ? this.fishSpot : door ? w.doorstep(door) : null;

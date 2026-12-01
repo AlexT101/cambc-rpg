@@ -271,6 +271,9 @@ export function generateWorld(seed = 7, themes: Theme[] = [MEADOW, BARREN, SNOW,
   // The Core, an easter egg on the glacier's east lobe east of the watchtower: the land farthest from the spawn on
   // foot. Placed last, so nothing laid out before it moves.
   building(w, 'core', north.area.x0 + 61, north.area.y0 + 15, 3, 3, { label: 'The Core', lines: ['Wrong Cambridge Battlecode...'] });
+  // The arcade, at the head of the path up from the start, east of the museum, its door facing down the path: the
+  // first door the walk north comes to. Placed last, so nothing laid out before it moves.
+  building(w, 'arcade', heart.area.x0 + 32, heart.area.y0 + 44, 4, 3, { label: 'Arcade', door: 'arcade' });
   return w;
 }
 

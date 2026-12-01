@@ -34,7 +34,12 @@ Worktree paths are relative to the repo root. Every MVP branch was cut from `pos
 - **Look:** every game keeps a flat, simple arcade look rather than the site's painted style (this was first decided for the Hedge Garden).
 - **Levels:** one new level for each game for now (the Deep Mine's floors are generated). More levels come after all the games are finished.
 
-**Still to do:** the cards' intro and instruction lines were written by the scaffold and need a pass (each game's own `info`). The README's "no instruction text" principle needs the cards written in as an exception.
+**The room (`pm-arcade-room`):** a late-night arcade lit by a neon temple over the high-score board and by its cabinets' screens. The README's [Rooms](README.md#rooms) describes it.
+- **Where:** its house stands in the heartland at the head of the path up from the start, east of the museum, its door facing down the path (door at 86,82, doorstep 88,85). It is the first door the walk north comes to, on open ground with no camp near it. Walking out of the room, or the T menu's Arcade, lands at the doorstep.
+- **Cabinets:** a small hall with only our five: the Deep Mine, the Hedge Garden and the Dash Gauntlet in a row across the back, the Mirror Hall and the Tactics Table (a cocktail cabinet you sit at) in a row nearer the door, under the gaps, with floor between them all (the user's choice). The scoreboard hangs over the counter on the north wall. Each screen plays a loop of its game: the mine's shaft scrolling past ledges, a guard's sight sweeping the garden, a dash over the void, two mirrored figures stepping, the tactics board's turns.
+- **Scoreboard:** over the counter, a board of bulbs showing each game's mark and its count, read from `ctx.arcade.scores()`.
+
+**Still to do:** the cards' intro and instruction lines were written by the scaffold and need a pass (each game's own `info`). The README's "no instruction text" principle now names the cards as an exception.
 
 ## The scaffold (`pm-arcade`)
 
@@ -53,10 +58,10 @@ Worktree paths are relative to the repo root. Every MVP branch was cut from `pos
 
 **The HUD kit** (`src/game/minigame/hud.ts`, `hud.css`): one flat style for every game. One font (Silkscreen), one palette (`INK`), one panel (a dark fill, a light border, a hard shadow). It has the status strip (`Strip`), the result banner (`Banner`) and the overlays (`overlay`), which the arcade uses for the game over, the win, the exit, the cards and the scoreboard. A disabled button (a locked level) is dimmed and skipped. The overlays take every key while up: arrows or WASD move between buttons, E, Enter or Space presses one, Escape cancels. Each game's HTML strip and banners are ported onto it with the same content. The win overlay now comes 1.2 s after each game's own win banner and covers it; each game should move its result (time, steps) into `win(lines)` and drop its banner's "R to play again". The Mirror Hall's step counter and banner, and the Tactics Table's VICTORY banner, were Pixi text and are now the kit's.
 
-**The arcade stub:** `?room=arcade`, and "Arcade" in the T menu under Explore. The games' own T-menu entries are gone.
-- It is a plain hall with five cabinets and a scoreboard a row off the north wall, each with the tile south of it to stand on. E at a cabinet opens the game's card (title, instructions, Play, Back). Play goes into the game. E at the scoreboard lists each game and its best levels completed.
-- It has no door outdoors. A gap in its south wall leads out to the spawn.
-- `rooms/arcade-layout.ts` holds where everything stands (`ARCADE`) and the placeholder painting. `rooms/arcade.ts` only wires the cabinets and the scoreboard. The real room replaces the layout file and keeps its exports.
+**The arcade room:** `?room=arcade`, its door outdoors, and "Arcade" in the T menu under Explore. The games' own T-menu entries are gone.
+- Five cabinets in two rows, three and two, and a scoreboard on the north wall, each with the tile south of it to stand on. E at a cabinet opens the game's card (title, instructions, Play, Back). Play goes into the game. E at the scoreboard lists each game and its best levels completed.
+- Its door is in the heartland, east of the museum (`world.ts` places it last). The gap in its south wall leads out to that door.
+- `rooms/arcade-layout.ts` holds where everything stands (`ARCADE`), the light and the motion; `rooms/arcade-art.ts`, `arcade-props.ts`, `arcade-screens.ts` and `arcade-light.ts` paint it, and `rooms/arcadehouse.ts` paints its house. `rooms/arcade.ts` only wires the cabinets and the scoreboard.
 
 **Shared files, not to change without asking:** `minigame/types.ts`, `minigame/arcade.ts`, `minigame/hud.ts`, `minigame/hud.css`, `minigame/games.ts`, `rooms/arcade.ts`, `rooms/index.ts`, `Game.ts`, `App.tsx` and `teleport.ts`. Exceptions in `Game.ts`: the Deep Mine's section ("a descent") belongs to the mine, and `stepTwins`/`placeTwins` to the Mirror Hall.
 
