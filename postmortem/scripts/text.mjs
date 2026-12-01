@@ -316,7 +316,7 @@ function render(d, scans) {
   for (const s of d.ui.tpMenu) say(`- **${keep(s.head)}:** ${s.items.map(keep).join(', ')}`);
   head(3, 'Death screen');
   say(`Example: **${keep(d.ui.death.line)}** Then: **${keep(d.ui.death.retry)}**`, '');
-  say(`The verb changes with each death, in turn: ${d.death.verbs.join(', ')}. Monsters: ${d.death.monsters.map(m => `a ${m}`.replace(/^a ([aeiou])/, 'an $1')).join(', ')}. ` +
+  say(`The verb changes with each death, drawn at random (all ten in a shuffled order before any repeats, never the same twice running): ${d.death.verbs.join(', ')}. Monsters: ${d.death.monsters.map(m => `a ${m}`.replace(/^a ([aeiou])/, 'an $1')).join(', ')}. ` +
     'A boss is named without "a" (e.g. "by Mite"); Cassi & Issac take "were". Bosses can use their own verb (see "Boss fights").');
 
   // ------------------------------------------------ credits

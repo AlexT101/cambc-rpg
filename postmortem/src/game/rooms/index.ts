@@ -6,6 +6,7 @@ import type { MarkerDirection } from '../marker';
 import type { Entity, World } from '../world';
 import { arenaHatch, arenaWorld, buildArena } from './arena';
 import { brainVat } from './brainvat';
+import { coreBuilding } from './core';
 import { buildCave, caveMouth, caveWorld } from './cave';
 import { buildColiseum, coliseumBuilding, coliseumWorld } from './coliseum';
 import { buildHall, hallWorld } from './hall';
@@ -177,4 +178,5 @@ export const BUILDINGS: Record<string, Building> = {
   brainvat: grouped(brainVat),
   mechanic: mechanicBuilding,
   pond: koiPond,
+  core: coreBuilding,
 };

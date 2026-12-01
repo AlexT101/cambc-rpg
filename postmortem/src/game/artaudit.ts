@@ -43,6 +43,7 @@ import { Board } from './workshop/board';
 import { paintGarage } from './rooms/garage';
 import { heads as garageHeads } from './rooms/garage-heads';
 import { paintGarageHouse } from './rooms/garagehouse';
+import { CORE, paintCore } from './rooms/core';
 import * as G from './rooms/garage-props';
 import { generateWorld } from './world';
 import { paintPond, pondPieces } from './rooms/pond-art';
@@ -317,6 +318,9 @@ export function auditArt(atlases: Atlases): Piece[] {
   out.push({ name: 'garage', image: garage, spots: gSpots, checks: { orphans: gSpots.length } });
   const garageHouse = paintGarageHouse().body.image(), ghSpots = orphans(garageHouse);
   out.push({ name: 'garage house', image: garageHouse, spots: ghSpots, checks: { orphans: ghSpots.length } });
+  // The Core outside: symmetric in form about its doorway, the light aside.
+  const core = paintCore().body.image(), coreSpots = orphans(core);
+  out.push({ name: 'core', image: core, spots: coreSpots, checks: { orphans: coreSpots.length, 'plan asymmetry': asymmetry(paintCore(true).body.image(), CORE.w / 2, { shape: true }) } });
   prop('radio desk', G.radioDesk().r, false);
   prop('workbench', G.workbench().r, false);
   prop('terminal desk', G.terminalDesk().r, false);

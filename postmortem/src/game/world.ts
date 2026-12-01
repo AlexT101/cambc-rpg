@@ -268,6 +268,9 @@ export function generateWorld(seed = 7, themes: Theme[] = [MEADOW, BARREN, SNOW,
   // A koi pond on the crescent's open ground north of where the spit from Fish's isle lands, between the cove's cliff
   // and the rampart's bend. Placed last, so nothing laid out before it moves.
   placePond(w, pondShape(w, west.area.x0 + 29, west.area.y0 + 30, seed + 40, 1.1, 0.9));
+  // The Core, an easter egg on the glacier's east lobe east of the watchtower: the land farthest from the spawn on
+  // foot. Placed last, so nothing laid out before it moves.
+  building(w, 'core', north.area.x0 + 61, north.area.y0 + 15, 3, 3, { label: 'The Core', lines: ['Wrong Cambridge Battlecode...'] });
   return w;
 }
 
