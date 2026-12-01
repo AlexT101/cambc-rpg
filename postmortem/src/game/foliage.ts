@@ -38,7 +38,8 @@ function bakeBlades(image: HTMLImageElement | ImageBitmap, atlases: Atlases, she
   const src = document.createElement('canvas');
   src.width = image.width;
   src.height = image.height;
-  const sctx = src.getContext('2d')!;
+  // Read back frame by frame: kept on the CPU, where readbacks are cheap.
+  const sctx = src.getContext('2d', { willReadFrequently: true })!;
   sctx.drawImage(image, 0, 0);
   let top = 0;
   return frames.map(f => {

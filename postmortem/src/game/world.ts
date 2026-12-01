@@ -233,8 +233,53 @@ export function generateWorld(seed = 7, themes: Theme[] = [MEADOW, BARREN, SNOW,
       "This one has found the museum. It'll keep watch over it from here.",
     ],
   });
+  // An islet off the heartland's south coast, east of the start's neck, a tile of void from the shore all round: no
+  // walk reaches it, only a dash. Heart of Ruin waits on it. Laid last, so nothing laid out before it moves.
+  const R = { x: heart.area.x0 + 50, y: heart.area.y0 + 58 };
+  dashIslet(w, { ...R, rx: 4, ry: 3.8 }, seed + 30);
+  place('heart-of-ruin-sprite', R.x, R.y, {
+    label: 'Heart of Ruin', flip: true,
+    lines: [
+      'Good thing you have a champion that can dash!',
+      'Back in the day our bot only built paths out of walkable tiles. Dashes were just a shortcut along the way.',
+      'So a little island like this one? Totally unreachable, as far as it knew. Nobody ever came to visit.',
+      'Eventually we refactored the pathfinding to consider dash-only paths too. Now it hops gaps like this, no problem.',
+    ],
+  });
+  // More camps strewn over every island, so there is more to farm on the way between places. Placed last, so
+  // nothing laid out before them moves.
+  const isles: Record<string, Island> = { heart, east, north, west, shoals };
+  const { camp } = builder(w);
+  for (const [name, sprite, x, y, offsets] of STREWN) camp(sprite, isles[name].area.x0 + x, isles[name].area.y0 + y, offsets);
   return w;
 }
+
+/**
+ * The camps added over the first ones: island, sprite, tile from the island's corner, and the group's offsets. Each
+ * clear of the other camps, so it stays a group of its own, and of every door and prompt.
+ */
+const STREWN: [string, string, number, number, number[][]][] = [
+  // The heartland: gems in the open meadow north of the war room, wolves on the west shore, an elk south-west of the
+  // chasm, gold by the path up from the start.
+  ['heart', 'gem-cluster', 46, 20, [[0, 0], [1, 0]]],
+  ['heart', 'wolf', 10, 28, [[0, 0], [1, 0]]],
+  ['heart', 'elk', 50, 37, [[0, 0]]],
+  ['heart', 'gold-cluster', 43, 55, [[0, 0], [0, 1]]],
+  // The crescent: wolves on its middle, gems on the cove's shore, a golem in the south.
+  ['west', 'wolf', 30, 28, [[0, 0], [1, 0]]],
+  ['west', 'gem-cluster', 40, 38, [[0, 0], [1, 0], [0, 1]]],
+  ['west', 'golem-sprite', 24, 54, [[0, 0]]],
+  // The glacier: an elk on the west lobe, wolves by the crevasse's foot, gold south of the watchtower.
+  ['north', 'elk', 32, 12, [[0, 0]]],
+  ['north', 'wolf', 17, 21, [[0, 0], [1, 0]]],
+  ['north', 'gold-cluster', 60, 24, [[0, 0], [1, 0]]],
+  // The mesa: a golem at the court's east gate, wolves south-east of it, gems among the sinkholes.
+  ['east', 'golem-sprite', 42, 25, [[0, 0]]],
+  ['east', 'wolf', 40, 32, [[0, 0], [1, 0]]],
+  ['east', 'gem-cluster', 22, 39, [[0, 0], [1, 0]]],
+  // The shoals: gems on the first islet, where the heartland's spit lands.
+  ['shoals', 'gem-cluster', 8, 10, [[0, 0], [1, 0]]],
+];
 
 /** The strays by the cave mouth: coat, tile from the cave's corner, and whether its head is east. */
 const STRAYS: [string, number, number, boolean][] = [['ginger', -4, 1, false], ['grey', 5, 4, true], ['black', -3, -2, false]];
@@ -330,6 +375,24 @@ function islet(w: World, l: Lobe, seed: number, rough = 0.5, scale = 0.12) {
     if (Math.hypot(dx, dy) + (fbm((x - w.origin.x) * scale, (y - w.origin.y) * scale, seed, 3) - 0.5) * rough < 0.86 && !w.isLand(x, y)) w.set(x, y, Tile.Ground);
   }
   smoothLand(w, box, 2);
+  keepLargestIsland(w, box, i => before[i] === Tile.Void);
+}
+
+/**
+ * An islet reached only by a dash: as `islet`, then cut back wherever it comes within a king step of land that was
+ * there before, so a tile of void parts it from every shore and no walk (diagonals included) crosses.
+ */
+function dashIslet(w: World, l: Lobe, seed: number) {
+  const before = w.tiles.slice();
+  islet(w, l, seed, 0.35, 0.2);
+  const old = (x: number, y: number) => w.inBounds(x, y) && before[y * w.width + x] !== Tile.Void;
+  const box = { x0: Math.floor(l.x - l.rx) - 3, y0: Math.floor(l.y - l.ry) - 3, width: Math.ceil(2 * l.rx) + 7, height: Math.ceil(2 * l.ry) + 7 };
+  for (let y = box.y0; y < box.y0 + box.height; y++) for (let x = box.x0; x < box.x0 + box.width; x++) {
+    if (old(x, y) || !w.isLand(x, y)) continue;
+    let near = false;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (old(x + dx, y + dy)) near = true;
+    if (near) w.set(x, y, Tile.Void);
+  }
   keepLargestIsland(w, box, i => before[i] === Tile.Void);
 }
 

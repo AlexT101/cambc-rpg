@@ -39,6 +39,7 @@ import { Beam, BEAM_IN, BEAM_OUT, type BeamPose } from './teleport';
 import { Strays } from './strays';
 import { Tour } from './tour';
 import { Ward } from './ward';
+import { GLYPH, Tribute } from './tribute';
 import { DEV } from '../dev';
 
 const VOID_COLOR = 0x0d0e12;
@@ -239,6 +240,8 @@ export class Game {
   private pauses = new Set<string>();
   private get paused() { return this.pauses.size > 0; }
   private prompt: Entity | null = null;
+  /** The prompt's words as shown: the altar's read "Tribute" while there are gems to give it. */
+  private promptLabel: string | null = null;
   /**
    * Arrows over what is worth pressing E on, each until the player first does, and under ways through a room shows
    * (keyed by the room's handle), on whichever level each stands.
@@ -318,6 +321,9 @@ export class Game {
   private gems = 0;
   /** Gold earned: kept through death, as in the game. */
   private gold = 0;
+  /** Gems given at the altar, all told; and the giving now playing, its gems counted as carried until they land. */
+  private tributed = 0;
+  private tribute: { anim: Tribute; altar: Unit } | null = null;
   private gemFlights: { g: Graphics; from: Point; t: number; lift: number; to?: () => Point }[] = [];
 
   /** The showcase's loop over the heartland, which the camera follows in place of the player. */
@@ -858,6 +864,11 @@ export class Game {
       if (this.prompt.door) this.travelTo(this.roomEntry(this.prompt.door));
       else if (this.level === this.outdoor && this.strays?.owns(this.prompt)) this.strays.pet(this.prompt, this.time);
       else if (this.level === this.outdoor && this.ward?.owns(this.prompt) && this.ward.waiting) this.launchWard();
+      else if (this.canTribute(this.prompt)) this.startTribute(this.prompt);
+      // While a giving plays, the altar waits for it.
+      else if (this.level === this.outdoor && this.prompt.sprite === 'altar' && this.tribute) return;
+      else if (this.level === this.outdoor && this.prompt.sprite === 'altar' && this.tributed)
+        this.callbacks.onInteract({ ...this.prompt, lines: [...(this.prompt.lines ?? []), `${this.tributed} ${this.tributed === 1 ? 'gem' : 'gems'} given here so far.`] });
       else if (!this.level.room?.use?.(this.prompt)) this.callbacks.onInteract(this.prompt);
       return;
     }
@@ -978,6 +989,7 @@ export class Game {
     this.updateMotes(dt);
     this.updateSparkles(dt, view);
     this.updateGemFlights(dt);
+    this.updateTribute(dt);
     this.updateTravel(dt);
     if (this.deathScene && !this.deathScene.update(dt, this.app.screen.width, this.app.screen.height)) this.deathScene = null;
     // The effects belong to the islands, but for the grade, which is the camera's.
@@ -1063,6 +1075,8 @@ export class Game {
     level.telegraphs.clear();
     for (const f of this.gemFlights) f.g.destroy();
     this.gemFlights = [];
+    // A giving cut short has given all the same.
+    this.endTribute();
     this.stunnedUntil = 0;
     this.move = this.queued = null;
   }
@@ -1428,7 +1442,12 @@ export class Game {
     // A breath is the clock's alone, so one out of view can skip it and be right again on coming into view.
     const v = this.viewRect(), m = 2 * B;
     for (const u of this.units) {
-      if (u.entity?.sprite === 'altar') u.sprite.position.y = u.y - B * (0.08 + 0.05 * Math.cos(this.time * 1.6));
+      if (u.entity?.sprite === 'altar') {
+        // Raised and trembling while it takes a tribute.
+        const t = this.tribute?.altar === u ? this.tribute.anim : null;
+        u.sprite.position.y = u.y - B * (0.08 + 0.05 * Math.cos(this.time * 1.6) + (t?.lift ?? 0));
+        if (t) u.sprite.position.x = u.x + t.shake * (B / ART_RES);
+      }
       else if (u.x < v.x0 - m || u.x > v.x1 + m || u.y < v.y0 - m || u.y > v.y1 + m) continue;
       // Each creature breathes at its own tempo, within 8% of the period, so neighbours drift in and out of step.
       else this.breathe(u, this.time / (BREATH_PERIOD * (0.92 + 0.016 * u.bob)));
@@ -1456,7 +1475,61 @@ export class Game {
     let found: Entity | null = null;
     for (const e of this.world.entities)
       if (e.label && this.world.reach(e, this.tile.x, this.tile.y) <= 1) found = e;
-    if (found !== this.prompt) { this.prompt = found; this.callbacks.onPrompt(found); }
+    const label = found && this.canTribute(found) ? 'Tribute' : found?.label ?? null;
+    if (found !== this.prompt || label !== this.promptLabel) {
+      this.prompt = found;
+      this.promptLabel = label;
+      this.callbacks.onPrompt(found && label !== found.label ? { ...found, label: label! } : found);
+    }
+  }
+
+  /** The islands' altar takes the gems carried, one giving at a time. */
+  private canTribute(e: Entity) {
+    return this.level === this.outdoor && e.sprite === 'altar' && this.gems > 0 && !this.tribute;
+  }
+
+  /** Gems carried, as the purse counts them: those still flying to the altar included. */
+  private showGems() {
+    this.callbacks.onGems?.(this.gems + (this.tribute?.anim.remaining ?? 0));
+  }
+
+  /**
+   * The gems carried given to the altar (`tribute.ts`): gone from the champion at once, Prism's Focus with them, the
+   * purse counting them down as they land.
+   */
+  private startTribute(e: Entity) {
+    const altar = this.outdoor.units.find(u => u.entity === e);
+    if (!altar) return;
+    const gems = this.gems, art = B / 40;
+    this.gems = 0;
+    this.tributed += gems;
+    const anim = new Tribute({
+      from: () => ({ x: this.player.x, y: this.player.y - B * 0.55 }),
+      crystal: () => ({ x: altar.sprite.position.x, y: altar.sprite.position.y - GLYPH * art }),
+      foot: { x: altar.x, y: altar.y },
+      landed: () => this.showGems(),
+      burst: () => { if (this.level === this.outdoor) this.kick = Math.max(this.kick, 0.12); },
+    }, gems);
+    this.outdoor.sorted.addChild(anim.view);
+    this.outdoor.shadows.addChild(anim.ground);
+    this.tribute = { anim, altar };
+    this.updatePrompt();
+  }
+
+  private updateTribute(dt: number) {
+    const t = this.tribute;
+    if (!t || t.anim.update(dt)) return;
+    this.endTribute();
+  }
+
+  private endTribute() {
+    const t = this.tribute;
+    if (!t) return;
+    t.anim.destroy();
+    t.altar.sprite.position.x = t.altar.x;
+    this.tribute = null;
+    this.showGems();
+    if (this.level === this.outdoor) this.updatePrompt();
   }
 
   // ------------------------------------------------------------------ abilities
@@ -1668,7 +1741,7 @@ export class Game {
     if (to) return;
     // Vesper Vale's passive: +33% gold.
     gold *= this.sprite === 'xayah' ? 1.33 : 1;
-    if (gems) { this.gems += gems; this.callbacks.onGems?.(this.gems); }
+    if (gems) { this.gems += gems; this.showGems(); if (this.level === this.outdoor) this.updatePrompt(); }
     if (gold) { this.gold += gold; this.callbacks.onGold?.(Math.floor(this.gold)); }
   }
 
@@ -1866,7 +1939,7 @@ export class Game {
     this.dead = true;
     this.setPaused(true, 'death');
     // Caught carrying them: they are gone.
-    if (this.gems) { this.gems = 0; this.callbacks.onGems?.(0); }
+    if (this.gems) { this.gems = 0; this.showGems(); }
     const c = champion(this.champ)!;
     this.deathScene?.view.destroy({ children: true });
     this.deathScene = new DeathScene(this.atlases, c.partner ? [c.sprite, c.partner] : [c.sprite], sprite, VOID_COLOR, BREATH_PERIOD);

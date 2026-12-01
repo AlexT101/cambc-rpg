@@ -41,6 +41,7 @@ The site is a game you explore, not an article. You walk Prism, the champion at 
 
 - The team is Pantheon ("prism best fih" was our end-of-season name). Internal bot names stay out of anything public, but for the garage's heads, which name our five main bots (aphelios, hyperion, astraeus, ocean, charybdis). Teammates appear by username only.
 - The organisers allow their assets in postmortems.
+- The tab's icon (`public/icon.svg`) is our website's, from pantheonofducks.com.
 - Our teammate's ultra-secret-pantheon-tech is ours to use, except its `sfx/` files: they're Riot Games', so leave them out, and the site needs no Riot fan-content notice.
 
 ## Running it
@@ -112,6 +113,8 @@ Code: `world.ts`.
 - **East mesa** (barren): the monolith in a square walled court with a gate in each side, a ruined hall of pillars, and sinkholes pocking the south.
 - **The strays** (`strays.ts`, their art in `strays-art.ts`): three cats asleep round the cave mouth, where BattleCats bank their gems (placed last in `generateWorld`, each a tile or two clear of where the cave's door prompts): a ginger tabby west of it, a black cat on the shore north-west of it, a grey tabby south-east of it. Each is the workshop's sleeping cat (`cat`, `studio-props.ts`, now in a `Coat`), breathing at its own phase and flicking its tail now and then; E at one ("Pet Cat") pets it as the workshop's cat is petted: eyes open, a slow blink, a purr, two swishes and three hearts (`heart`, shared with the workshop). A fight within 7 tiles of one (any cast of the player's outdoors, or a camp woken) startles it: its eyes open with a jump, it gives up its tile and prompt, startles the others within 5, and bolts by the shortest walk (no corners cut past what stands) to the cave's doorstep in bounds of two tiles, gathered at take-off and landing and stretched in the air (two frames drawn from shapes, outlined at the silhouette's edge, far limbs a step darker), then one last bound into the arch, fading and darkening into its dark. Once its spot has been out of the player's sight for 10 s (as a camp's tile before it returns; always, from a room), it is back there asleep. Every coat's frames and the heart are on one sheet; the hearts wait at alpha 0.
 - **Shoals** (slate): five islets strung on thin spits, from the heartland's south-east point up to the mesa and out to a walled lighthouse round a gem cache, with the garage on the middle islet.
+- **The dash islet** (`dashIslet`): off the heartland's south coast east of the start's neck, a rounded islet of 34 tiles (7 by 6) parted from the shore by one tile of void all round, diagonals included, so no walk reaches it: only a dash (2 king steps, crossing void) from the shore north of it. Heart of Ruin waits on it (E: "Good thing you have a champion that can dash!", then how our bot first built paths from walkable tiles only, dashes just a shortcut along them, until a refactor counted dash-only paths too). Laid after everything else but the strewn camps, it changes no tile or entity that was there before.
+- **Strewn camps** (`STREWN`, placed last in `generateWorld`): fourteen more groups over every island, each clear of the other camps (so a group of its own) and of every door and prompt. Heartland: gems in the meadow north of the war room, wolves on the west shore, an elk south-west of the chasm, gold by the path up from the start. Crescent: wolves on its middle, gems on the cove's shore, a golem in the south. Glacier: an elk on the west lobe, wolves by the crevasse's foot, gold south of the watchtower. Mesa: a golem by the court's east gate, wolves south-east of it, gems among the sinkholes. Shoals: gems on the first islet.
 
 | Place | Theme | `?at=` |
 | --- | --- | --- |
@@ -124,6 +127,7 @@ Code: `world.ts`.
 | The chasm's south rim, at the fallen bridge | meadow | 118,76 |
 | The causeway's head | meadow | 117,53 |
 | The grove's clearing; the altar | meadow | 70,54; 79,71 |
+| The shore facing the dash islet; Heart of Ruin on it | meadow | 104,91; 104,95 |
 | East mesa, the court's south gate | barren | 178,68 |
 | The cave's mouth, on the mesa's north shore; the strays round it | barren | 182,52; 178,51 |
 | The fight pit's cellar hatch, in the mesa's ruined hall | barren | 162,54 |
@@ -292,7 +296,7 @@ T opens a column of places under two headings, each place boxed as a champion ca
 
 ## Combat
 
-Code: `abilities.ts`, `spells.ts`, `effects.ts`, `health.ts`, `champions.ts`, `death.ts`, `combat/`, `Game.ts`.
+Code: `abilities.ts`, `spells.ts`, `effects.ts`, `health.ts`, `champions.ts`, `death.ts`, `tribute.ts`, `combat/`, `Game.ts`.
 
 Every champion has the visualiser's basic attack, one per round (0.75 s): melee champions lunge at range 1, ranged ones fire their own shot at range 3. Kits fill R-Click, then Q, then E, the attacking or signature spell first.
 
@@ -318,7 +322,8 @@ Every champion has the visualiser's basic attack, one per round (0.75 s): melee 
 - **Camps fight back,** as in the game: damage or a stun wakes the camp's group (the camps cardinally connected to it). Once a round, each awake monster hits the nearest champion in its range (wolf 3, elk and golem 4, monolith 5; the player wins ties with Issac) with the visualiser's camp attack: wolves' lightning, elks' missiles, golems' rock, the monolith's beam. A monster with nobody in range for 2 rounds running falls asleep; a stunned one holds its attack. A hit takes the monster's Strength over the champion's base health (a wolf takes 20/700 of Prism).
 - **Heavy camps' attacks are dodgeable:** a golem's rock is warned on the champion's tile (0.6 s) and a monolith's beam on the whole line through it to the end of its range (0.7 s); wolves' and elks' land at once.
 - **Being hit:** the champion flinches red, as monsters do, and the camera kicks a little.
-- **Gem carry,** Prism's strategy: a camp group cleared pays out its gems (the game's: wolf 4, elk 15, golem 36, gem cluster 7, monolith 200) and gold (wolf 40, elk 90, golem 160, gold cluster 20, monolith 300; Vesper Vale's +33%), flying to the champion as pink diamonds and gold squares, counted above the ability bar's right end. Each carried gem is +1.5 Focus to Prism's spells, as her passive: they hit camps that much harder (on top of the eighth) and bosses too. Dying loses the gems but not the gold, as in the game. Gold buys nothing. There is no tribute and no race to 1000.
+- **Gem carry,** Prism's strategy: a camp group cleared pays out its gems (the game's: wolf 4, elk 15, golem 36, gem cluster 7, monolith 200) and gold (wolf 40, elk 90, golem 160, gold cluster 20, monolith 300; Vesper Vale's +33%), flying to the champion as pink diamonds and gold squares, counted above the ability bar's right end. Each carried gem is +1.5 Focus to Prism's spells, as her passive: they hit camps that much harder (on top of the eighth) and bosses too. Dying loses the gems but not the gold, as in the game. Gold buys nothing, and there is no race to 1000.
+- **Tribute** (`tribute.ts`, `Game.startTribute`): E at the heartland's altar while carrying gems (its prompt reads "Tribute" then) gives them all. They leave the champion at once, Prism's Focus with them, though the purse counts them down as they land. Up to 24 cut gems (7 by 7 art pixels; 2.2 √gems, at least 5) lift off the champion one after another in a fan over its head, then swing in from alternate sides to the glyph on the altar's floating stone, trailing sparks; each lights it a step brighter, and the stone rises and trembles as it fills. A beat after the last, it takes them: a flash, a column of light up into the sky narrowing away in whole art pixels, two rings racing out over the ground (pink, then violet), a pool of light under it, 44 sparks thrown up to rain down and blink out round it, a camera kick, and "+N" rising off the stone in Silkscreen as it pops up and settles back to its float with a bounce. One giving at a time: E waits while one plays, and a level change or respawn ends it at once. With nothing carried, E reads the altar's lines, after a first giving with the total given so far.
 - **Death** (`death.ts`): a champion at 0 falls (Cassi and Issac together) and the world pauses behind a death screen: the champion and its killer facing each other in the dark, each under a pixel-stepped spotlight that switches on in turn, then "Ryth was eviscerated by a golem.", the verb a different one each death, and a pulsing "Try again". Any key respawns the champion where the game started (`?at=` included), from any room or fight, at full health with every ability ready and every monster asleep.
 
 ## Bosses

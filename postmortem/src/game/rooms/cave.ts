@@ -89,7 +89,8 @@ const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 function bakeWash(art: CaveArt, lights: Light[]): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = AW; c.height = AH;
-  const ctx = c.getContext('2d')!, img = ctx.createImageData(AW, AH), d = img.data, steps = 22;
+  // Read back more than once (the light per tile, the night's overlay): kept on the CPU, where readbacks are cheap.
+  const ctx = c.getContext('2d', { willReadFrequently: true })!, img = ctx.createImageData(AW, AH), d = img.data, steps = 22;
   // A light reaches no pixel further from it across than its reach, as a distance is no less than that.
   const near = Array.from({ length: AW }, (_, px) => lights.filter(l => Math.abs(l.x - px) <= l.reach));
   for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) {
