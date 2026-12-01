@@ -38,6 +38,7 @@ import {
   armchair, brushJar, candle, canvasFront, cat, curtains, fern, hungPlant, logBasket, monstera, plantStand, readingLamp, sideTable,
   snakePlant, spiderPlant, succulent, taboret, worktable,
 } from './rooms/studio-props';
+import { bound, COATS } from './strays-art';
 import { Board } from './workshop/board';
 import { paintGarage } from './rooms/garage';
 import { heads as garageHeads } from './rooms/garage-heads';
@@ -298,6 +299,7 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('armchair', armchair().r, false);
   prop('side table', sideTable().r, false);
   prop('sleeping cat', cat(0, 0), false);
+  for (const [n, c] of Object.entries(COATS)) for (const pose of ['gather', 'stretch'] as const) prop(`${n} stray ${pose}`, bound(pose, c), false);
   prop('curtains', curtains(0), false);
   prop('rosette', rosette(), false);
   prop('studio plaque', studioPlaque());

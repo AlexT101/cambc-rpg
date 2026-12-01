@@ -24,6 +24,8 @@ export interface Entity {
   marker?: boolean;
   /** E on it shows the credits rather than dialogue. */
   credits?: boolean;
+  /** A stray cat's coat (`strays-art.ts`' `COATS`). */
+  coat?: string;
 }
 
 /** A tile in a level: `outdoor` or a room's name. */
@@ -211,8 +213,15 @@ export function generateWorld(seed = 7, themes: Theme[] = [MEADOW, BARREN, SNOW,
   // The brain in a vat, out of the way in the open meadow north of the causeway's head, found only once the chasm is
   // crossed. Placed last, so nothing laid out before it moves.
   building(w, 'brainvat', heart.area.x0 + 62, heart.area.y0 + 7, 2, 2, { label: VAT_PLAQUE.label, lines: VAT_PLAQUE.lines });
+  // Stray cats asleep round the cave mouth, where BattleCats bank their gems, each a tile or two clear of where the
+  // cave's door prompts. Placed last, so nothing laid out before them moves.
+  const cave = w.entities.find(e => e.sprite === 'cave')!, { place } = builder(w);
+  for (const [coat, dx, dy, flip] of STRAYS) place('stray', cave.x + dx, cave.y + dy, { label: 'Pet Cat', coat, flip });
   return w;
 }
+
+/** The strays by the cave mouth: coat, tile from the cave's corner, and whether its head is east. */
+const STRAYS: [string, number, number, boolean][] = [['ginger', -4, 1, false], ['grey', 5, 4, true], ['black', -3, -2, false]];
 
 function island(name: string, x0: number, y0: number, width: number, height: number, theme: Theme): Island {
   return { name, x0, y0, width, height, theme, area: { x0, y0, width, height } };

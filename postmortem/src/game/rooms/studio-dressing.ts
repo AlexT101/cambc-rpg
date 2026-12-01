@@ -9,7 +9,7 @@ import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight } from
 import { CH, CW, EASEL, HEARTH, hearthFire, NORTH, OAK, pane, SNOW, SUN, WINDOW, type StudioArt } from './studio';
 import { bake, castShadow, lightPiece, ROOF, roofLit, roofShafts, shafts, sunlit, surfaces, type Light, type Placed } from './studio-light';
 import {
-  armchair, books, candle, candleFlames, canvasBack, canvasFront, canvasStack, cat, CURTAINS, curtains, dressWorktable, fern, flatPiece, hungPlant,
+  armchair, books, candle, candleFlames, canvasBack, canvasFront, canvasStack, cat, CURTAINS, curtains, dressWorktable, fern, flatPiece, heart, hungPlant,
   LINEN, logBasket, monstera, plantStand, pot, pothosVines, readingLamp, shelf, sideTable, snakePlant, succulent, taboret, worktable,
   type Piece,
 } from './studio-props';
@@ -412,14 +412,7 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   /** The cat: breathing slow, and now and then a flick of its tail; when petted, awake a moment. */
   let flickAt = 6 + Math.random() * 6, pettedAt = -1e9;
   const PET = 4.2;
-  /** A small heart, rose, outlined dark so it reads over the sun and the boards alike, a lit corner. */
-  const heartTex = (() => {
-    const HEART = ['.oo.oo.', 'ohpppPo', 'oppppPo', '.oppPo.', '..oPo..', '...o...'];
-    const ink: Record<string, number> = { o: 0x6e1f3a, h: 0xffd3dc, p: 0xf06a8a, P: 0xc2405f };
-    const r = new Raster(7, 6);
-    HEART.forEach((row, y) => [...row].forEach((c, x) => { if (c !== '.') r.set(x, y, ink[c]); }));
-    return r.texture();
-  })();
+  const heartTex = heart().texture();
   const hearts: { s: Sprite; x: number; y: number; at: number; sway: number }[] = [];
   const CAT_HEAD = { x: 160 + 8, y: 226 - 17 };
 

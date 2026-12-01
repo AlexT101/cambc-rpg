@@ -665,12 +665,22 @@ const CAT = [
   '.......ooossssssssssssoo.......',
   '.........oooooooooooooo........',
 ];
-const CAT_INK: Record<string, number> = { o: GINGER[5], e: GINGER[5], d: GINGER[4], s: GINGER[3], m: GINGER[2], l: GINGER[1], h: GINGER[0], p: 0xe9a3a0, w: LINEN[0] };
-export function cat(breath: number, tail: number, awake = false): Raster {
-  const w = CAT[0].length, h = CAT.length + 1, r = new Raster(w, h);
+/**
+ * A cat's coat: its fur from lit to outline (`ramp`, six steps, as GINGER), its stripes, its muzzle, chest and paws,
+ * and its nose and inner ears.
+ */
+export interface Coat { ramp: readonly number[]; stripe: number; white: number; pink: number }
+/** The workshop's ginger tabby. */
+export const GINGER_COAT: Coat = { ramp: GINGER, stripe: GINGER[4], white: LINEN[0], pink: 0xe9a3a0 };
+/** The coat's ink for each letter the cats are drawn in. */
+export const catInk = (c: Coat): Record<string, number> => ({
+  o: c.ramp[5], e: c.ramp[5], d: c.stripe, s: c.ramp[3], m: c.ramp[2], l: c.ramp[1], h: c.ramp[0], p: c.pink, w: c.white,
+});
+export function cat(breath: number, tail: number, awake = false, coat = GINGER_COAT): Raster {
+  const w = CAT[0].length, h = CAT.length + 1, r = new Raster(w, h), ink = catInk(coat), fur = coat.ramp;
   for (let y = 0; y < CAT.length; y++) for (let x = 0; x < w; x++) {
     const c = CAT[y][x];
-    if (c !== '.') r.set(x, y + 1, CAT_INK[c]);
+    if (c !== '.') r.set(x, y + 1, ink[c]);
   }
   // Breathing in: the flank behind the head a row taller.
   if (breath) for (let x = 14; x < w; x++) {
@@ -681,9 +691,9 @@ export function cat(breath: number, tail: number, awake = false): Raster {
   }
   // The tail's tip, under the chin, lifting.
   if (tail) {
-    for (const [x, y] of [[7, 14], [8, 14]]) r.set(x, y, GINGER[3]);
+    for (const [x, y] of [[7, 14], [8, 14]]) r.set(x, y, fur[3]);
     const tip = tail === 1 ? [[6, 13], [7, 13]] : [[5, 12], [6, 12], [6, 13]];
-    for (const [x, y] of tip) r.set(x, y, GINGER[4]);
+    for (const [x, y] of tip) r.set(x, y, fur[4]);
   }
   // Eyes open: green almonds about a dark slit, the near one the wider.
   if (awake) {
@@ -694,6 +704,15 @@ export function cat(breath: number, tail: number, awake = false): Raster {
     r.set(10, 7, LIT_EYE); r.set(11, 7, GREEN_EYE);
     r.set(10, 8, SLIT); r.set(11, 8, GREEN_EYE);
   }
+  return r;
+}
+
+/** A small heart rising off a petted cat, rose, outlined dark so it reads over sun and boards alike, a lit corner. */
+export function heart(): Raster {
+  const HEART = ['.oo.oo.', 'ohpppPo', 'oppppPo', '.oppPo.', '..oPo..', '...o...'];
+  const ink: Record<string, number> = { o: 0x6e1f3a, h: 0xffd3dc, p: 0xf06a8a, P: 0xc2405f };
+  const r = new Raster(7, 6);
+  HEART.forEach((row, y) => [...row].forEach((c, x) => { if (c !== '.') r.set(x, y, ink[c]); }));
   return r;
 }
 

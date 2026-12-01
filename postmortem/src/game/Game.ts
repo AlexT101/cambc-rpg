@@ -36,6 +36,7 @@ import { Mite } from './combat/mite';
 import { DANGER, lineTiles, onTiles, Telegraphs } from './combat/telegraph';
 import { channelRing } from './combat/visuals';
 import { Beam, BEAM_IN, BEAM_OUT, type BeamPose } from './teleport';
+import { Strays } from './strays';
 import { Tour } from './tour';
 import { DEV } from '../dev';
 
@@ -205,6 +206,8 @@ export class Game {
   private iris = new Iris(VOID_COLOR);
   /** Outdoor buildings' own motion. */
   private buildings: ((time: number) => void)[] = [];
+  /** The cats asleep by the cave mouth. */
+  private strays?: Strays;
   private player!: Unit;
   private zoom = 1;
   private cam = { x: 0, y: 0 };
@@ -386,6 +389,7 @@ export class Game {
     this.foliage = new Foliage(this.world, this.atlases, shrubImage, this.sorted, 3, true);
     for (const e of this.world.entities) {
       const building = BUILDINGS[e.sprite];
+      if (e.sprite === 'stray') continue;
       if (!building) {
         const u = this.addUnit(e.sprite, e.x, e.y, e.flip, e);
         this.units.push(u);
@@ -399,6 +403,10 @@ export class Game {
       if (e.marker) { const r = b.body.getLocalBounds(); this.addMarker(e, this.outdoor, { x: (e.x + (e.w ?? 1) / 2) * B, y: b.body.y + r.minY }); }
     }
     this.groupCamps();
+    const den = this.world.entities.find(e => e.sprite === 'cave');
+    if (den) this.strays = new Strays(this.world, this.world.entities.filter(e => e.sprite === 'stray'), den, this.sorted, this.shadows, () => {
+      if (this.player && this.level === this.outdoor) this.updatePrompt();
+    });
     const at = params.get('at')?.split(',').map(Number);
     this.tile = at?.length === 2 && this.world.walkable(at[0], at[1]) ? { x: at[0], y: at[1] } : { ...this.world.start };
     this.spawn = { ...this.tile };
@@ -821,6 +829,7 @@ export class Game {
     if ((k === 'e' || k === 'enter') && !e.repeat && !this.paused && !this.travel && this.prompt) {
       this.markers.get(this.prompt)?.dismiss(this.time);
       if (this.prompt.door) this.travelTo(this.roomEntry(this.prompt.door));
+      else if (this.level === this.outdoor && this.strays?.owns(this.prompt)) this.strays.pet(this.prompt, this.time);
       else if (!this.level.room?.use?.(this.prompt)) this.callbacks.onInteract(this.prompt);
       return;
     }
@@ -925,6 +934,11 @@ export class Game {
       this.clouds.tilePosition.set(Math.round((this.time * 9) / px) * px, Math.round((this.time * 4) / px) * px);
       this.fog.update(dt, this.time, view);
       for (const b of this.buildings) b(this.time);
+    }
+    // Out of every room's sight, a stray that bolted comes home.
+    const ov = this.outdoor.visible, ow = this.outdoor.world.width;
+    this.strays?.update(dt, this.time, (x, y) => outdoors && !!ov[y * ow + x]);
+    if (outdoors) {
       this.updatePrize(dt);
     } else {
       this.level.room!.update({ dt, time: this.time, view, player: { x: this.player.x, y: this.player.y } });
@@ -1419,6 +1433,8 @@ export class Game {
     if (!done) return false;
     this.readyAt.set(ability.id, this.time + ability.cooldown);
     this.level.room?.cheer?.();
+    // A fight starting startles the strays near it.
+    if (this.level === this.outdoor) this.strays?.disturb(this.tile, this.time);
     return true;
   }
 
@@ -1721,6 +1737,7 @@ export class Game {
 
   /** Damage or a stun to any camp wakes its group's sleeping monsters. */
   private wake(u: Unit) {
+    if (this.level === this.outdoor && u.entity) this.strays?.disturb(u.entity, this.time);
     for (const m of u.group ?? []) if (!m.dead && !m.awake && MONSTERS.has(m.entity!.sprite)) m.awake = { quiet: 0, fresh: true };
   }
 
