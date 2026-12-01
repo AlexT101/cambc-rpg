@@ -91,7 +91,7 @@ Title: **Choose Your Champion**. Cards: Cassi & Issac, Ryth, Vesper Vale, Prism,
 
 Example: **Prism was killed by a wolf.** Then: **Try Again**
 
-The verb changes with each death, in turn: killed, eviscerated, demolished, obliterated, flattened, pulverized, annihilated, vanquished, wrecked, destroyed. Monsters: a wolf, an elk, a golem, a monolith. A boss is named without "a" (e.g. "by Mite"); Cassi & Issac take "were". Bosses can use their own verb (see "Boss fights").
+The verb changes with each death, drawn at random (all ten in a shuffled order before any repeats, never the same twice running): killed, eviscerated, demolished, obliterated, flattened, pulverized, annihilated, vanquished, wrecked, destroyed. Monsters: a wolf, an elk, a golem, a monolith. A boss is named without "a" (e.g. "by Mite"); Cassi & Issac take "were". Bosses can use their own verb (see "Boss fights").
 
 ## Credits
 

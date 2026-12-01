@@ -292,7 +292,9 @@ export class Game {
   /** Where the player started, and returns to after dying. */
   private spawn = { x: 0, y: 0 };
   private dead = false;
-  private deaths = 0;
+  /** The death verbs still to come this round, a fresh shuffle of VERBS each time it runs out. */
+  private verbBag: string[] = [];
+  private lastVerb = '';
   private deathScene: DeathScene | null = null;
   /** Stunned units' stars, with the game time they wear off. */
   private stuns = new Map<Unit, { orbit: StunOrbit; until: number }>();
@@ -2085,7 +2087,19 @@ export class Game {
     this.deathScene?.view.destroy({ children: true });
     this.deathScene = new DeathScene(this.atlases, c.partner ? [c.sprite, c.partner] : [c.sprite], sprite, VOID_COLOR, BREATH_PERIOD);
     this.app.stage.addChild(this.deathScene.view);
-    this.callbacks.onDeath({ champion: this.champ, plural: !!c.partner, verb: verb ?? VERBS[this.deaths++ % VERBS.length], monster: name, proper });
+    this.callbacks.onDeath({ champion: this.champ, plural: !!c.partner, verb: verb ?? this.nextVerb(), monster: name, proper });
+  }
+
+  /** A random verb: each of VERBS once, in a shuffled order, before any comes again, and never the same twice running. */
+  private nextVerb(): string {
+    if (!this.verbBag.length) {
+      const bag = [...VERBS];
+      for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
+      // Popped from the end: keep the last round's verb from leading this one.
+      if (bag[bag.length - 1] === this.lastVerb) [bag[0], bag[bag.length - 1]] = [bag[bag.length - 1], bag[0]];
+      this.verbBag = bag;
+    }
+    return (this.lastVerb = this.verbBag.pop()!);
   }
 
   /** Back where the player started, at full health with every ability ready, and every monster asleep. */
