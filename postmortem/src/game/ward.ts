@@ -45,10 +45,40 @@ const smooth = (t: number) => { const k = clamp(t, 0, 1); return k * k * (3 - 2 
 
 type State = 'waiting' | 'showing' | 'talking' | 'returning' | 'placed';
 
+/**
+ * A ward's figure, as the visualiser draws one, for anywhere that shows one (the ward here, the Hedge Garden's): the
+ * wings under a solid orb (`body`, what bobs and flies) and its shadow, to add to a shadow layer. `ramp` colours the
+ * orb, dark to light (our team's blue by default).
+ */
+export function wardFigure(atlases: Atlases, ramp: readonly number[] = RAMP) {
+  const orb = atlases.sprite('characters', 'wards', 0), base = atlases.sprite('characters', 'wards', 2);
+  const beats = atlases.animation('characters', 'wards', 1);
+  const sprite = (f: Frame, tint = 0xffffff) => {
+    const s = new Sprite(f.texture);
+    s.anchor.set(f.anchorX / f.width, f.anchorY / f.height);
+    s.scale.set(K);
+    s.tint = tint;
+    return s;
+  };
+  const wings = sprite(beats[0], WINGS), ball = sprite(orb), body = new Container(), shadow = sprite(base);
+  ball.texture = solidOrb(orb, ramp);
+  body.addChild(wings, ball);
+  return {
+    body, wings, shadow, orb, beats,
+    /** Resting on the ground at (x, y) (its feet, in world pixels) at `time`: its wings beating, bobbing over its shadow. */
+    rest(time: number, x: number, y: number, phase = 0) {
+      const frame = beats[Math.floor(time / BEAT + phase * beats.length) % beats.length].texture;
+      if (wings.texture !== frame) wings.texture = frame;
+      body.position.set(x, y - BOB * Math.sin((time / BOB_PERIOD + phase) * 2 * Math.PI));
+      shadow.position.set(x, y);
+    },
+  };
+}
+
 export class Ward {
   private state: State = 'waiting';
   /** The wings under the orb: what bobs and flies. Over the fog while it shows, so it is seen flying over it. */
-  private body = new Container();
+  private body: Container;
   private wings: Sprite;
   private shadow: Sprite;
   private orb: Frame;
@@ -71,20 +101,8 @@ export class Ward {
   private cleared = 0;
 
   constructor(private world: World, atlases: Atlases, readonly entity: Entity, private sorted: Container, shadows: Container, private over: Container) {
-    const orb = (this.orb = atlases.sprite('characters', 'wards', 0)), base = atlases.sprite('characters', 'wards', 2);
-    this.beats = atlases.animation('characters', 'wards', 1);
-    const sprite = (f: Frame, tint = 0xffffff) => {
-      const s = new Sprite(f.texture);
-      s.anchor.set(f.anchorX / f.width, f.anchorY / f.height);
-      s.scale.set(K);
-      s.tint = tint;
-      return s;
-    };
-    this.wings = sprite(this.beats[0], WINGS);
-    const ball = sprite(orb);
-    ball.texture = solidOrb(orb);
-    this.body.addChild(this.wings, ball);
-    this.shadow = sprite(base);
+    const figure = wardFigure(atlases);
+    ({ body: this.body, wings: this.wings, shadow: this.shadow, orb: this.orb, beats: this.beats } = figure);
     shadows.addChild(this.shadow);
     this.from = { x: entity.x, y: entity.y };
     this.to = entity.ward ?? this.from;
@@ -220,10 +238,10 @@ export class Ward {
 
 /**
  * The visualiser's orb, solid and shaded as a ball lit from `LIGHT`: its frame's shape (wherever it has any alpha),
- * each pixel a whole step of `RAMP` by how its surface faces the light, the outline a step darker, and the brightest
- * step only as a highlight up to the west. The same size as the frame, so it keeps its anchor.
+ * each pixel a whole step of `ramp` (five, dark to light) by how its surface faces the light, the outline a step
+ * darker, and the brightest step only as a highlight up to the west. The same size as the frame, so it keeps its anchor.
  */
-function solidOrb(f: Frame): Texture {
+function solidOrb(f: Frame, ramp: readonly number[] = RAMP): Texture {
   const px = atlasPixels(f), w = f.texture.source.width, { x: fx, y: fy, width, height } = f.texture.frame;
   const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && px[((fy + y) * w + fx + x) * 4 + 3] > 0;
   let x0 = width, x1 = -1, y0 = height, y1 = -1;
@@ -238,7 +256,7 @@ function solidOrb(f: Frame): Texture {
     let step = clamp(Math.round(0.4 + lit * 3), 0, 3);
     if (edgeOf(inside, x, y)) step = Math.max(0, step - 1);
     else if (lit > 0.93) step = 4;
-    r.set(x, y, RAMP[step]);
+    r.set(x, y, ramp[step]);
   }
   return r.texture();
 }

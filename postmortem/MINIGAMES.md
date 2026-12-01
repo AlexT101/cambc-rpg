@@ -56,7 +56,7 @@ Worktree paths are relative to the repo root. Every MVP branch was cut from `pos
 - **Room-wide mechanics:** three optional fields run in Game, each used by one game: `step`/`landed` (the Mirror Hall's mirrored walking), `breakables` (the Dash Gauntlet's one-hit clusters and spent dash) and `descent` (the Deep Mine's floors and chasing monsters).
 - **The card:** each game's room file exports `info` (id, title, intro lines, the scoreboard's unit and the number of levels). `minigame/games.ts` lists them in the cabinets' order.
 
-**The HUD kit** (`src/game/minigame/hud.ts`, `hud.css`): one flat style for every game. One font (Silkscreen), one palette (`INK`), one panel (a dark fill, a light border, a hard shadow). It has the status strip (`Strip`), the result banner (`Banner`) and the overlays (`overlay`), which the arcade uses for the game over, the win, the exit, the cards and the scoreboard. A disabled button (a locked level) is dimmed and skipped. The overlays take every key while up: arrows or WASD move between buttons, E, Enter or Space presses one, Escape cancels. Each game's HTML strip and banners are ported onto it with the same content. The win overlay now comes 1.2 s after each game's own win banner and covers it; each game should move its result (time, steps) into `win(lines)` and drop its banner's "R to play again". The Mirror Hall's step counter and banner, and the Tactics Table's VICTORY banner, were Pixi text and are now the kit's.
+**The HUD kit** (`src/game/minigame/hud.ts`, `hud.css`): one flat style for every game. One font (Silkscreen), one palette (`INK`), one panel (a dark fill, a light border, a hard shadow). It has the status strip (`Strip`), the result banner (`Banner`) and the overlays (`overlay`), which the arcade uses for the game over, the win, the exit, the cards and the scoreboard. A disabled button (a locked level) is dimmed and skipped. The overlays take every key while up: arrows or WASD move between buttons, E, Enter or Space presses one, Escape cancels. Each game's HTML strip and banners are ported onto it with the same content. The win overlay now comes 1.2 s after each game's own win banner, and a banner is hidden while any overlay is up; each game should move its result (time, steps) into `win(lines)` and drop its banner's "R to play again". The Mirror Hall's step counter and banner, and the Tactics Table's VICTORY banner, were Pixi text and are now the kit's.
 
 **The arcade room:** `?room=arcade`, its door outdoors, and "Arcade" in the T menu under Explore. The games' own T-menu entries are gone.
 - Five cabinets in two rows, three and two, and a scoreboard on the north wall, each with the tile south of it to stand on. E at a cabinet opens the game's card (title, instructions, Play, Back). Play goes into the game. E at the scoreboard lists each game and its best levels completed.
@@ -154,36 +154,72 @@ For most champions, pushing on from floor 5 is a fair bet and from floor 10 a re
 
 ## Hedge Garden
 
-A stealth game. Sneak through a walled garden past patrolling guards, take a gem cache at the far end and get back out. Guards see with the game's shadowcast sight: walls and bushes block it, and a body that has stood in a bush cluster for a moment is hidden from outside it.
+A stealth game. Sneak through a walled garden past patrolling guards, take a gem cache and get back out. Guards see with the game's shadowcast sight: walls and bushes block it, and nobody sees into a bush from outside it, so a body in a bush is hidden at once.
 
 **Direction (user):**
 - **Keep the simple look.** The flat, unrealistic style makes it feel like an arcade game. Consider keeping it that way rather than painting it in the site's usual style.
-- **Sight overlay, decided:** draw every tile within a guard's sight radius. Tiles the guard can see are solid; tiles it can't see (blocked by shadowcasting, or a bush it can't see into) are diagonal stripes. This replaces the gaps described below.
-- **Bug reported:** moving within a bush sometimes triggers a guard.
-- **Bush indicators need work.**
-  - The user would like bushes that a guard can't see into marked with a half-filled indicator over them, such as diagonal stripes.
-  - Today the sight overlay simply leaves out bushes, and the bushes hidden behind them, wherever other bushes block the view. That gap reads as confusing rather than as "the guard can't see here".
+- **Sight overlay, decided:** draw every tile within a guard's sight radius. Tiles the guard can see are solid; tiles it can't see (blocked by shadowcasting, or a bush it can't see into) are diagonal stripes. This replaces the gaps the MVP left, which read as confusing rather than as "the guard can't see here".
+- **Bug reported:** moving within a bush sometimes triggers a guard. Fixed (below).
+- **Decided (second round):**
+  - **Hiding is at once,** as in the game: a guard outside a bush never sees into it. This replaced the MVP's 2 s in one bush cluster before a body was hidden.
+  - **Level 2 is about wards:** the game's wards, each its guard's, standing still and seeing all round.
+  - **The camera** follows Tavi at a closer zoom rather than showing the whole garden.
 
-**The MVP** (`rooms/hedge.ts`, on the shared interface):
+**The bug, and its cause:** two things together. Hiding took 2 s in one bush cluster, and until then a guard saw Tavi on any bush tile its shadowcast reached. The shadowcast also counted the near edge of a bush (the opaque tiles it ran into) as seen, but not the tiles behind it. So stepping from a back tile of a bush to a front one, in those 2 s, put her in sight. The checker's `bush` scenario reproduces it on the old code (spotted twice and caught within a second of walking round a bush beside a guard) and passes on the new. Cluster membership was not at fault: the player's tile changes as a step starts, so a step within one cluster never left it. The shared `bushCluster` did cache a world's clusters forever, which a second level laid in the same world would have broken, so the room labels its own clusters per level.
+
+**The game** (`rooms/hedge.ts`, on the shared interface):
 
 | Part | What it does now |
 | --- | --- |
 | Player | Forced to Tavi, with no combat in the room. Leaving gives the previous champion back. |
-| Garden | 30×20 tiles with four guards on fixed waypoint routes (sketched in the file). |
-| Sight | Shadowcast at radius 4, not the game's 8 (which was never tried), drawn on the ground in each guard's colour. |
-| Spotting | 0.4 s in sight fills a "!" and starts a chase. |
-| Losing a chase | Out of sight, the guard searches where it last saw the player, then goes back to its route. |
-| Catching | A chasing guard that gets adjacent catches the player. After a beat, the game-over overlay reads "Caught!"; Restart resets the whole level. |
-| The cache | Taking it opens a gate by the start and moves one guard onto the way you came in, so the way out differs. |
-| Win | Back on the start pad with the cache. A banner shows the time and times spotted, then the win overlay. One level completed. |
+| Levels | Two, laid in the room's one 30×20 world from `ctx.arcade.level()`. Each level is an ascii map with its guards in `LEVELS`. |
+| Sight | A guard sees the shadowcast square of radius 4 (not the game's 8, which was never tried). A guard or ward on a bush sees that whole bush within its square. |
+| Overlay | Each guard's square (and its ward's) in its colour: solid where it sees, diagonal stripes on the art-pixel grid where it doesn't, and an art pixel's edge where the square ends. Each guard's stripes are offset, so two guards' interleave where they overlap. A chasing guard's turns red (`0xff1a4a`, which stays red over the green). |
+| Spotting | 0.4 s in sight fills a "!" and starts a chase. A guard that sees Tavi next to it catches her at once, chasing or not. |
+| Losing a chase | Out of sight, the guard searches where it last saw her. If it saw her step into a bush, it steps in after her, and from inside it sees that bush. Then it goes back to its route. |
+| Guards | Never share a tile. Patrols keep out of bushes; chases and searches walk into them. |
+| Wards (level 2) | The start island's ward (`wardFigure` in `ward.ts`), its orb in its guard's colour. Each belongs to a guard and stands still, seeing radius 3 (the game's 6 to a champion's 8). A guard sees through its own ward, so a ward that spots Tavi sends its guard from wherever it is. |
+| Catching | After a beat, the game-over overlay reads "Caught!"; Restart starts the level again. |
+| The cache | Taking it opens a gate. Level 1 moves its middle guard onto the way in. Level 2's north guard walks to the cache's corner and places its ward there (from within 2 tiles, replacing the old one, as in the game). |
+| Win | Back on the start pad with the gems. A banner, then the win overlay with the time, the times spotted, and the session's best for the level. |
+| Camera | Follows Tavi at zoom 0.8, held inside the garden. |
+| HUD | The kit's strip: level, gems, time, times spotted; Tavi's state (unseen, seen, spotted, hidden, caught) and the try. |
+
+**Level 1** is the MVP's garden, unchanged: bush stepping stones on the west lawn, a corridor guard, a guard round the cache's block, a bush run and the south strip.
+
+**Level 2** (start south-east, gems north-east; two guards, each with a ward):
+
+```
+##############################
+#................"".....#....#
+#........""......"".....#..G.#      north band: its guard walks past two bushes
+#........""..................#
+#............................#
+#.#..###################.....#
+#.#..###################.#...#      west column: the ward stands in the bush, so it hides nothing;
+#.#""###################.#"".#      the lane behind the hedge (x 1) is its blind side
+#.#""###################.#"".#
+#.#..###################.#...#      east column: the way out once the gate opens
+#....###################.....#
+#.#######################==###
+#............................#
+#.......""...................#      the bush where you wait while the south guard turns
+#.......""...................#
+#..........#####.............#      the south ward stands over this bar; the lane under it is blind to it
+#""..................""......#
+#""..................""....SS#
+#..........................SS#
+##############################
+```
+
+- **In:** under the south ward's bar behind its guard, into the bush past the bar while the guard turns, up the lane behind the west hedge, then bush to bush along the north band behind its guard.
+- **Out:** taking the gems opens the east gate, and the north guard walks over to ward the cache's corner. Get down the east column before the ward lands, wait in its bush for the south guard to go west, then out through the gate to the pad.
 
 **Known rough edges:**
-- A guard that hasn't noticed the player doesn't catch them, even when adjacent.
-- Searches never step into bushes, and guards can overlap.
-- The fixed zoom on the whole garden makes sprites small.
-- A chasing guard's red overlay reads as brown over the green.
+- Level 1 is gentler than before, since hiding is at once: the checker's bot now wins it in 33 s unseen (61.7 s and spotted once with the 2 s hide). Kept: it's the first level, and level 2 is the harder one.
+- Frame rate, measured in the cloud session's Chrome (4 vCPUs, no GPU, so WebGL is drawn in software): 14.5 fps with the overlay and 16.7 without at 1440×900, about 46 and 52 at 720×450, and 60 either way at 360×225. The limit is drawing pixels on the CPU, which any GPU takes over. The game's own script is cheap: the room's update takes about 0.25 ms a frame, and the overlay adds about 0.2 ms to Pixi's 1.1–1.6 ms of draw setup, well inside 60 fps. A laptop whose browser falls back to software drawing (`chrome://gpu` not saying "WebGL: Hardware accelerated") would be slow with or without the overlay.
 
-**Script:** `scripts/minigames/hedge-check.mjs [catch|escape|full]`, run with `PORT=5183`.
+**Script:** `scripts/minigames/hedge-check.mjs [scenario...]`, run with `PORT=5183`. Scenarios: `catch`, `escape` and `full` (level 1's whole run); `bush` (the reported bug); `probe` (a chaser steps into the bush it saw Tavi enter); `adjacent` (an unalerted guard catches); `ward` (a ward on a bush sees into it and sends its guard); `full2` (level 2's whole run, with the ward re-placed). The full runs also count guards sharing a tile and bush tiles seen from outside, both 0.
 
 ## Dash Gauntlet
 

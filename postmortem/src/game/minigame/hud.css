@@ -39,6 +39,8 @@
   position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center;
   background: rgba(5, 6, 10, 0.6);
 }
+/* A banner says what the overlay over it says again, and would show through its shade: it goes while an overlay is up. */
+body:has(.mg-overlay) .mg-banner { visibility: hidden; }
 .mg-overlay .mg-panel { min-width: calc(320 * var(--px)); padding: calc(20 * var(--px)) calc(28 * var(--px)); }
 .mg-title { font-size: calc(28 * var(--px)); margin-bottom: calc(6 * var(--px)); color: var(--mg-gold); }
 .mg-title.fail { color: var(--mg-red); }

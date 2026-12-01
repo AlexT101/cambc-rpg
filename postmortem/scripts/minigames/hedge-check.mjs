@@ -1,4 +1,7 @@
 // Scripted checks of the Hedge Garden: node scripts/minigames/hedge-check.mjs [scenario...] (PORT=5183)
+// Scenarios (all by default): catch, escape, full (level 1's whole run), bush (moving inside a bush beside a guard: the
+// reported bug), probe (a chaser steps into the bush it saw Tavi enter), adjacent (an unalerted guard catches), ward
+// (a ward on a bush sees into it and sends its guard), full2 (level 2's whole run).
 import { chromium } from 'playwright-core';
 
 const only = process.argv.slice(2);
@@ -33,6 +36,11 @@ await page.evaluate(() => {
   const frame = () => new Promise(r => requestAnimationFrame(r));
   const sample = () => {
     const s = h(), gs = s.guards();
+    if (new Set(gs.map(q => `${q.x},${q.y}`)).size < gs.length) window.bot.overlaps++;
+    if (s.cluster) for (const q of gs) for (const [from, sight] of [[q.eye ?? q, q.sight], ...(q.ward ? [[q.ward, q.ward.sight]] : [])]) {
+      const own = s.cluster(from.x, from.y);
+      for (const i of sight) { const x = i % 30, y = Math.floor(i / 30); if (world().isBush(x, y) && s.cluster(x, y) !== own) window.bot.peeks.add(`${x},${y}`); }
+    }
     const line = `${s.phase} t=${s.clock.toFixed(1)} p=${g.tile.x},${g.tile.y} spotted=${s.spotted} hidden=${s.hidden()} ` + gs.map((q, i) => `G${i + 1}(${q.x},${q.y} ${q.state} ${q.meter.toFixed(2)})`).join(' ');
     const sig = `${s.phase} ${s.spotted} ${s.hidden()} ${s.taken} ` + gs.map(q => q.state).join(' ');
     if (sig !== watch) { watch = sig; log.push(line); }
@@ -67,6 +75,13 @@ await page.evaluate(() => {
     async sleep(s) { const t0 = performance.now(); while (performance.now() - t0 < s * 1000) { await frame(); sample(); } },
     place(x, y) { g.switchLevel({ level: 'hedge', x, y }); },
     restart() { g.restartMinigame(); },
+    // Plays level n (from 0) from its start, as the card's level buttons do.
+    level(n) { g.arcade.level = n; g.restartMinigame(); },
+    // Stands guard i still on (x, y), watching.
+    freeze(i, x, y) { Object.assign(h().raw[i], { tile: { x, y }, from: { x, y }, eye: { x: -1, y: -1 }, t: 1, route: [{ x, y, wait: 1e9 }], leg: 0, waitUntil: 0, state: 'patrol', meter: 0 }); },
+    overlaps: 0,
+    // Bush tiles any guard or ward has seen outside its own bush, since the last reset.
+    peeks: new Set(),
   };
 });
 
@@ -82,7 +97,7 @@ const run = async (name, body) => {
 // 1. Spotted with the grace, chased and caught, then everything reset with the cache back.
 await run('catch', async () => {
   const b = window.bot;
-  b.restart();
+  b.level(0);
   await b.sleep(0.5);
   b.place(28, 8);
   await b.walk(28, 9);
@@ -91,8 +106,10 @@ await run('catch', async () => {
   const r = await b.until(gs => { if (gs[2].meter > 0 && gs[2].meter < 1) graceSeen = true; return false; }, 25);
   await b.sleep(0.3);
   const during = b.h().phase;
-  await b.sleep(1.6);
-  const overlay = document.querySelector('.mg-overlay')?.innerText;
+  // The game-over overlay, after the caught beat (in game time, which a slow headless browser runs slow).
+  const t0 = performance.now();
+  while (!document.querySelector('.mg-overlay') && performance.now() - t0 < 8000) await b.sleep(0.1);
+  const overlay = document.querySelector('.mg-overlay')?.innerText ?? 'none';
   b.restart();
   await b.sleep(0.2);
   const h = b.h(), gs = h.guards();
@@ -102,7 +119,7 @@ await run('catch', async () => {
 // 2. Spotted by the cache, escaping down the bush run.
 await run('escape', async () => {
   const b = window.bot;
-  b.restart();
+  b.level(0);
   await b.sleep(0.5);
   b.place(28, 9);
   const r = await b.until(gs => gs[2].state === 'chase', 20);
@@ -117,8 +134,9 @@ await run('escape', async () => {
 // 3. The whole run: in through the west lawn and the north strip, the cache, out by the bush run and the south strip.
 await run('full', async () => {
   const b = window.bot;
-  b.restart();
+  b.level(0);
   await b.sleep(0.5);
+  b.overlaps = 0; b.peeks.clear();
   const steps = [];
   const step = async (label, p) => { const r = await p; steps.push(`${label}:${r}`); if (r !== 'ok') throw new Error(`${label}:${r}`); };
   try {
@@ -153,7 +171,119 @@ await run('full', async () => {
     await b.sleep(0.3);
   } catch (e) { steps.push('FAIL ' + e.message); }
   const h = b.h();
-  return { steps, phase: h.phase, time: h.clock.toFixed(1), spotted: h.spotted, banner: document.querySelector('.mg-banner')?.innerText };
+  return { steps, phase: h.phase, time: h.clock.toFixed(1), spotted: h.spotted, banner: document.querySelector('.mg-banner')?.innerText, overlaps: b.overlaps, peeks: [...b.peeks].join(' ') || 'none' };
+});
+
+// 4. The reported bug: moving about inside a bush while a guard watches it. G1 stands at (4,9), beside the bush at
+// (1-2, 9-10); Tavi steps into its far column and walks round it, onto the column facing G1. A guard never sees into a
+// bush from outside it, so nothing should notice her.
+await run('bush', async () => {
+  const b = window.bot;
+  b.level(0);
+  await b.sleep(0.3);
+  b.place(1, 9);
+  b.freeze(0, 4, 9);
+  await b.sleep(0.3);
+  b.peeks.clear();
+  let meter = 0;
+  const track = () => { meter = Math.max(meter, b.h().guards()[0].meter); };
+  const walks = [];
+  for (const [x, y] of [[2, 9], [2, 10], [1, 10], [1, 9], [2, 9], [2, 10]]) { walks.push(await b.walk(x, y)); track(); await b.sleep(0.15); track(); }
+  await b.sleep(1); track();
+  const h = b.h();
+  return { walks: walks.join(' '), phase: h.phase, spotted: h.spotted, g1: h.guards()[0].state, meter: +meter.toFixed(2), hidden: h.hidden(), peeks: [...b.peeks].join(' ') || 'none' };
+});
+
+// 5. Seen stepping into a bush: the chaser searches where it last saw Tavi, then steps into that bush, where it sees
+// the whole bush, and catches her.
+await run('probe', async () => {
+  const b = window.bot;
+  b.level(0);
+  await b.sleep(0.3);
+  b.place(15, 17);
+  b.freeze(3, 11, 17);
+  const r = await b.until(gs => gs[3].state === 'chase', 5);
+  const w1 = await b.walk(16, 18), w2 = await b.walk(17, 18);
+  const states = new Set();
+  const r2 = await b.until(gs => { states.add(gs[3].state); return false; }, 8);
+  return { chased: r, walks: `${w1} ${w2}`, end: r2, states: [...states].join(' '), phase: b.h().phase };
+});
+
+// 6. A guard that hasn't noticed Tavi catches her all the same when she stands next to it in its sight.
+await run('adjacent', async () => {
+  const b = window.bot;
+  b.level(0);
+  await b.sleep(0.3);
+  b.freeze(3, 11, 17);
+  await b.sleep(0.2);
+  const before = b.h().guards()[3].state;
+  b.place(12, 16);
+  const t0 = performance.now();
+  const r = await b.until(() => false, 1);
+  return { before, end: r, after: ((performance.now() - t0) / 1000).toFixed(2) + ' s', phase: b.h().phase, spotted: b.h().spotted };
+});
+
+// 7. Level 2: a ward on a bush sees that bush, and its guard comes for Tavi from across the garden.
+await run('ward', async () => {
+  const b = window.bot;
+  b.level(1);
+  await b.sleep(0.3);
+  const lv = b.h().level, far = b.h().guards()[1];
+  b.place(3, 8);
+  const r = await b.until(gs => gs[1].state === 'chase', 5);
+  const q = b.h().guards()[1];
+  const seer = q.seer;
+  const end = await b.until(() => false, 8);
+  return { level: lv, guardWas: `${far.x},${far.y}`, chased: r, seer, spotted: b.h().spotted, end };
+});
+
+// 8. Level 2's whole run: west under the south ward's bar behind its guard, up the lane behind the west hedge, along
+// the north band bush to bush behind its guard, the cache, then down the east column and out through the gate.
+await run('full2', async () => {
+  const b = window.bot;
+  b.level(1);
+  await b.sleep(0.5);
+  b.overlaps = 0; b.peeks.clear();
+  const steps = [];
+  const step = async (label, p) => { const r = await p; steps.push(`${label}:${r}`); if (r !== 'ok') throw new Error(`${label}:${r}`); };
+  let wardMoved = false;
+  try {
+    // South band: G1 (index 0) walking west past the bar; follow it under the bar, then up the gap at x 9 as it turns.
+    await step('wait G1 east', b.until(gs => gs[0].leg === 2, 40));
+    await step('wait G1 west', b.until(gs => gs[0].leg === 0 && gs[0].x <= 14, 40));
+    await step('east of the ward', b.walk(20, 17));
+    // Trailing it six tiles back, out of its square.
+    const trail = async () => {
+      while (b.g.tile.x > 10) {
+        const r = await b.until(gs => b.g.tile.x - gs[0].x > 6, 10);
+        if (r !== 'ok') return r;
+        const w = await b.walk(b.g.tile.x - 1, 17);
+        if (w !== 'ok') return w;
+      }
+      return 'ok';
+    };
+    await step('under the bar', trail());
+    await step('turn bush', b.walk(9, 14));
+    await step('wait G1 back east', b.until(gs => gs[0].leg === 1 && gs[0].x >= 9, 40));
+    await step('up by the ward', b.walk(9, 12));
+    await step('the lane', b.walk(1, 11));
+    await step('lane top', b.walk(1, 3));
+    // North band: G2 (index 1) heading east; bush to bush behind it.
+    await step('wait G2 east', b.until(gs => gs[1].leg === 1 && gs[1].x >= 15, 40));
+    await step('first bush', b.walk(9, 2));
+    await step('wait G2 far', b.until(gs => gs[1].x >= 21, 40));
+    await step('second bush', b.walk(17, 1));
+    await step('wait G2 back west', b.until(gs => gs[1].leg === 0 && gs[1].x <= 12, 40));
+    await step('cache', b.walk(27, 2));
+    // Out: down the east column into its bush before the ward lands, then through the gate with G1 away west.
+    await step('east bush', b.walk(27, 8));
+    await step('wait ward', b.until(gs => (wardMoved = gs[1].ward.x === 25 && gs[1].ward.y === 4), 30));
+    await step('wait G1 west', b.until(gs => gs[0].leg === 0 && gs[0].x <= 14, 40));
+    await step('home', b.walk(27, 17));
+    await b.sleep(0.3);
+  } catch (e) { steps.push('FAIL ' + e.message); }
+  const h = b.h();
+  return { steps, phase: h.phase, time: h.clock.toFixed(1), spotted: h.spotted, wardMoved, overlaps: b.overlaps, peeks: [...b.peeks].join(' ') || 'none' };
 });
 
 await page.screenshot({ path: '.shots/hedge-check-end.png' });
