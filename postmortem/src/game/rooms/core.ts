@@ -27,9 +27,9 @@ const CX = 68;
  * The plan is laid out in a frame `SQ` as deep as it is wide on the ground, so the hull, the dome and the wings'
  * spread read wider than deep, as the eye expects of them seen from this low; the stacks and struts stay round.
  */
-const SQ = 0.86;
+const SQ = 0.8;
 /** The hull: its middle row, its apothem (flat front, in the plan's frame), its walls' height, and its rim's top. */
-const HULL = { y: 79, a: 32, h: 20, rim: 25 };
+const HULL = { y: 80, a: 32, h: 20, rim: 25 };
 /** The hull's front face's row on the ground. */
 const FRONT = Math.floor(HULL.y + SQ * HULL.a);
 /** The dome over the rim: its radius (in the plan's frame) and rise. */
