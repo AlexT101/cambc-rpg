@@ -200,17 +200,19 @@ export class BattleCats implements Boss {
     }
     if (this.mining) {
       const v = this.mining.vein;
-      if (!v.foe || v.foe.dead) { this.mining = null; p.channel = null; }
-      // Contested, as a capture is in the game: a body of the player's beside the cluster starts her count over.
-      else if (arena.targets().some(t => cheb(t.tile, v.tile) <= CONTEST)) p.channel = { from: time, until: time + MINE, color: 0xff8ae6 };
-      else if (time >= p.channel!.until) {
-        p.channel = null;
-        this.mining = null;
-        arena.loot(v.tile, SHARE, 0, p);
-        this.take(arena, v);
-        this.bag += SHARE;
+      // Contested, as a capture is in the game: a body of the player's beside the cluster loses her the count, and
+      // she turns on it (a hold isn't a channel: a capturer still fights).
+      if (!v.foe || v.foe.dead || arena.targets().some(t => cheb(t.tile, v.tile) <= CONTEST)) { this.mining = null; p.channel = null; }
+      else {
+        if (time >= p.channel!.until) {
+          p.channel = null;
+          this.mining = null;
+          arena.loot(v.tile, SHARE, 0, p);
+          this.take(arena, v);
+          this.bag += SHARE;
+        }
+        return;
       }
-      return;
     }
     if (!this.free(p, time)) return;
     if (time < this.fleeUntil) { this.flee(arena); return; }
@@ -260,7 +262,8 @@ export class BattleCats implements Boss {
   private cast(arena: Arena, near: Target): boolean {
     const time = arena.time, p = this.prism, d = cheb(p.tile, near.tile), quick = this.alone() ? 0.75 : 1;
     if (time >= this.ready.beam && d <= 4 && fairStun(near, 0.95) && this.sightLine(arena, p.tile, near.tile)) { this.ready.beam = time + 8 * quick; this.beam(arena, near); return true; }
-    if (time >= this.ready.barrage && d <= 4) { this.ready.barrage = time + 6 * quick; this.barrage(arena, near); return true; }
+    // Alone, her beam comes back sooner (never under a spell's 8 rounds); her barrage is on those 8 rounds already.
+    if (time >= this.ready.barrage && d <= 4) { this.ready.barrage = time + SPELL_CD; this.barrage(arena, near); return true; }
     const weak = this.weakest(arena, p);
     if (weak && time >= this.ready.bolt && cheb(p.tile, weak.tile) <= 3 && this.sightLine(arena, p.tile, weak.tile)) {
       this.ready.bolt = time + 1.3 * quick;
@@ -376,7 +379,7 @@ export class BattleCats implements Boss {
     const land = freeAround(arena, t.tile, 1).filter(p => dashable(arena, r.tile, p)).sort((a, b) => cheb(b, r.tile) - cheb(a, r.tile)).pop()
       ?? (cheb(r.tile, t.tile) === 1 ? r.tile : null);
     if (!land) return false;
-    this.ready.slam = time + (this.alone() ? 5 : 6.5);
+    this.ready.slam = time + (this.alone() ? SPELL_CD : 6.5);
     this.busy.set(r, time + windup + 0.6);
     const area = squareTiles(land, 1).filter(p => arena.world.isLand(p.x, p.y) && !arena.world.isWall(p.x, p.y));
     arena.telegraphs.add({

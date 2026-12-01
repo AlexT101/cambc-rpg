@@ -19,7 +19,7 @@ import { DANGER, lineTiles, squareTiles } from './telegraph';
 /** Health in the game's damage units: their base health, scaled so the fight runs about a minute. */
 const SCALE = 1.6;
 const CASSI = 600 * SCALE, ISSAC = 900 * SCALE, RUIN = 1000 * SCALE;
-/** Damage, as a share of a 1000-health champion: Cassi's basic attack (BOLT) is her Strength's share, the rest ours. */
+/** Damage, as a share of a 1000-health champion, ours: Cassi's basic attack (BOLT) a little over her Strength's share. */
 const BLAST = 0.11, BOLT = 0.035, STRIKE = 0.065, SLAM = 0.13, RUIN_HIT = 0.055;
 /** Seconds a step takes; tiles from home the crew will chase before giving up the ground. */
 const STEP = 0.3, TETHER = 18;
@@ -59,10 +59,11 @@ export class Fish implements Boss {
   private bush = { cluster: -1, since: 0 };
   /**
    * Where the crew last saw a body of the player's (or was hit from, unseen), shared as their bots share memory; and a
-   * tile a probe found a hidden body on, seen by all three until `until`.
+   * tile a probe found a hidden body on, seen until `until` by the body that probed (`by`) only, as acting onto an
+   * unseen unit reveals it to the actor alone.
    */
   private lastSeen: Point | null = null;
-  private found = { tile: null as Point | null, until: 0 };
+  private found = { tile: null as Point | null, until: 0, by: null as Foe | null };
   /** When Heart of Ruin's dash is back from its last slam. */
   private slamBack = 0;
   /** Since when the target has been out of Cassi's reach (-1: in it). */
@@ -103,10 +104,10 @@ export class Fish implements Boss {
   }
   private free(foe: Foe, time: number) { return !foe.dead && !foe.invulnerable && !foe.stunned(time) && time >= (this.busy.get(foe) ?? 0); }
 
-  /** The bodies `viewer` can see: in its sight, or on a tile a probe found. */
+  /** The bodies `viewer` can see: in its sight, or on a tile its own probe found. */
   private visible(arena: Arena, viewer: Foe): Target[] {
     const f = this.found, seen = arena.targets(viewer);
-    if (!f.tile || arena.time >= f.until) return seen;
+    if (!f.tile || arena.time >= f.until || f.by !== viewer) return seen;
     const on = arena.targets().find(t => t.tile.x === f.tile!.x && t.tile.y === f.tile!.y);
     return on && !seen.some(t => t.partner === on.partner) ? [...seen, on] : seen;
   }
@@ -127,7 +128,7 @@ export class Fish implements Boss {
     if (!goal) return;
     if (cheb(f.tile, goal) <= 1) {
       const there = arena.targets().some(t => t.tile.x === goal.x && t.tile.y === goal.y);
-      if (there) this.found = { tile: goal, until: arena.time + 2.5 };
+      if (there) this.found = { tile: goal, until: arena.time + 2.5, by: f };
       else this.lastSeen = null;
       return;
     }
@@ -213,7 +214,12 @@ export class Fish implements Boss {
     const pool = own.length ? own : time - this.outOfReach > 2.5 ? spots : [];
     const to = pool.sort((a, b) => cheb(a, c.tile) - cheb(b, c.tile))[0];
     if (!to) return;
-    const next = own.length ? stepWithin(arena, c.tile, to, q => bushCluster(w, q) === mine) : stepToward(arena, c.tile, to);
+    let next = own.length ? stepWithin(arena, c.tile, to, q => bushCluster(w, q) === mine) : stepToward(arena, c.tile, to);
+    // No way to it through her own cluster: as with no spot in it, she crosses once out of reach long enough.
+    if (!next && own.length && time - this.outOfReach > 2.5) {
+      const far = spots.sort((a, b) => cheb(a, c.tile) - cheb(b, c.tile))[0];
+      next = far ? stepToward(arena, c.tile, far) : null;
+    }
     if (!next) return;
     this.nextStep.set(c, time + STEP);
     arena.move(c, next, STEP);
@@ -330,10 +336,10 @@ export class Fish implements Boss {
     // It peels for the pair: whoever is nearest them, else nearest it.
     const t = this.pairDown ? this.nearest(arena, r) : this.nearest(arena, this.cassi.hidden ? this.issac : this.cassi, r);
     if (!t) {
-      // Hit from a bush it can't see into: its slam lands on whoever stands round its landing, seen or not, as the
-      // game's does, so it slams down where the blow came from.
+      // No one in sight: its slam lands on whoever stands round its landing, seen or not, as the game's does, so it
+      // slams down where the crew last saw a body (or was hit from), waiting out a stun as any stunning blow does.
       const g = this.lastSeen;
-      if (g && time >= this.ready.slam && cheb(r.tile, g) <= 3 && cheb(r.tile, g) >= 1 && !this.leashed(r, time) && this.slam(arena, g)) return;
+      if (g && time >= this.ready.slam && cheb(r.tile, g) <= 3 && cheb(r.tile, g) >= 1 && !this.leashed(r, time) && arena.targets().every(b => fairStun(b, 0.95)) && this.slam(arena, g)) return;
       if (this.leashed(r, time)) this.goHome(arena, r, STEP * 1.15);
       else this.search(arena, r, STEP * 1.15);
       return;

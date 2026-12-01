@@ -59,10 +59,14 @@ export class Telegraphs {
     for (const { t } of this.list) if (t.owner === owner && t.struck === undefined && t.cancelled === undefined) t.cancelled = time;
   }
 
-  /** Whether a pending blow, laid at least `seen` seconds before `time`, will strike `tile`. */
+  /**
+   * Whether a pending blow, laid at least `seen` seconds before `time`, will strike `tile`. A unit spell's is laid
+   * when it locks: until then it follows its body, and threatens no tile.
+   */
   threatens(tile: Point, time: number, seen = 0): boolean {
     for (const { t } of this.list) {
-      if (t.tell || t.struck !== undefined || t.cancelled !== undefined || time - t.from < seen) continue;
+      const laid = t.lockAt ?? t.from;
+      if (t.tell || t.struck !== undefined || t.cancelled !== undefined || time < laid || time - laid < seen) continue;
       if (onTiles(t.tiles, tile)) return true;
     }
     return false;

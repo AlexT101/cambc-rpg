@@ -226,11 +226,12 @@ export class Mite implements Boss {
     const aim = away ? { x: m.tile.x - Math.sign(dx) * 3, y: m.tile.y - Math.sign(dy) * 3 } : { x: m.tile.x - dy * side * 2, y: m.tile.y + dx * side * 2 };
     const to = dashTarget(arena, m.tile, aim);
     if (to) arena.move(m, to, 0.09, true);
-    this.busyUntil = time + 1.3;
-    // Each shot only at a body in reach, as a basic attack is.
+    this.busyUntil = time + 1.5;
+    // Each shot only at a body in reach, as a basic attack is. The reset is a second cast, so it waits for the next
+    // turn (a round after the dash): one cast a turn.
     const shoot = (windup: number) => { const a = this.target(arena); if (a && cheb(m.tile, a.tile) <= RANGE) this.feather(arena, a.tile, DOUBLE, windup); };
     this.later(0.12, () => shoot(0.5), time);
-    this.later(0.55, () => shoot(0.5), time);
+    this.later(0.8, () => shoot(0.5), time);
   }
 
   // ------------------------------------------------------------------ Ryth

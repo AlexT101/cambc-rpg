@@ -33,7 +33,7 @@ import { Arcade } from './minigame/arcade';
 import type { Minigame } from './minigame/types';
 import { FISH_PLAQUE, fishMemento, type Memento } from './rooms/mementos';
 import { BattleCats } from './combat/battlecats';
-import { BUSH_HIDE, bushCluster, cheb, Foe, sees, type Arena, type Boss, type BossBar, type Reveal, type Target } from './combat/boss';
+import { BUSH_HIDE, bushCluster, cheb, Foe, knob, sees, type Arena, type Boss, type BossBar, type Reveal, type Target } from './combat/boss';
 import { abilityDamage } from './combat/damage';
 import { Fish } from './combat/fish';
 import { Mite } from './combat/mite';
@@ -53,10 +53,10 @@ const SHOWCASE_TILES = 13, SHOWCASE_SPEED = 0.33;
 const SIGHT_RADIUS = 7.5;
 const STEP_MS = 200;
 /**
- * Every boss blow on the player's bodies is this much harder than its script's figure: raised 30% once the bosses kept
- * to the game's kits (game ranges, no dashes they don't have, bush sight), which made them easier.
+ * Every boss blow on the player's bodies is this much harder than its script's figure: the fights' difficulty knob
+ * (`?dmg=`), set from playtests.
  */
-const BOSS_DAMAGE = 1.3;
+const BOSS_DAMAGE = knob('dmg', 1.4);
 /** How dark the shadow under a body's feet is. */
 const FOOT_ALPHA = 0.32;
 /** Seconds per breath for creatures standing still. */
@@ -2969,7 +2969,7 @@ export class Game {
       else this.stuns.set(this.player, { orbit: new StunOrbit(this.effectContext), until: this.stunnedUntil });
     }
     // Ren's passive: a blow on him deals 0.2x his Focus back to the body that struck, even as he falls.
-    if (this.sprite === 'ren' && u === this.player && !by.dead && by.kind === 'boss') {
+    if (this.sprite === 'ren' && u === this.player && damage > 0 && !by.dead && by.kind === 'boss') {
       const att = this.foeUnit(this.level, by);
       if (att) this.hitFoe(att, REN_THORNS * STATS.ren.focus, false);
     }

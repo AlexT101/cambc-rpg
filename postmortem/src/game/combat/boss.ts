@@ -1,3 +1,4 @@
+import { DEV } from '../../dev';
 import type { Effect, EffectContext, Origin, Point } from '../effects';
 import type { Entity, World } from '../world';
 import type { Telegraph, Telegraphs } from './telegraph';
@@ -272,11 +273,18 @@ export function dashTarget(arena: Arena, from: Point, aim: Point): Point | null 
 
 export const pickOne = <T>(list: T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
 
+/** A difficulty knob's value: its default, or in the dev server the URL's `?NAME=` (for tuning and playtests). */
+export function knob(name: string, value: number): number {
+  const v = DEV && typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get(name) ?? NaN) : NaN;
+  return Number.isFinite(v) ? v : value;
+}
+
 /**
  * Seconds before a unit spell strikes that its warning stops following its target, ours: in the game a unit spell
  * takes its unit wherever it goes; here it follows the body until then, and stepping aside after it locks dodges it.
+ * A difficulty knob (`?lock=`).
  */
-export const LOCK = 0.5;
+export const LOCK = knob('lock', 0.4);
 
 /** A unit spell's warning on one of the player's bodies, following it until LOCK before the strike, on its tile then. */
 export function unitWarning(arena: Arena, t: Target, windup: number, color: number, owner: Foe, onStrike: (tile: Point) => void): Telegraph {
