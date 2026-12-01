@@ -38,6 +38,7 @@
 .fx-frames .tp-item.focused { border-image: var(--fx-frame-lit) 6 / 6px; box-shadow: none; outline: 2px solid rgba(201, 168, 106, 0.35); outline-offset: 2px; }
 .fx-frames .tp-item.focused::before { animation: fx-bob 0.8s steps(2) infinite; }
 .fx-frames .champ-grid { animation: fx-pop 0.3s steps(5) both; }
+.fx-frames .hotbar.arrive > * { animation: fx-pop 0.3s steps(5) both; }
 .fx-frames .champ { transition: transform 0.1s steps(2); }
 .fx-frames .champ.focused::before { animation: fx-bob 0.8s steps(2) infinite; }
 

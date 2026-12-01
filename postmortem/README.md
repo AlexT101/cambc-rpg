@@ -360,6 +360,8 @@ Code: `ui.ts` (`TOUCH_ONLY`), `App.tsx` (`AwayScreen`), `Game.ts` (`startShowcas
 
 Code: `ui.ts`, `App.tsx`, `styles.css`. All DOM UI scales through `--px` (`UI_SCALE`, or `?ui=`); ability icons snap to whole 16 px cells, and the ability bar and champion menu shrink to fit the window. The title card (opt-in, `?fx=all,title`) opens onto the island on any key, with a pixel-stepped iris that eases out.
 
+**Ability bar** (`Abilities`, `Game.updateAbilityBar`): shown outdoors and in a boss's room (the coliseum, the cave); away in the rooms where nothing fights, and on the start islet until the player first leaves it past Tavi (the land joined to the spawn from her row south), after which it stays for the session. Only the bar and the purse over it go: the abilities still cast. Through the iris or a teleport's beam it keeps what it had until the level has changed behind it, and comes back once the view is open, popping in as the champion menu's cards do (`.hotbar.arrive`).
+
 **Credits** (`Credits`, `.credits`): E at the altar by the spawn pauses the world behind one panel in the touch screen's boxes: "Credits" between rules, "This postmortem was built by AlexT on behalf of team Pantheon." and "Thank you to the Cambridge Battlecode organizers and Kirby for the game assets and inspiration.", the names in gold, over a button lit as a focused place, "Cambridge Battlecode" and an arrow drawn on Silkscreen's pixel grid, opening https://2026a.battlecode.co.uk/ in a new tab (a click, or Enter). E, Space, Tab, Escape or a click outside the panel closes it; C and T wait until it is closed.
 
 ## Effects

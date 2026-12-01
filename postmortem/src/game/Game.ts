@@ -129,6 +129,8 @@ export interface GameCallbacks {
   onPanel?(panel: ArenaPanel | null): void;
   /** Called when the champion's abilities or a cooldown's step change. */
   onAbilities(abilities: AbilityState[]): void;
+  /** Whether the ability bar shows: outdoors and in a boss's room, once the player has walked out past Tavi. */
+  onAbilityBar?(shown: boolean): void;
   /** Called when a monster kills the champion; the game waits, paused, for `respawn`. */
   onDeath(death: Death): void;
   /** The ward is showing what it sees: the HUD steps aside until the view is back with the player. */
@@ -252,6 +254,12 @@ export class Game {
   /** Game time (s) each ability is ready again, by id. */
   private readyAt = new Map<string, number>();
   private shown: { character: string; steps: number[] } | null = null;
+  /** The start islet's land from Tavi's row south, by tile index: the ability bar waits until the player leaves it. */
+  private startIslet = new Set<number>();
+  /** The player has first left the start islet (walked out past Tavi, or arrived anywhere else). */
+  private pastStart = false;
+  /** Whether the HUD's ability bar last showed: unset until the first frame tells it. */
+  private barShown: boolean | null = null;
   /** A cast clicked mid-step, made when the step lands. */
   private queued: { ability: Ability; tile: Point; at?: Point } | null = null;
   /** Marcella's reset: her next basic attack stuns. */
@@ -425,6 +433,7 @@ export class Game {
     const at = params.get('at')?.split(',').map(Number);
     this.tile = at?.length === 2 && this.world.walkable(at[0], at[1]) ? { x: at[0], y: at[1] } : { ...this.world.start };
     this.spawn = { ...this.tile };
+    this.startIslet = this.isletBelowTavi();
     this.player = this.addUnit('prism', this.tile.x, this.tile.y);
     if (params.get('boss') !== '0') this.makeBoss(this.outdoor);
     this.fishSpot = this.fishApproach();
@@ -944,6 +953,7 @@ export class Game {
     this.updateHealth(dt);
     this.updateStuns();
     this.updateAbilityHud();
+    this.updateAbilityBar();
     this.updateMarkers();
     const view = this.viewRect(), outdoors = this.level === this.outdoor;
     if (outdoors) {
@@ -2023,6 +2033,40 @@ export class Game {
     if (shown && shown.character === this.sprite && shown.steps.every((v, i) => v === steps[i])) return;
     this.shown = { character: this.sprite, steps };
     this.callbacks.onAbilities(abilities.map((a, i) => ({ id: a.id, name: a.name, input: a.input, icon: a.icon, step: steps[i] })));
+  }
+
+  /**
+   * The ability bar shows outdoors and in a boss's room (the coliseum, the cave), not in the rooms where nothing
+   * fights, and not at all until the player first leaves the start islet past Tavi. Only the bar: the abilities
+   * still cast. Through the iris or a beam it keeps what it was until the level has changed behind it, and comes
+   * back only once the change is over, so it arrives on an open view.
+   */
+  private updateAbilityBar() {
+    const t = this.tile;
+    if (!this.pastStart && (this.level !== this.outdoor || !this.startIslet.has(t.y * this.outdoor.world.width + t.x))) this.pastStart = true;
+    const wanted = this.pastStart && (this.level === this.outdoor || !!this.level.boss);
+    const change = this.travel ?? this.beaming;
+    const shown = !change || this.barShown === null ? wanted : change.switched && !wanted ? false : this.barShown;
+    if (shown === this.barShown) return;
+    this.barShown = shown;
+    this.callbacks.onAbilityBar?.(shown);
+  }
+
+  /** The land joined to the start at or south of Tavi's row: the islet and its neck up to her. */
+  private isletBelowTavi(): Set<number> {
+    const w = this.outdoor.world, tavi = w.entities.find(e => e.label === 'Tavi'), out = new Set<number>();
+    if (!tavi) return out;
+    const land = (x: number, y: number) => y >= tavi.y && (w.at(x, y) === Tile.Ground || w.at(x, y) === Tile.Bush);
+    const stack = [w.start];
+    out.add(w.start.y * w.width + w.start.x);
+    while (stack.length) {
+      const p = stack.pop()!;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const x = p.x + dx, y = p.y + dy, i = y * w.width + x;
+        if (!out.has(i) && land(x, y)) { out.add(i); stack.push({ x, y }); }
+      }
+    }
+    return out;
   }
 
   // ------------------------------------------------------------------ bosses

@@ -161,9 +161,12 @@ function TeleportMenu({ onPick, onClose }: { onPick: (id: string) => void; onClo
 
 /**
  * One box per ability, styled as the interaction prompt; a grey cover recedes downward in steps over the cooldown.
- * What the champion carries sits over the bar's right end.
+ * What the champion carries sits over the bar's right end. `arrive` pops it all in as the champion menu's cards
+ * pop, once, when it comes back from away.
  */
-function Abilities({ abilities, gems, gold }: { abilities: AbilityState[]; gems: number; gold: number }) {
+function Abilities({ abilities, gems, gold, arrive, onArrived }: {
+  abilities: AbilityState[]; gems: number; gold: number; arrive: boolean; onArrived: () => void;
+}) {
   const { src, cell, columns, rows } = ABILITY_ATLAS, k = ICON_SIZE / cell;
   const bar = useRef<HTMLDivElement>(null);
   const names = abilities.map(a => a.name).join();
@@ -180,9 +183,9 @@ function Abilities({ abilities, gems, gold }: { abilities: AbilityState[]; gems:
     return () => window.removeEventListener('resize', fit);
   }, [names]);
   return (
-    <div className="hotbar" ref={bar}>
+    <div className={arrive ? 'hotbar arrive' : 'hotbar'} ref={bar}>
       {(gems > 0 || gold > 0) && <Purse gems={gems} gold={gold} />}
-      <div className="abilities">
+      <div className="abilities" onAnimationEnd={e => { if (e.target === e.currentTarget) onArrived(); }}>
         {abilities.map(a => (
           <div key={a.id} className={a.step ? 'ability cooling' : 'ability'}>
             <kbd>{a.input}</kbd>
@@ -547,6 +550,9 @@ export default function App() {
   const [choosing, setChoosing] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [abilities, setAbilities] = useState<AbilityState[]>([]);
+  const [abilityBar, setAbilityBar] = useState(false);
+  /** The ability bar has just come back and pops in: kept until its animation has played, even across the HUD stepping aside. */
+  const [arrive, setArrive] = useState(false);
   const [death, setDeath] = useState<Death | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const [gems, setGems] = useState(0);
@@ -583,6 +589,7 @@ export default function App() {
         else { g.setPaused(true, 'dialogue'); setTalking(e); }
       },
       onAbilities: setAbilities,
+      onAbilityBar: on => { setAbilityBar(on); setArrive(on); },
       onDeath: setDeath,
       onReveal: setReveal,
       onBoss: setBossBar,
@@ -641,6 +648,7 @@ export default function App() {
   const retry = useCallback(() => { setDeath(null); game.current?.respawn(); }, []);
   const revealed = useCallback(() => { setReveal(null); game.current?.endReveal(); }, []);
   const act = useCallback((a: string) => game.current?.roomAct(a), []);
+  const arrived = useCallback(() => setArrive(false), []);
   const hud = !TOUCH_ONLY && !status && !talking && !tested && !credits && !choosing && !placing && !title && !death && !reveal && !cutscene;
 
   return (
@@ -651,7 +659,7 @@ export default function App() {
       {status && !title && !TOUCH_ONLY && <div className="loading"><span>{status}</span></div>}
       {prompt && hud && !engaged && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
       {hint && hud && engaged && <div className="prompt low">{hint}</div>}
-      {hud && !engaged && <Abilities abilities={abilities} gems={gems} gold={gold} />}
+      {hud && !engaged && abilityBar && <Abilities abilities={abilities} gems={gems} gold={gold} arrive={arrive} onArrived={arrived} />}
       {hud && bossBar && <BossBarView bar={bossBar} />}
       {hud && engaged && panel && <ArenaPanelView panel={panel} act={act} />}
       {hud && engaged && game.current?.leaveLabel && (
