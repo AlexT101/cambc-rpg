@@ -483,7 +483,7 @@ type Blade = Foliage['blades'][number];
  * with a thud and a gust of leaves. A shine runs over the bronze now and then. All on the ground's art grid.
  */
 export function fishMemento(o: {
-  atlases: Atlases; sorted: Container; shadows: Container; tile: Point; theme: Theme; blades: Blade[]; shake(amount: number): void;
+  atlases: Atlases; sorted: Container; shadows: Container; tile: Point; theme: Theme; blades: Blade[]; claim(b: Blade): void; shake(amount: number): void;
 }): Memento {
   const { tile, theme } = o, GP = B / 25;
   const statue = fishStatue(), carving = statue.carving, H = carving.h;
@@ -619,6 +619,7 @@ export function fishMemento(o: {
       for (const [b, s] of shakes) {
         s.age += dt;
         const e = s.power * Math.exp(-s.age * 2.4);
+        o.claim(b);
         b.sprite.skew.x += e * 0.3 * Math.sin(s.age * 22 + s.phase);
         if (e < 0.01) shakes.delete(b);
       }

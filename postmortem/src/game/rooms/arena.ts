@@ -381,7 +381,9 @@ export function buildArena(ctx: RoomContext): RoomScene {
     lamp.core!.position.set(l.x, l.y);
     spotParts.push({ lamp, lens: l.lens });
   }
-  const bars = new Container();
+  // The health bars, redrawn as each fighter's health moves: a render group of their own, so a redraw rebuilds their
+  // few sprites' draw order rather than the room's (27 times a second in a fight).
+  const bars = new Container({ isRenderGroup: true });
   over.addChild(night.overlay, night.effects, housings, beamLayer, bars);
 
   // ------------------------------------------------ the fights

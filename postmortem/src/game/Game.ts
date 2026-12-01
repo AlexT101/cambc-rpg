@@ -1,5 +1,6 @@
 import { Application, Container, Graphics, GraphicsContext, RenderTexture, Sprite, Texture, TilingSprite, UPDATE_PRIORITY } from 'pixi.js';
 import { fixed, mover, resetDepths, settleDepths } from './zorder';
+import { prewarm, settle as settleLinks } from './prewarm';
 import { Atlases, type Frame } from './atlas';
 import { B, Foliage } from './foliage';
 import { FogOfWar } from './fog';
@@ -220,8 +221,13 @@ export class Game {
   /** Where the teleport to Fish lands: on the walk in from the spawn, just short of waking the crew. */
   private fishSpot: Point | null = null;
   private iris = new Iris(VOID_COLOR);
-  /** Outdoor buildings' own motion. */
-  private buildings: ((time: number, player: Point, view: ViewRect) => void)[] = [];
+  /**
+   * Outdoor buildings' own motion. Each keeps running out of view, so it is just as it would be on coming back, but
+   * what its body and shadow hold is taken out of the scene meanwhile (`away`), and Pixi neither walks nor draws it.
+   * `box` bounds what they can draw: the building's own (`Building`), or else its body's and shadow's bounds as built,
+   * two tiles round for what flies off them.
+   */
+  private buildings: { update: (time: number, player: Point, view: ViewRect) => void; parts: Container[]; box: ViewRect; away: Container[][] | null }[] = [];
   /** The cats asleep by the cave mouth. */
   private strays?: Strays;
   /** The ward on the start's neck, which flies off to show the museum, and how many tiles of its sight it has cleared. */
@@ -367,8 +373,15 @@ export class Game {
     const baked = islands.map((i, n) => params.get('rebake') === null ? loadBakedGround(i, keys[n]) : Promise.resolve(null));
     for (const p of [atlases, shrubs, ...baked]) p.catch(() => {});
 
-    await this.app.init({ resizeTo: window, background: VOID_COLOR, antialias: false, autoDensity: true, resolution: Math.min(2, window.devicePixelRatio) });
+    // Input is the game's own canvas and window listeners; nothing uses Pixi's events. Left on, Pixi would hit-test the
+    // whole stage on every pointer move (0.4-1.4 ms outdoors, thousands of nodes; 0.2 in a room).
+    await this.app.init({
+      resizeTo: window, background: VOID_COLOR, antialias: false, autoDensity: true, resolution: Math.min(2, window.devicePixelRatio),
+      eventFeatures: { move: false, globalMove: false, click: false, wheel: false },
+    });
+    this.app.stage.eventMode = 'none';
     if (this.destroyed) { this.app.destroy(true); return; }
+    prewarm(this.app.renderer);
     this.host.appendChild(this.app.canvas);
 
     this.callbacks.onStatus('Loading sprites…');
@@ -431,6 +444,7 @@ export class Game {
     const onGround = layer(view);
     view.addChild(this.sorted);
     this.foliage = new Foliage(this.world, this.atlases, shrubImage, this.sorted, 3, true);
+    this.foliage.gpu(this.app.renderer);
     // Culled by chunk with the blades: off-view walls out of the layer, so its rebuilds needn't collect them.
     buildWalls(this.world, this.atlases, (wall, x, y) => this.foliage.hold(wall, x, y));
     for (const e of this.world.entities) {
@@ -446,7 +460,16 @@ export class Game {
       this.shadows.addChild(b.shadow);
       this.sorted.addChild(b.body);
       for (const p of b.props ?? []) this.sorted.addChild(p);
-      if (b.update) this.buildings.push(b.update);
+      if (b.update) {
+        const box = b.box ?? { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }, parts = [b.body, b.shadow];
+        if (!b.box) for (const c of parts) {
+          const r = c.getLocalBounds();
+          if (!(r.width > 0 && r.height > 0)) continue;
+          box.x0 = Math.min(box.x0, c.x + r.minX - 2 * B); box.x1 = Math.max(box.x1, c.x + r.maxX + 2 * B);
+          box.y0 = Math.min(box.y0, c.y + r.minY - 2 * B); box.y1 = Math.max(box.y1, c.y + r.maxY + 2 * B);
+        }
+        this.buildings.push({ update: b.update, parts, box, away: null });
+      }
       if (e.marker) { const r = b.body.getLocalBounds(); this.addMarker(e, this.outdoor, { x: (e.x + (e.w ?? 1) / 2) * B, y: b.body.y + r.minY }); }
     }
     this.groupCamps();
@@ -474,6 +497,8 @@ export class Game {
     // The ambient effect brings its own motes, on the art's grid.
     if (!this.fxNames.has('ambient')) this.buildMotes();
     const screen = layer(stage);
+    // Before Pixi first draws the islands, at the next frame (the effects load meanwhile).
+    settleLinks();
     if (fxOn) {
       const layers: FxLayers = { ground: onGround, sorted: this.sorted, over, top, screen };
       this.fx = await createFx(this.fxNames, {
@@ -539,6 +564,9 @@ export class Game {
       this.app.canvas.removeEventListener('pointermove', this.onPointerMove);
       this.app.canvas.removeEventListener('contextmenu', this.onContextMenu);
       window.removeEventListener('pointerup', this.onPointerUp);
+      // What the buildings hold out of view goes with the scene.
+      this.cullBuildings({ x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity });
+      this.foliage?.release();
       this.app.destroy(true, { children: true });
     } catch { /* not initialised yet */ }
   }
@@ -1000,6 +1028,8 @@ export class Game {
   // ------------------------------------------------------------------ frame
 
   private update(dt: number) {
+    // Any shader link still under way at load.
+    settleLinks();
     dt = Math.min(dt, 0.05);
     this.time += dt;
     this.stepPlayer(dt);
@@ -1024,7 +1054,8 @@ export class Game {
       this.clouds.tilePosition.set(Math.round((this.time * 9) / px) * px, Math.round((this.time * 4) / px) * px);
       if (this.ward) this.updateWard();
       this.fog.update(dt, this.time, view);
-      for (const b of this.buildings) b(this.time, this.player, view);
+      for (const b of this.buildings) b.update(this.time, this.player, view);
+      this.cullBuildings(view);
     }
     // Out of every room's sight, a stray that bolted comes home.
     const ov = this.outdoor.visible, ow = this.outdoor.world.width;
@@ -1514,10 +1545,31 @@ export class Game {
     if (this.level !== this.outdoor) return;
     const view = this.viewRect();
     this.foliage.update(this.time, 0, { x: this.player.x, y: this.player.y }, view);
+    this.cullBuildings(view);
     this.fog.update(0, this.time, view);
     const f = { dt: 0, time: this.time, view, scale: this.camera.scale.x, player: { x: this.player.x, y: this.player.y } };
     for (const m of this.fx) if (m.name === 'fogedge') m.update(f);
   };
+
+  /**
+   * Out of view, a building's body and shadow hand their children over to `away`; back in view they take them back
+   * in order, ahead of any the building added meanwhile, so the scene is as if they had never left. The body and
+   * shadow themselves keep their places, so no sorted layer's order moves. A body that is a render group of its own
+   * (the brain in a vat's) is then empty, so Pixi's walk of it each frame costs nothing.
+   */
+  private cullBuildings(view: ViewRect) {
+    for (const b of this.buildings) {
+      const r = b.box, seen = r.x1 > view.x0 && r.x0 < view.x1 && r.y1 > view.y0 && r.y0 < view.y1;
+      if (seen === !b.away) continue;
+      // In order: Pixi's `removeChildren` returns them last first.
+      if (!seen) { b.away = b.parts.map(c => { const kids = [...c.children]; c.removeChildren(); return kids; }); continue; }
+      b.parts.forEach((c, n) => {
+        let i = 0;
+        for (const k of b.away![n]) if (!k.destroyed && !k.parent) c.addChildAt(k, i++);
+      });
+      b.away = null;
+    }
+  }
 
   private viewRect() {
     const s = this.camera.scale.x, { width, height } = this.app.screen;
@@ -2532,7 +2584,7 @@ export class Game {
       at: this.time + PRIZE_AFTER,
       memento: fishMemento({
         atlases: this.atlases, sorted: this.outdoor.sorted, shadows: this.outdoor.shadows, tile: home, theme: w.islandAt(home.x + 0.5, home.y + 0.5).theme,
-        blades: this.foliage.blades, shake: a => { if (this.level === this.outdoor) this.kick = Math.max(this.kick, a); },
+        blades: this.foliage.blades, claim: b => this.foliage.claim(b), shake: a => { if (this.level === this.outdoor) this.kick = Math.max(this.kick, a); },
       }),
     };
   }

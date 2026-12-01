@@ -60,6 +60,7 @@ export function rustle(host: FxHost): FxModule {
       for (const [blade, s] of shakes) {
         s.age += f.dt;
         const e = s.power * Math.exp(-s.age * 3.2);
+        foliage.claim(blade);
         blade.sprite.skew.x += e * 0.32 * Math.sin(s.age * 24 + s.phase);
         if (e < 0.01) shakes.delete(blade);
       }

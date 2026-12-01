@@ -147,9 +147,12 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
 
 /**
  * A building's body (sorted with the sprites), its shadow (on the ground, under them) and any pieces sorted apart from
- * its body, each by its own zIndex (the pond's reeds); `update` runs each frame outdoors, with the player's feet.
+ * its body, each by its own zIndex (the pond's reeds); `update` runs each frame outdoors, with the player's feet and
+ * the view. `box`, where given, holds all its body and shadow ever draw (world pixels); without one, `Game` takes
+ * their bounds as built, two tiles round. Outdoors, while a building with `update` has its box out of view, its body's
+ * and shadow's children are out of the scene (`Game.cullBuildings`); its update runs on regardless.
  */
-type Building = (e: Entity) => { body: Container; shadow: Container; props?: Container[]; update?(time: number, player: Point, view: ViewRect): void };
+type Building = (e: Entity) => { body: Container; shadow: Container; props?: Container[]; box?: ViewRect; update?(time: number, player: Point, view: ViewRect): void };
 /** The world in view (world pixels), as `Game` measures it: what a building's update may skip outside. */
 export interface ViewRect { x0: number; y0: number; x1: number; y1: number }
 

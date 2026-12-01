@@ -1,7 +1,8 @@
-import { Container, Sprite, Texture } from 'pixi.js';
+import { Container, Sprite, Texture, type Renderer } from 'pixi.js';
 import type { Atlases } from './atlas';
 import { hash, mixColor, rng } from './noise';
 import { Sheet } from './sheet';
+import { FIRST_ID, MAX_BLADES, SwayTexture } from './sway';
 import { fixed } from './zorder';
 import { Tile, type Island, type World } from './world';
 
@@ -27,6 +28,11 @@ interface Blade {
   inBush: boolean;
   /** Where the gusts' wave reaches it: (x + 0.6 y) / 9 tiles. */
   waveAt: number;
+  /** With the sway on the GPU, its id there (0 for none), and whether the CPU sways it for now instead. */
+  id: number;
+  onCpu: boolean;
+  /** Something added to its skew since Foliage last swayed it (`claim`). */
+  held: boolean;
 }
 
 /**
@@ -77,6 +83,11 @@ export class Foliage {
   /** With `cull`, other fixed pieces of the layer (walls) by the chunk of their root, culled with the blades. */
   private held = new Map<number, Container[]>();
   private shown = { x0: 0, y0: 0, x1: -1, y1: -1 };
+  /** With the sway on the GPU (`gpu`): its parameters there, and the blades the CPU sways meanwhile. */
+  private swayTexture: SwayTexture | null = null;
+  private onCpu = new Set<Blade>();
+  private renderer: Renderer | null = null;
+  private last = { time: 0, player: { x: -1e9, y: -1e9 }, view: { x0: 0, y0: 0, x1: -1, y1: -1 } };
 
   /**
    * `cull` keeps only the blades in chunks the view reaches in the layer, so a large world's tens of thousands of
@@ -165,7 +176,7 @@ export class Foliage {
         amplitude: (0.025 + rand() * 0.025) * 1.6,
         speed: 0.3 + rand() * 0.4,
         timeOffset: rand() * 20,
-        push: 0, pushDir: 0, inBush, waveAt: (x + y * 0.6) / (B * 9),
+        push: 0, pushDir: 0, inBush, waveAt: (x + y * 0.6) / (B * 9), id: 0, onCpu: false, held: false,
       };
       this.blades.push(blade);
       const chunks = this.chunks;
@@ -215,9 +226,87 @@ export class Foliage {
     }
   }
 
+  /**
+   * With `cull`, hands the blades' sway to the GPU where the renderer can (`sway.ts`): each blade then stays upright
+   * on the CPU, packed once, unless it is pressed or shaken. Before the first frame.
+   */
+  gpu(renderer: Renderer) {
+    if (!this.chunks || this.blades.length > MAX_BLADES || !SwayTexture.supported(renderer)) return;
+    this.renderer = renderer;
+    // A batch's vertices are in its render group's space: the layer's parent's (the level's view), so a root's y there
+    // is its own plus the layer's. Were the layer, or a part of it, a render group of its own, this would be wrong.
+    this.swayTexture = new SwayTexture(renderer, this.blades.map(b => ({ ...b, y: b.y + this.layer.y })));
+    this.blades.forEach((b, i) => { b.id = FIRST_ID + i; this.toGpu(b); });
+  }
+
+  /** With the game: the sway's texture freed, and Pixi's own shader for every batch again. */
+  release() {
+    this.swayTexture?.destroy();
+    this.swayTexture = null;
+  }
+
+  /** The blade's id in its packed quad, which the shader reads; repacked at the next frame. */
+  private setId(b: Blade, id: number) {
+    const s = b.sprite as unknown as { _roundPixels: number; _gpuData: Record<number, { roundPixels: number } | undefined>; onViewUpdate(): void };
+    s._roundPixels = id;
+    const packed = s._gpuData[this.renderer!.uid];
+    if (packed) packed.roundPixels = id;
+    s.onViewUpdate();
+  }
+
+  /** Its push stays as the CPU left it: settled, it leans the blade by nothing to see, and decays on if it comes back. */
+  private toGpu(b: Blade) {
+    b.onCpu = false;
+    b.sprite.skew.x = 0;
+    this.setId(b, b.id);
+  }
+
+  private toCpu(b: Blade) {
+    b.onCpu = true;
+    this.onCpu.add(b);
+    this.setId(b, 0);
+  }
+
+  /**
+   * Before something adds to a blade's skew this frame, after Foliage.update (a rustle, a shiver): with the sway on
+   * the GPU, the CPU takes the blade over, swayed as of this frame, until it has settled.
+   */
+  claim(b: Blade) {
+    if (!this.swayTexture || b.sprite.destroyed) return;
+    b.held = true;
+    if (b.onCpu) return;
+    this.toCpu(b);
+    this.sway(b, this.last.time, 0, this.last.player, this.last.view);
+  }
+
   /** Sway, wind gusts rolling across the island, and blades parting round the player. */
   update(time: number, dt: number, player: { x: number; y: number }, view: { x0: number; y0: number; x1: number; y1: number }) {
     const k = 1 - Math.exp(-dt * 10);
+    if (this.swayTexture) {
+      this.cull(view);
+      this.swayTexture.update(time);
+      this.last = { time, player: { x: player.x, y: player.y }, view };
+      // The blades within reach of the player go to the CPU, to be pressed aside.
+      const x0 = Math.floor((player.x - REACH) / CHUNK), x1 = Math.floor((player.x + REACH) / CHUNK);
+      const y0 = Math.floor((player.y - REACH) / CHUNK), y1 = Math.floor((player.y + REACH) / CHUNK);
+      for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+        for (const b of this.chunks!.get(chunkKey(cx, cy)) ?? []) {
+          if (b.onCpu || b.sprite.destroyed) continue;
+          const dx = b.x - player.x, dy = (b.y - player.y) * 1.4;
+          if (dx < REACH && dx > -REACH && dy < REACH && dy > -REACH && Math.hypot(dx, dy) < REACH) this.toCpu(b);
+        }
+      }
+      for (const b of this.onCpu) {
+        if (b.sprite.destroyed) { this.onCpu.delete(b); continue; }
+        this.sway(b, time, k, player, view);
+        // Back to the GPU once settled: nothing pressing it, its push all but gone (a bush blade's alpha back to 1, as
+        // the CPU sway brings it in a few seconds: below 1 by any amount it packs as 254 of 255), nothing shaking it.
+        const settled = (b.inBush ? 1 - 0.6 * b.push === 1 : Math.abs(b.push) < 1e-4) && !b.held && (b.x - player.x) ** 2 + ((b.y - player.y) * 1.4) ** 2 >= REACH * REACH;
+        b.held = false;
+        if (settled) { this.onCpu.delete(b); this.toGpu(b); }
+      }
+      return;
+    }
     if (this.chunks) {
       this.cull(view);
       const r = this.shown;

@@ -667,8 +667,7 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
         for (const r of recalls) {
           // Hidden by its alpha: toggling `visible` rebuilds the layer's draw order.
           if (u < L.start || u >= L.cancel + L.fade) { r.ring.alpha = 0; continue; }
-          channelRing(r.ring, r.x, r.y, 0.2 * Math.min(1, Math.max(0, (u - L.start - 0.3) / L.tick)), 0xffffff, RECALL_RING, 0.5);
-          r.ring.zIndex = r.z;
+          channelRing(r.ring, r.x, r.y, 0.2 * Math.min(1, Math.max(0, (u - L.start - 0.3) / L.tick)), 0xffffff, RECALL_RING, 0.5, r.z);
           r.ring.alpha = u < L.cancel ? 1 : 1 - (u - L.cancel) / L.fade;
         }
       }

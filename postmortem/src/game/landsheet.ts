@@ -7,7 +7,8 @@ import { ART_RES } from './landmask';
  * draws the coast's thousands of rects twice a frame over all the land in view, where this is one quad.
  *
  * It draws what Pixi's batcher draws for a TilingSprite with the same settings, bit for bit: the same quad, UVs and
- * packed colour, worked out as the batcher works them out, and the same shader arithmetic, times the land's 0 or 1.
+ * packed colour, worked out as the batcher works them out, and the same shader arithmetic, times the land's 0 or 1
+ * (or, with `split`, what two such sheets drew, one of them on the land: see the constructor).
  * Its settings are those of `model`, a TilingSprite that is never drawn: its tiling, size, position (relative to the
  * render group this sheet is in, which it must be a direct child of), tint, alpha and blend mode.
  *
@@ -18,8 +19,16 @@ export class LandSheet extends Mesh<Geometry, Shader> {
   private positions: Float32Array;
   private uvs: Float32Array;
   private color: Uint32Array;
+  /** The quad worked out afresh each frame, uploaded only where it differs from what the buffers hold. */
+  private readonly next = { positions: new Float32Array(8), uvs: new Float32Array(8) };
 
-  constructor(readonly model: TilingSprite, land: LandTexture) {
+  /**
+   * With `split`, an additive sheet draws in one pass what two did: one of alpha `split.land` on the land and one of
+   * `split.all` everywhere (the model's own alpha 1), each rounded to the 8-bit target's levels as its own pass's
+   * blend rounded it, so the sum lands on the same level the two passes left (where the GPU's blend rounds to the
+   * nearest level, as GLES and D3D prefer, and the group's colour is white).
+   */
+  constructor(readonly model: TilingSprite, land: LandTexture, split?: { land: number; all: number }) {
     const texture = model.texture;
     // As the TilingSprite pipe sets it for a batched sheet.
     if (texture.source.style.addressMode !== 'repeat') {
@@ -40,7 +49,7 @@ export class LandSheet extends Mesh<Geometry, Shader> {
       texture,
       shader: new Shader({
         glProgram: landProgram(),
-        resources: { uTexture: texture.source, uLand: land.texture.source, landUniforms: land.uniforms },
+        resources: { uTexture: texture.source, uLand: land.texture.source, landUniforms: land.uniforms, sheetUniforms: new UniformGroup({ uSplit: { value: new Float32Array(split ? [split.land, split.all] : [0, 0]), type: 'vec2<f32>' } }) },
       }),
     });
     this.positions = positions;
@@ -51,7 +60,7 @@ export class LandSheet extends Mesh<Geometry, Shader> {
 
   /** The batcher's quad for `model`: `setPositions`, `setUvs` and `packAttributes` of Pixi 8.23, step for step. */
   private sync() {
-    const s = this.model, texture = s.texture, p = this.positions, uv = this.uvs;
+    const s = this.model, texture = s.texture, p = this.next.positions, uv = this.next.uvs;
     const ax = s.anchor.x, ay = s.anchor.y;
     p[0] = -ax * s.width; p[1] = -ay * s.height;
     p[2] = (1 - ax) * s.width; p[3] = -ay * s.height;
@@ -78,10 +87,13 @@ export class LandSheet extends Mesh<Geometry, Shader> {
       p[i + 1] = g.d * y + g.b * x + g.ty;
     }
     // As a direct child of its render group's root packs its colour (the root's own reaches the shader as the group's).
-    const alpha = s.alpha < 0 ? 0 : s.alpha > 1 ? 1 : s.alpha;
-    this.color.fill(bgr(s.tint) + ((alpha * 255 | 0) << 24));
+    const alpha = s.alpha < 0 ? 0 : s.alpha > 1 ? 1 : s.alpha, color = bgr(s.tint) + ((alpha * 255 | 0) << 24);
     this.blendMode = s.blendMode;
-    for (const name of ['aPosition', 'aUV', 'aColor']) this.geometry.getBuffer(name).update();
+    // Each buffer sent to the GPU only when it changes: a still view (or a hidden level's sheet) sends nothing. What
+    // the GPU holds is always what the arrays hold, which Pixi uploads again after a lost context.
+    if (changed(this.positions, p)) this.geometry.getBuffer('aPosition').update();
+    if (changed(this.uvs, uv)) this.geometry.getBuffer('aUV').update();
+    if (this.color[0] !== (color >>> 0)) { this.color.fill(color); this.geometry.getBuffer('aColor').update(); }
   }
 }
 
@@ -92,11 +104,22 @@ export class LandSheet extends Mesh<Geometry, Shader> {
  * program for), the sheet itself under a stencil of `coast`.
  */
 export function clipToLand(sheet: TilingSprite, land: LandTexture, coast: GraphicsContext, renderer: Renderer): Container[] {
-  const texture = sheet.texture, gl = renderer.type === RendererType.WEBGL ? (renderer as WebGLRenderer) : null;
-  if (gl && texture.textureMatrix.isSimple && (gl.context.supports.nonPowOf2wrapping || texture.source.isPowerOfTwo)) return [new LandSheet(sheet, land)];
+  if (landSheets(sheet.texture, renderer)) return [new LandSheet(sheet, land)];
   const mask = new Graphics(coast);
   sheet.mask = mask;
   return [mask, sheet];
+}
+
+/** Copies `next` into `held` if they differ anywhere, returning whether they did. */
+function changed(held: Float32Array, next: Float32Array) {
+  for (let i = 0; i < held.length; i++) if (held[i] !== next[i]) { held.set(next); return true; }
+  return false;
+}
+
+/** Whether a `LandSheet` can draw a sheet of `texture` here (see `clipToLand`). */
+export function landSheets(texture: Texture, renderer: Renderer) {
+  const gl = renderer.type === RendererType.WEBGL ? (renderer as WebGLRenderer) : null;
+  return !!gl && texture.textureMatrix.isSimple && (gl.context.supports.nonPowOf2wrapping || texture.source.isPowerOfTwo);
 }
 
 const SHARED = new Matrix();
@@ -123,7 +146,8 @@ export function landTexture(solid: Uint8Array, width: number, height: number): L
 
 let program: GlProgram | null = null;
 function landProgram() {
-  // The batcher's vertex and fragment work for one texture, in the same order, then the land's bit.
+  // The batcher's vertex and fragment work for one texture, in the same order, then the land's bit (or the split's
+  // two passes).
   return program ??= GlProgram.from({
     name: 'land-sheet',
     vertex: `in vec2 aPosition;
@@ -157,6 +181,7 @@ uniform highp sampler2D uLand;
 uniform highp vec2 uLandArt;
 uniform highp vec2 uLandTexels;
 uniform highp float uArtPixel;
+uniform vec2 uSplit;
 float land(highp vec2 world) {
   highp vec2 p = floor(world / uArtPixel);
   if (p.x < 0.0 || p.y < 0.0 || p.x >= uLandArt.x || p.y >= uLandArt.y) return 0.0;
@@ -170,7 +195,12 @@ void main(void) {
   vec4 outColor;
   outColor = texture(uTexture, vUV);
   finalColor = outColor * vColor;
-  finalColor *= land(vWorld);
+  float l = land(vWorld);
+  if (uSplit.x + uSplit.y > 0.0) {
+    // Two additive passes, each added to the 8-bit target and rounded there: on land, the land's and everywhere's.
+    vec4 everywhere = floor(finalColor * uSplit.y * 255.0 + 0.5) / 255.0;
+    finalColor = l > 0.5 ? floor(finalColor * uSplit.x * 255.0 + 0.5) / 255.0 + everywhere : everywhere;
+  } else finalColor *= l;
 }`,
   });
 }

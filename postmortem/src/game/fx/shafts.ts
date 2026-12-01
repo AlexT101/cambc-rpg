@@ -1,5 +1,5 @@
 import { TilingSprite } from 'pixi.js';
-import { clipToLand } from '../landsheet';
+import { clipToLand, LandSheet, landSheets } from '../landsheet';
 import { rng } from '../noise';
 import type { FxFrame, FxHost, FxModule } from './index';
 import { bayer, pixelTexture, PX, snap } from './pixel';
@@ -36,7 +36,6 @@ export function shafts(host: FxHost): FxModule {
     }
   });
   texture.source.addressMode = 'repeat';
-  // Two additive copies whose alphas sum to ALPHA over land: one cut to the land, one everywhere.
   const sheet = (alpha: number) => {
     const s = new TilingSprite({ texture, width: 1, height: 1 });
     s.tileScale.set(PX);
@@ -45,19 +44,30 @@ export function shafts(host: FxHost): FxModule {
     s.alpha = alpha;
     return s;
   };
-  const land = sheet(ALPHA * (1 - OVER_VOID)), all = sheet(ALPHA * OVER_VOID);
-  host.layers.over.addChild(...clipToLand(land, host.landTexture, host.coast, host.app.renderer), all);
+  let beams: TilingSprite[];
+  if (landSheets(texture, host.app.renderer)) {
+    // One additive sheet drawing what the two below draw, in one pass: their alphas as Pixi packs them, into a byte.
+    const one = sheet(1), byte = (a: number) => ((a * 255) | 0) / 255;
+    host.layers.over.addChild(new LandSheet(one, host.landTexture, { land: byte(ALPHA * (1 - OVER_VOID)), all: byte(ALPHA * OVER_VOID) }));
+    beams = [one];
+  } else {
+    // Two additive copies whose alphas sum to ALPHA over land: one cut to the land (here under a stencil of the
+    // coast, as on WebGL1 with a texture whose sides aren't powers of two), one everywhere.
+    const land = sheet(ALPHA * (1 - OVER_VOID)), all = sheet(ALPHA * OVER_VOID);
+    host.layers.over.addChild(...clipToLand(land, host.landTexture, host.coast, host.app.renderer), all);
+    beams = [land, all];
+  }
 
   return {
     update(f: FxFrame) {
       const v = f.view;
       const x0 = snap(v.x0), y0 = snap(v.y0);
-      for (const beams of [land, all]) {
-        beams.position.set(x0, y0);
-        beams.width = v.x1 - x0;
-        beams.height = v.y1 - y0;
+      for (const b of beams) {
+        b.position.set(x0, y0);
+        b.width = v.x1 - x0;
+        b.height = v.y1 - y0;
         // World-fixed, drifting east a pixel at a time.
-        beams.tilePosition.set(snap(f.time * 3) - x0, -y0);
+        b.tilePosition.set(snap(f.time * 3) - x0, -y0);
       }
     },
   };

@@ -45,10 +45,11 @@ const drawn = new WeakMap<Graphics, string>();
 /**
  * A channel's clock at a body's feet (x, y in world pixels), ours after the visualiser's channel clocks: a flat ring
  * of art pixels, lit clockwise from the top as `progress` runs from 0 to 1, the rest dim. The ring is one ellipse
- * less a smaller one, so it is as thick all the way round, with no gaps.
+ * less a smaller one, so it is as thick all the way round, with no gaps. Sorted by `z` (its feet's, unless given):
+ * setting a zIndex only to set another moves it among its siblings twice, rebuilding their draw order each frame.
  */
-export function channelRing(g: Graphics, x: number, y: number, progress: number, color: number, size = RING_SIZE, from = 0) {
-  g.zIndex = y;
+export function channelRing(g: Graphics, x: number, y: number, progress: number, color: number, size = RING_SIZE, from = 0, z = y) {
+  g.zIndex = z;
   const ox = Math.round(x / PX) * PX, oy = Math.round(y / PX) * PX, key = `${ox},${oy},${color},${size.w}x${size.h},${from},${channelLit(progress, from, size)}`;
   if (drawn.get(g) === key) return;
   drawn.set(g, key);

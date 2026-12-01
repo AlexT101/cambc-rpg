@@ -1,4 +1,4 @@
-import { BufferImageSource, Container, Sprite, Texture } from 'pixi.js';
+import { BufferImageSource, Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import type { Atlases, Frame } from './atlas';
 import { B } from './foliage';
 import { ART_RES, CLIFF_ROWS, type LandMask } from './landmask';
@@ -324,13 +324,8 @@ export function buildCliffs(world: World, land: LandMask): Container {
     }
   }
 
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(W, H);
   // Drips and vines below a cliff take the theme of the cliff above them.
-  const above = new Uint8Array(W), data = img.data;
+  const above = new Uint8Array(W), data = new Uint8Array(W * H * 4);
   for (let y = 0; y < H; y++) for (let x = rowLo[y], i = y * W + x; x <= rowHi[y]; x++, i++) {
     if (!mat[i]) continue;
     if (own[i] !== UNOWNED) above[x] = own[i];
@@ -339,12 +334,12 @@ export function buildCliffs(world: World, land: LandMask): Container {
     data[i * 4] = (c >> 16) & 255; data[i * 4 + 1] = (c >> 8) & 255; data[i * 4 + 2] = c & 255;
     data[i * 4 + 3] = 255;
   }
-  ctx.putImageData(img, 0, 0);
-  const texture = Texture.from(canvas);
-  texture.source.scaleMode = 'nearest';
-  const cliffs = new Sprite(texture);
+  const cliffs = rasterPieces(data, W, H, CLIFF_CELL, rowLo, rowHi);
   cliffs.scale.set(B / R);
   layer.addChild(cliffs);
+  // Never changing, the cliffs and their shadow draw from instructions built once, rather than adding their pieces to
+  // every rebuild of the level's draw order.
+  layer.isRenderGroup = true;
   return layer;
 }
 
@@ -387,6 +382,75 @@ function shadowRects(data: Uint8ClampedArray, W: number, H: number, cell: number
     rects = out;
   }
   return rects;
+}
+
+/** The cells the cliffs' raster is cut on, in texels: small enough that a piece is mostly cliff. */
+const CLIFF_CELL = 64;
+
+/**
+ * A W x H RGBA raster of opaque and empty texels (opaque only from `rowLo` to `rowHi` in each row) as sprites on one
+ * texture, laid out in texels. The raster is cut on a grid of `cell`-texel cells; each cell holding an opaque texel is
+ * cropped to their bounds and packed on shelves into a sheet whose sides are powers of two, bordered by the texels
+ * round it in the raster (clamped at the raster's edges, as a texture is sampled), so a sample at a piece's very edge
+ * reads what the whole raster held there. The islands' cliffs, 5250 by 3175 texels whole (past the 4096 some GPUs
+ * allow, and 67 MB on the GPU), pack into 554 pieces on a 1024-square sheet (4 MB). Each piece sits on the raster's
+ * texel grid, abutting its neighbours, and is sampled unfiltered, so the pieces draw what the raster drew; only at
+ * zooms that aren't whole may a device pixel whose centre falls exactly on a seam take the texel on its other side.
+ */
+function rasterPieces(data: Uint8Array, W: number, H: number, cell: number, rowLo: Int32Array, rowHi: Int32Array): Container {
+  // Each cell's bounds, found over each row's span of texels that may be opaque (`rowLo` to `rowHi`).
+  const CW = Math.ceil(W / cell), CH = Math.ceil(H / cell), bounds = new Int32Array(CW * CH * 4);
+  for (let c = 0; c < CW * CH; c++) bounds.set([W, H, -1, -1], c * 4);
+  for (let y = 0; y < H; y++) for (let x = rowLo[y]; x <= rowHi[y]; x++) {
+    if (!data[(y * W + x) * 4 + 3]) continue;
+    const b = (Math.floor(y / cell) * CW + Math.floor(x / cell)) * 4;
+    if (x < bounds[b]) bounds[b] = x;
+    if (y < bounds[b + 1]) bounds[b + 1] = y;
+    if (x > bounds[b + 2]) bounds[b + 2] = x;
+    bounds[b + 3] = y;
+  }
+  const pieces: { x0: number; y0: number; w: number; h: number; sx: number; sy: number }[] = [];
+  for (let b = 0; b < bounds.length; b += 4) {
+    const [x0, y0, x1, y1] = bounds.subarray(b, b + 4);
+    if (x1 >= 0) pieces.push({ x0, y0, w: x1 - x0 + 1, h: y1 - y0 + 1, sx: 0, sy: 0 });
+  }
+  const layer = new Container();
+  if (!pieces.length) return layer;
+  // Shelves, tallest first, each piece with its border; widened until the shelves stand no taller than twice across.
+  const order = pieces.map((_, i) => i).sort((a, b) => pieces[b].h - pieces[a].h || a - b);
+  const area = pieces.reduce((a, p) => a + (p.w + 2) * (p.h + 2), 0);
+  let SW = 2 ** Math.ceil(Math.log2(Math.max(cell + 2, Math.sqrt(area)))), SH = 0;
+  for (;;) {
+    let x = 0, y = 0, shelf = 0;
+    for (const k of order) {
+      const p = pieces[k];
+      if (x + p.w + 2 > SW) { y += shelf; x = 0; shelf = 0; }
+      p.sx = x + 1;
+      p.sy = y + 1;
+      x += p.w + 2;
+      shelf = Math.max(shelf, p.h + 2);
+    }
+    SH = y + shelf;
+    if (SH <= SW * 2) break;
+    SW *= 2;
+  }
+  SH = 2 ** Math.ceil(Math.log2(SH));
+  if (SW > 4096 || SH > 4096) console.warn(`cliff sheet ${SW}x${SH} is past the 4096 some GPUs allow: cut larger cells`);
+  const sheet = new Uint8Array(SW * SH * 4);
+  for (const p of pieces) for (let j = -1; j <= p.h; j++) {
+    const ry = Math.min(H - 1, Math.max(0, p.y0 + j)), row = (p.sy + j) * SW;
+    for (let i = -1; i <= p.w; i++) {
+      const rx = Math.min(W - 1, Math.max(0, p.x0 + i)), from = (ry * W + rx) * 4, to = (row + p.sx + i) * 4;
+      sheet[to] = data[from]; sheet[to + 1] = data[from + 1]; sheet[to + 2] = data[from + 2]; sheet[to + 3] = data[from + 3];
+    }
+  }
+  const source = new BufferImageSource({ resource: sheet, width: SW, height: SH, scaleMode: 'nearest', format: 'rgba8unorm' });
+  for (const p of pieces) {
+    const sprite = new Sprite(new Texture({ source, frame: new Rectangle(p.sx, p.sy, p.w, p.h) }));
+    sprite.position.set(p.x0, p.y0);
+    layer.addChild(sprite);
+  }
+  return layer;
 }
 
 /**

@@ -3,9 +3,10 @@ import { B } from '../foliage';
 import { glowTexture } from '../fx/pixel';
 import { hash, mixColor, valueNoise } from '../noise';
 import { canvasTexture, Raster } from '../pixelart';
-import type { Entity } from '../world';
+import type { Entity, Point } from '../world';
 import { BRONZE, DARK, GOLD, MARBLE, TERRA } from './amphitheatre';
 import { AMBER, arc, GREEN, IRON } from './apparatus';
+import type { ViewRect } from './index';
 import { castShadow } from './mementos';
 import { placeX } from './props';
 
@@ -545,7 +546,11 @@ let art: Art | undefined;
 
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
-/** A trace on the panel's screen: the brain's waves, swept on by a bright head, older columns fading. */
+/**
+ * A trace on the panel's screen: the brain's waves, swept on by a bright head, older columns fading. `advance` steps
+ * the trace every frame; `paint` draws it, only when it has moved since the last paint: the image is the trace's
+ * alone, so painting it late (once the screen comes into view) draws what painting every step would have.
+ */
 class Scope {
   readonly texture: Texture;
   private readonly canvas: HTMLCanvasElement;
@@ -553,6 +558,8 @@ class Scope {
   private readonly img: ImageData;
   private readonly trace: number[];
   private head = -1;
+  /** The head when last painted. */
+  private painted = -1;
   constructor(readonly w: number, readonly h: number) {
     this.canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
     this.ctx = this.canvas.getContext('2d')!;
@@ -561,7 +568,7 @@ class Scope {
     this.trace = new Array(w).fill(Math.floor(h / 2));
   }
   /** Sweeps to column `t` (in columns since the start); `spike` jolts the wave. */
-  update(t: number, spike: number) {
+  advance(t: number, spike: number) {
     const col = Math.floor(t);
     if (col === this.head) return;
     for (let c = Math.max(this.head + 1, col - this.w); c <= col; c++) {
@@ -570,6 +577,12 @@ class Scope {
       this.trace[((c % this.w) + this.w) % this.w] = Math.max(0, Math.min(this.h - 1, Math.round(mid + wave + beat - spike * (c % 2 ? 2.5 : -2.5))));
     }
     this.head = col;
+  }
+  /** Draws the trace as it stands, if it has moved since last drawn. */
+  paint() {
+    const col = this.head;
+    if (col === this.painted) return;
+    this.painted = col;
     this.img.data.fill(0);
     const put = (x: number, y: number, c: number) => {
       const i = (y * this.w + x) * 4;
@@ -592,7 +605,7 @@ class Scope {
  * breathing; and now and then an arc climbing the spark gap's horns to break in a spray of sparks (the brain's nodes
  * flaring with it), or a spit from a loose plug.
  */
-export function brainVat(e: Entity): { body: Container; shadow: Container; update(time: number): void } {
+export function brainVat(e: Entity): { body: Container; shadow: Container; box: ViewRect; update(time: number, player: Point, view: ViewRect): void } {
   if (!art) {
     const vat = paintVat(), brains = brainFrames(), cast = castShadow(vat.body, H - 1, { sun: 1.5, east: 0.85, north: 0.8, alpha: 62 });
     const arcs = vat.horns.slice(1).map(([wx, y]) => {
@@ -656,6 +669,14 @@ export function brainVat(e: Entity): { body: Container; shadow: Container; updat
   body.position.set(e.x * B, e.y * B);
   shadow.position.set(e.x * B, e.y * B);
   body.zIndex = (e.y + (e.h ?? 2)) * B - 1;
+  // Where the vat draws, world pixels: its art and shadow, and two tiles round them for the sparks, which fly up to
+  // about 38 art pixels (49 world pixels) from the horns.
+  const box = (() => {
+    const a = body.getLocalBounds(), s = shadow.getLocalBounds(), m = 2 * B;
+    return { x0: e.x * B + Math.min(a.minX, s.minX) - m, y0: e.y * B + Math.min(a.minY, s.minY) - m, x1: e.x * B + Math.max(a.maxX, s.maxX) + m, y1: e.y * B + Math.max(a.maxY, s.maxY) + m };
+  })();
+  // The panel's screen, world pixels.
+  const screen = { x0: e.x * B + (ox + v.screen.x) * K, y0: e.y * B + (oy + v.screen.y) * K, x1: e.x * B + (ox + v.screen.x + v.screen.w) * K, y1: e.y * B + (oy + v.screen.y + v.screen.h) * K };
 
   interface Bubble { s: Sprite; x: number; y: number; vy: number; phase: number; sliding: boolean }
   interface Spark { s: Sprite; x: number; y: number; vx: number; vy: number; age: number; life: number }
@@ -678,8 +699,8 @@ export function brainVat(e: Entity): { body: Container; shadow: Container; updat
   let last = -1, nextBubble = 0, nextBrainBubble = 2, nextLadder = 3 + Math.random() * 4, ladderAt = -1, nextSpit = 9 + Math.random() * 8, surge = 0;
   const LADDER = 0.9, bubbler = { x: CX + BUBBLER.dx, y: floorRow(BUBBLER.dx, BUBBLER.d) - 1 };
   return {
-    body, shadow,
-    update(time) {
+    body, shadow, box,
+    update(time, _player, view) {
       const dt = last < 0 ? 0 : Math.min(0.1, time - last);
       last = time;
       // The bob: eased, a pixel at a time; the gear turning with it.
@@ -719,7 +740,9 @@ export function brainVat(e: Entity): { body: Container; shadow: Container; updat
         at(b.s, Math.round(b.x + (b.sliding ? 0 : Math.sin(time * 3.1 + b.phase) * 0.7)), Math.round(b.y));
       }
 
-      scope.update(time * 11, surge);
+      scope.advance(time * 11, surge);
+      // Its image is only sent to the GPU while it can be seen.
+      if (view.x1 > screen.x0 && view.x0 < screen.x1 && view.y1 > screen.y0 && view.y0 < screen.y1) scope.paint();
       const beat = Math.floor(time * 11) % 13 < 2;
       const want = [beat ? 1 : 0.15, Math.sin(time * 2.7) > 0.2 ? 1 : 0, hash(Math.floor(time * 2.3), 2, 431) > 0.45 ? 0.9 : 0, Math.min(1, surge * 2)];
       lamps.forEach((l, i) => { l.level += (want[i] - l.level) * Math.min(1, dt * 14); l.s.alpha = l.level; });
