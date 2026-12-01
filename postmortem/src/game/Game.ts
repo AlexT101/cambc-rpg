@@ -38,6 +38,7 @@ import { channelRing } from './combat/visuals';
 import { Beam, BEAM_IN, BEAM_OUT, type BeamPose } from './teleport';
 import { Strays } from './strays';
 import { Tour } from './tour';
+import { Ward } from './ward';
 import { DEV } from '../dev';
 
 const VOID_COLOR = 0x0d0e12;
@@ -83,6 +84,8 @@ const MIN_ZOOM = 0.4, MAX_ZOOM = 1.6;
 const FIGHT_ZOOM = 0.62;
 /** Seconds the view takes to glide out to a minigame's framing, and back. */
 const FRAME_GLIDE = 1.1;
+/** How fast the camera closes on where it heads, a second: the share left after t seconds is exp(-FOLLOW t). */
+const FOLLOW = 7;
 /** Seconds with no boss body in sight that end a fight. */
 const FIGHT_LOST = 5;
 /**
@@ -101,6 +104,8 @@ const ENEMY_COLOR = 0xe8534f;
 const FISH_MARGIN = 2, FISH_WAKE = 7;
 /** Tiles round a teleport's landing whose fog opens at once, taking in the beam's column. */
 const ARRIVAL_SIGHT = 4.5;
+/** Tiles the view shows across its shorter side, out over the ward's 13x13 sight: a tile round it. */
+const WARD_VIEW = 15;
 
 export interface GameCallbacks {
   /** A boss's draft-style reveal: the game waits, paused, for `endReveal`. */
@@ -126,6 +131,8 @@ export interface GameCallbacks {
   onAbilities(abilities: AbilityState[]): void;
   /** Called when a monster kills the champion; the game waits, paused, for `respawn`. */
   onDeath(death: Death): void;
+  /** The ward is showing what it sees: the HUD steps aside until the view is back with the player. */
+  onCutscene?(on: boolean): void;
 }
 
 /** "{champion} was {verb} by a {monster}." `plural` for Cassi & Issac. */
@@ -208,6 +215,9 @@ export class Game {
   private buildings: ((time: number) => void)[] = [];
   /** The cats asleep by the cave mouth. */
   private strays?: Strays;
+  /** The ward on the start's neck, which flies off to show the museum, and how many tiles of its sight it has cleared. */
+  private ward?: Ward;
+  private wardSeen = 0;
   private player!: Unit;
   private zoom = 1;
   private cam = { x: 0, y: 0 };
@@ -389,7 +399,7 @@ export class Game {
     this.foliage = new Foliage(this.world, this.atlases, shrubImage, this.sorted, 3, true);
     for (const e of this.world.entities) {
       const building = BUILDINGS[e.sprite];
-      if (e.sprite === 'stray') continue;
+      if (e.sprite === 'stray' || e.ward) continue;
       if (!building) {
         const u = this.addUnit(e.sprite, e.x, e.y, e.flip, e);
         this.units.push(u);
@@ -407,6 +417,11 @@ export class Game {
     if (den) this.strays = new Strays(this.world, this.world.entities.filter(e => e.sprite === 'stray'), den, this.sorted, this.shadows, () => {
       if (this.player && this.level === this.outdoor) this.updatePrompt();
     });
+    const ward = this.world.entities.find(e => e.ward);
+    if (ward) {
+      this.ward = new Ward(this.world, this.atlases, ward, this.sorted, this.shadows, this.bars);
+      if (ward.marker) this.addMarker(ward, this.outdoor, this.ward.head());
+    }
     const at = params.get('at')?.split(',').map(Number);
     this.tile = at?.length === 2 && this.world.walkable(at[0], at[1]) ? { x: at[0], y: at[1] } : { ...this.world.start };
     this.spawn = { ...this.tile };
@@ -497,8 +512,11 @@ export class Game {
 
   /** What the room presented was closed. */
   dismissed() { this.level.room?.dismissed?.(); }
-  /** An entity's dialogue was closed: a room may follow it up. */
-  talked(e: Entity) { this.level.room?.talked?.(e); }
+  /** An entity's dialogue was closed: a room may follow it up, and the ward's brings the view back. */
+  talked(e: Entity) {
+    if (this.ward?.owns(e)) this.ward.dismiss(this.time);
+    this.level.room?.talked?.(e);
+  }
   /** A choice in a room's panel over the game: the fight pit's bet, its next fight, or leaving it. */
   roomAct(action: string) { this.level.room?.act?.(action); }
   /** The label of the button that steps back from the room's minigame, while at it, if the room has one. */
@@ -830,6 +848,7 @@ export class Game {
       this.markers.get(this.prompt)?.dismiss(this.time);
       if (this.prompt.door) this.travelTo(this.roomEntry(this.prompt.door));
       else if (this.level === this.outdoor && this.strays?.owns(this.prompt)) this.strays.pet(this.prompt, this.time);
+      else if (this.level === this.outdoor && this.ward?.owns(this.prompt) && this.ward.waiting) this.launchWard();
       else if (!this.level.room?.use?.(this.prompt)) this.callbacks.onInteract(this.prompt);
       return;
     }
@@ -932,6 +951,7 @@ export class Game {
       // Whole art pixels, so the clouds' steps stay on the ground's grid as they drift.
       const px = B / ART_RES;
       this.clouds.tilePosition.set(Math.round((this.time * 9) / px) * px, Math.round((this.time * 4) / px) * px);
+      if (this.ward) this.updateWard();
       this.fog.update(dt, this.time, view);
       for (const b of this.buildings) b(this.time);
     }
@@ -1281,6 +1301,9 @@ export class Game {
     const c = this.level.room?.camera, foe = this.focus();
     // In a fight the view holds the boss too, over the middle of the two.
     if (foe) { const w = foe.weight ?? 0.5; px += (foe.x - px) * w; py += (foe.y - B * 0.4 - py) * w; }
+    // While the ward shows, the view holds on it, leading it as it flies by as much as the camera's easing trails.
+    const shot = this.wardShot();
+    if (shot) { px = lerp(px, shot.x + shot.vx / FOLLOW, shot.hold); py = lerp(py, shot.y + shot.vy / FOLLOW, shot.hold); }
     if (!c) return { x: px, y: py };
     const { width, height } = this.app.screen, scale = this.viewScale();
     const hw = width / 2 / scale, hh = height / 2 / scale, b = c.bounds, h = c.hold;
@@ -1323,8 +1346,14 @@ export class Game {
   private viewScale() {
     const { width, height } = this.app.screen;
     if (this.tour) return Math.min(width, height) / (SHOWCASE_TILES * B);
-    return (height / (VIEW_TILES * B)) * this.zoom * this.fightZoom * this.roomZoom;
+    const scale = (height / (VIEW_TILES * B)) * this.zoom * this.fightZoom * this.roomZoom, out = this.wardShot()?.out ?? 0;
+    // Out over the ward's sight, by its logarithm as a minigame's framing glides, unless the view already shows it.
+    const fit = Math.min(width, height) / (WARD_VIEW * B);
+    return out > 0 && fit < scale ? Math.exp(lerp(Math.log(scale), Math.log(fit), out)) : scale;
   }
+
+  /** What the ward, showing, has the camera frame (`Ward.shot`); outdoors only. */
+  private wardShot() { return this.level === this.outdoor ? this.ward?.shot(this.time) ?? null : null; }
 
   private updateCamera(dt: number) {
     // A fight eases the view out until both the player and the boss fit, with room round them.
@@ -1341,7 +1370,7 @@ export class Game {
     // A room's zoom for the player's place eases at the centre's own rate, so the two move as one. Its last sliver
     // (under half a pixel at the screen's edge) lands at once: against a centre rounded to whole pixels, an easing
     // tail that small only flickers the edges by a pixel.
-    const k = 1 - Math.exp(-dt * 7), zoomTo = this.roomView()?.zoom ?? 1;
+    const k = 1 - Math.exp(-dt * FOLLOW), zoomTo = this.roomView()?.zoom ?? 1;
     this.roomZoom = Math.abs(zoomTo - this.roomZoom) * height < 1 ? zoomTo : this.roomZoom + (zoomTo - this.roomZoom) * k;
     const target = this.cameraTarget();
     this.cam.x += (target.x - this.cam.x) * k;
@@ -2310,8 +2339,31 @@ export class Game {
       this.visible[i] = 1;
       this.level.explored[i] = 1;
     });
+    // The ward's sight is the player's too, as far as its fog has cleared.
+    if (this.level === this.outdoor && this.ward) {
+      const s = this.ward.sight;
+      for (let k = 0; k < this.wardSeen; k++) this.visible[s[k]] = this.level.explored[s[k]] = 1;
+    }
     // A room with sight has no fog to draw: walls only hide what can be targeted.
     if (this.level.fog) this.fog.retarget(this.level.explored, this.fogEnabled, snap);
+  }
+
+  // ------------------------------------------------------------------ the ward
+
+  /** Sends the ward off to its spot by the museum; play waits while it shows what it sees. */
+  private launchWard() {
+    this.ward!.launch(this.time);
+    this.setPaused(true, 'ward');
+    this.updatePrompt();
+    this.callbacks.onCutscene?.(true);
+  }
+
+  /** The ward's flight and show: its sight opens the fog as it clears, and it speaks once nothing else holds the screen. */
+  private updateWard() {
+    const w = this.ward!, event = w.update(this.time, this.pauses.size === 1 && this.pauses.has('ward'));
+    if (w.seen !== this.wardSeen) { this.wardSeen = w.seen; this.updateFov(); }
+    if (event === 'talk') this.callbacks.onInteract(w.entity);
+    else if (event === 'done') { this.setPaused(false, 'ward'); this.callbacks.onCutscene?.(false); }
   }
 
   // ------------------------------------------------------------------ ambience

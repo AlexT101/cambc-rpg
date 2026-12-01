@@ -26,7 +26,12 @@ export interface Entity {
   credits?: boolean;
   /** A stray cat's coat (`strays-art.ts`' `COATS`). */
   coat?: string;
+  /** The ward's (`ward.ts`): the tile its first E sends it flying to. */
+  ward?: Point;
 }
+
+/** A ward's sight, as the game's: a 13x13 square round its tile. */
+export const WARD_SIGHT = 6;
 
 /** A tile in a level: `outdoor` or a room's name. */
 export interface Portal { level: string; x: number; y: number; facing?: number }
@@ -217,6 +222,17 @@ export function generateWorld(seed = 7, themes: Theme[] = [MEADOW, BARREN, SNOW,
   // cave's door prompts. Placed last, so nothing laid out before them moves.
   const cave = w.entities.find(e => e.sprite === 'cave')!, { place } = builder(w);
   for (const [coat, dx, dy, flip] of STRAYS) place('stray', cave.x + dx, cave.y + dy, { label: 'Pet Cat', coat, flip });
+  // A ward in the middle of the neck, four rows past Tavi, so the way to the heartland passes it, well clear of the
+  // spawn. It flies to the meadow south-east of the museum, where its sight's north-west corner just takes the museum in, with the row behind it that its roof rises
+  // over. Placed last, so nothing laid out before it moves.
+  const museum = w.entities.find(e => e.sprite === 'museum')!;
+  place('ward', w.start.x, w.start.y - 14, {
+    label: 'Ward', marker: true, ward: { x: museum.x + WARD_SIGHT, y: museum.y - 1 + WARD_SIGHT },
+    lines: [
+      'Wards see a 13x13 square around them, and they never expire.',
+      "This one has found the museum. It'll keep watch over it from here.",
+    ],
+  });
   return w;
 }
 

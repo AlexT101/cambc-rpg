@@ -556,6 +556,7 @@ export default function App() {
   const [hint, setHint] = useState<string | null>(null);
   const [tested, setTested] = useState<Change | null>(null);
   const [credits, setCredits] = useState(false);
+  const [cutscene, setCutscene] = useState(false);
   const [panel, setPanel] = useState<ArenaPanel | null>(null);
   const [banner, setBanner] = useState<{ title: string; subtitle?: string; victory?: boolean; n: number } | null>(null);
   useEffect(() => {
@@ -591,6 +592,7 @@ export default function App() {
       onHint: setHint,
       onPresent: c => { g.setPaused(true, 'lab'); setTested(c); },
       onPanel: setPanel,
+      onCutscene: setCutscene,
       onBanner: (title, subtitle, victory) => setBanner(b => ({ title, subtitle, victory, n: (b?.n ?? 0) + 1 })),
     }, { showcase: TOUCH_ONLY });
     game.current = g;
@@ -639,7 +641,7 @@ export default function App() {
   const retry = useCallback(() => { setDeath(null); game.current?.respawn(); }, []);
   const revealed = useCallback(() => { setReveal(null); game.current?.endReveal(); }, []);
   const act = useCallback((a: string) => game.current?.roomAct(a), []);
-  const hud = !TOUCH_ONLY && !status && !talking && !tested && !credits && !choosing && !placing && !title && !death && !reveal;
+  const hud = !TOUCH_ONLY && !status && !talking && !tested && !credits && !choosing && !placing && !title && !death && !reveal && !cutscene;
 
   return (
     <>

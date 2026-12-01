@@ -16,7 +16,7 @@ const SWELL = 0.25;
 const opaque = new WeakMap<object, Uint8ClampedArray>();
 
 /** The frame's atlas pixels, read once per atlas. */
-function atlasPixels(frame: Frame) {
+export function atlasPixels(frame: Frame) {
   const source = frame.texture.source;
   let pixels = opaque.get(source);
   if (!pixels) {
