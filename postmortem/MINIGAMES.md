@@ -13,7 +13,7 @@ All five games and the arcade room run from one checkout of `pm-arcade` (worktre
 | [The arcade](#the-arcade) | The room, its house and door, the scoreboard | | `903540d4` | `pm-arcade-room` | (scaffold `9cdd5747`) | `?room=arcade` |
 | [Deep Mine](#deep-mine) | Kept; second round done | generated | `cb72704b` | `pm-mine-2` | `pm-mine` | `?room=mine` |
 | [Hedge Garden](#hedge-garden) | Kept; second round done | 2 | `d713ead7` | `pm-hedge-2` | `pm-hedge` | `?room=hedge` |
-| [Dash Gauntlet](#dash-gauntlet) | Kept; second round done | 2 | `61441a27` | `pm-dash-2` | `pm-dash` | `?room=dash` |
+| [Dash Gauntlet](#dash-gauntlet) | Kept; second round done | 5 | `61441a27` | `pm-dash-2` | `pm-dash` | `?room=dash` |
 | [Mirror Hall](#mirror-hall) | Kept; second round done | 5 | `6b2c2f4a` | `pm-mirror-2` | `pm-mirror` | `?room=mirror` |
 | [Tactics Table](#tactics-table) | Kept; second round done | 5 | `31621efd` | `pm-tactics-2` | `pm-tactics` | `?room=tactics` |
 | [Monster Pit](#monster-pit-scrapped) | **Scrapped** (the Deep Mine was preferred) | | | | `pm-pit` | `?room=pit` (on `pm-pit` only) |
@@ -231,19 +231,23 @@ A time trial as Vendetta over floor islands and holes. The dash crosses holes bu
 
 **Direction (user):**
 - Kept; one new level.
+- **Three more levels** (3 to 5), each round one idea the first two don't need: waiting for a cluster to regrow, walls in the void, and a fork and a long chain that combine them.
 - **Decided: falling.** A dash lands exactly where it is aimed, and one aimed at a hole drops Vendetta in, which fails the run. The user approved the small opt-in change to the dash in `Game.ts` this needs (below).
 
 **The game** (`rooms/dash.ts` is the room; `rooms/dash-levels.ts` holds the courses, shared with the checker; `Game.ts` runs the clusters and the falling dash through the interface's `breakables`):
 
 | Part | What it does now |
 | --- | --- |
-| Levels | Two (`DASH_LEVELS`), all laid in the room's one world, one band each with 16 rows of void between them. `start()` places Vendetta in the band of `arcade.level()`, and the view frames only that band. |
+| Levels | Five (`DASH_LEVELS`), all laid in the room's one world, one band each with 16 rows of void between them. `start()` places Vendetta in the band of `arcade.level()`, and the view frames only that band. |
 | Level 1, the rhythm | 50×13. A wall to dash round, a risky line of stepping stones against a longer safe walk, and two landing pads of which only one lines up the next dash. The stones are now diagonal and straight hops, so they can be dashed with the keys alone, and 4–6 of the 8 keyed aims from each one fall. The risky line saves about 2 s on the solver's route (15.3 s against 17.4 s), so gold needs it. |
 | Level 2, clusters in the way | 44×10. Clusters stand in the path rather than at the gaps. The start island's cluster is behind the start pad, so its dash is carried to the gap. A cluster plugs a one-tile causeway: breaking it opens the way and readies a dash, which the next island, with no cluster of its own, needs for its far gap. Then a slalom of stones in the void, a pedestal on each diagonal of each stone. A diagonal dash's path has only one middle tile, so only the pedestal on the way to the next stone opens its lane. The straight lane between them leads to a hole. Level 1 never needs either the carry or the choice. |
+| Level 3, the wait | 42×12. A pedestal between an island and a two-tile ledge is the only cluster in reach of either, so after the dash to the ledge Vendetta waits out its regrowth and breaks it again. Past it the next pedestal also serves two shores: wait for it a second time, or take two stones with pedestals of their own (5 of 8 keyed aims fall from the first). The stones save about 2 s, so gold needs them. Levels 1 and 2 never need a cluster twice. |
+| Level 4, the slots | 41×11. A chain of five single stones over the void, a short wall in the gap beside each, so a dash leaves a stone only through the slot its wall leaves. A pedestal stands in most slots: breaking it opens the slot and readies the dash. One slot is open, and the stone before it has a pedestal beside it instead. A straight aim can bend through a slot onto a hole, and 2 to 5 of the 8 keyed aims fall from each stone. Levels 1 and 2 have no walls in the void. |
+| Level 5, the gauntlet | 45×12. A fork from the start. The high road is a slalom of five stones, a pedestal on each lane's middle tile, 5 or 6 of 8 keyed aims falling from each. The low road is an island and a ledge sharing a pedestal, with a wait as in level 3. The solver takes the high road at 0.5 s a hit and a dash, and the low road at 0.8 s. Both meet on a large island, then a chain of six stones leads to the goal, the first four fenced as in level 4 and the last two open, with 3 to 6 of 8 aims falling. |
 | Dash | Lands exactly on the tile aimed at: two tiles the held way, or the clicked tile, pulled in along the line to the dash's reach. Over a hole, Vendetta sinks and, a second later, the game-over overlay reads "Fell!" with the time. Aimed at a wall, a cluster or a tile no path reaches, it fails and stays ready. |
 | Walking | The room's `step`: a held diagonal toward a hole stays put rather than sliding along the edge, and a straight step waits 70 ms after a fresh walking key for a second key that makes it a diagonal. Without these, holding W+D at an edge walked north first and the dash left from the wrong tile. |
 | Clusters | Break in one hit and regrow after 3 s. A live cluster blocks a dash's path. |
-| Clock | Runs from leaving the start pad (for anything but the exit) to the goal pad. The strip shows time, the level's best and its medal times. A win reports the medal, the time and the best through `arcade.win`. Medals: level 1 16/24/40 s, level 2 13/19/32 s. The solver's route takes 14.3 s and 19.4 s on level 1 and 11.8 s and 15.3 s on level 2 when each hit and dash waits 250 ms and 500 ms. |
+| Clock | Runs from leaving the start pad (for anything but the exit) to the goal pad. The strip shows time, the level's best and its medal times. A win reports the medal, the time and the best through `arcade.win`. Medals: level 1 16/24/40 s, level 2 13/19/32 s, level 3 16/22/40 s, level 4 13/19/32 s, level 5 16/26/40 s. Gold is a little over the solver's keyed route at 0.5 s a hit and a dash (15.3, 12.4, 14.9, 12.2 and 15.9 s). The solver's route takes 14.3 s and 19.4 s on level 1, 11.8 s and 15.3 s on level 2, 13.5 s and 16.3 s on level 3, 11.3 s and 15.1 s on level 4, and 13.3 s and 19.8 s on level 5, when each hit and dash waits 250 ms and 500 ms. The solver charges a wait for a cluster's whole 3 s, while in the room it starts at the break, so level 3 plays a little faster than the solver's time. |
 | View | Fits the level's rows, from a head's height over the top row to the cliff under the bottom one, between the strip and the ability bar (fixed pixel sizes, so on a short window it zooms out further). At most 0.8×, so level 2 still shows what's ahead. Checked at 1280×720, 1440×900 and 1920×1080. |
 | Exit tile | A dark slab with a chevron, west of each start pad. On the pad nothing is at stake, so it leaves at once. Mid-run it asks first. |
 | Keys | Q dashes. R or Backspace restarts. The card says so, and the strip no longer does. |
@@ -251,7 +255,7 @@ A time trial as Vendetta over floor islands and holes. The dash crosses holes bu
 **The shared change** (approved): `minigame/types.ts` adds `breakables.fall`; `Game.dash` honours it (the exact landing, and `sinking` for the body: it shrinks toward its feet and fades over 0.5 s, with no shadow over the hole), and `startMinigame`/`endMinigame` stand it up again. Nothing changes for a room without `fall`.
 
 **Known rough edges:**
-- Each level's view frames its own rows, so the two levels are drawn at different scales (0.71× and 0.8× at 1440×900).
+- Each level's view frames its own rows, so the levels are drawn at different scales: 0.71×, 0.8×, 0.77×, 0.8× and 0.77× at 1440×900 (0.67× to 0.8× at 1280×720).
 - A keyed dash needs the direction held before Q. Pressing Q before the second key of a diagonal aims straight, which over the stones is a fall.
 - Best times are kept per level for the session, in the room. The scoreboard counts levels won, not times.
 
