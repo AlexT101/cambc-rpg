@@ -574,6 +574,7 @@ export default function App() {
   const [gold, setGold] = useState(0);
   const [bossBar, setBossBar] = useState<BossBar | null>(null);
   const [engaged, setEngaged] = useState(false);
+  const [minigame, setMinigame] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [tested, setTested] = useState<Change | null>(null);
   const [credits, setCredits] = useState(false);
@@ -612,6 +613,7 @@ export default function App() {
       onGold: setGold,
       onEngaged: setEngaged,
       onHint: setHint,
+      onMinigame: setMinigame,
       onPresent: c => { g.setPaused(true, 'lab'); setTested(c); },
       onPanel: setPanel,
       onCutscene: on => { setCutscene(on); if (!on) setArrive(true); },
@@ -686,6 +688,10 @@ export default function App() {
       {hud && engaged && game.current?.againLabel && (
         <button className="room-leave left" onClick={() => game.current?.roomAgain()}>{game.current.againLabel}</button>
       )}
+      {/* An arcade minigame's ways out and back to its start, where the map table's are. A click doesn't focus them,
+          so Space (the Tactics Table's End Turn) can't press one again. */}
+      {hud && minigame && <button className="room-leave" onMouseDown={e => e.preventDefault()} onClick={() => game.current?.leaveMinigame()}>Exit Minigame</button>}
+      {hud && minigame && <button className="room-leave left" onMouseDown={e => e.preventDefault()} onClick={() => game.current?.restartMinigameNow()}>Restart</button>}
       {hud && banner && <Banner key={banner.n} title={banner.title} subtitle={banner.subtitle} victory={banner.victory} />}
       {reveal && <RevealCard reveal={reveal} onDone={revealed} />}
       {talking && <Dialogue entity={talking} onClose={close} />}

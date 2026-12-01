@@ -13,7 +13,7 @@ const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d
 const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
 page.on('pageerror', e => console.log('[pageerror]', e.message));
 page.on('console', m => { if (m.type() === 'error') console.log('[error]', m.text()); });
-await page.goto(`http://localhost:${process.env.PORT ?? 5186}/?room=mine`);
+await page.goto(`http://localhost:${process.env.PORT ?? 5186}/?room=mine&intro=0`);
 await page.waitForFunction(() => window.game && !document.querySelector('.loading'), null, { timeout: 90000 });
 await page.waitForTimeout(1500);
 const out = await page.evaluate(async ({ runs, champ, bankAt, tune }) => {

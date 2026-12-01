@@ -1,5 +1,5 @@
 // Scripted checks of the Mirror Hall through the arcade: node scripts/minigames/mirror-check.mjs [SHOTS] (PORT=5182).
-// From the spawn: T, Arcade, E at the hall's cabinet, its card, Level 1. Each level's fewest-step line (the solver's,
+// From the spawn: T, Arcade, E at the hall's cabinet, its card, Level 1 in its dropdown and Play, then the rules' Start. Each level's fewest-step line (the solver's,
 // `mirror-rules.ts`) played by held keys to a win and its overlay, Next Level to the next; then a fall and its
 // game-over overlay, Restart, Z taking a step back, a win over par, and Exit back to the cabinet, whose card then has
 // every level unlocked, and level 1 from it laid out again. The fall, undo and over-par checks run on the last level
@@ -23,12 +23,27 @@ const overlay = () => page.evaluate(() => {
   return o && {
     title: o.querySelector('.mg-title')?.textContent, fail: o.querySelector('.mg-title')?.classList.contains('fail'),
     lines: [...o.querySelectorAll('.mg-lines p')].map(p => p.textContent),
-    buttons: [...o.querySelectorAll('.mg-btn')].map(b => (b.disabled ? `(${b.textContent})` : b.textContent)),
+    rules: !!o.querySelector('.mg-lines.rules'),
+    // The card's level dropdown: the level shown, and every option (a locked one in brackets).
+    level: o.querySelector('.mg-select > .mg-btn span')?.textContent ?? null,
+    options: [...o.querySelectorAll('.mg-option')].map(b => (b.classList.contains('disabled') ? `(${b.textContent})` : b.textContent)),
+    buttons: [...o.querySelectorAll('.mg-buttons > .mg-btn')].map(b => (b.disabled ? `(${b.textContent})` : b.textContent)),
   };
 });
 const waitOverlay = () => page.waitForFunction(() => document.querySelector('.mg-overlay'), null, { timeout: 8000 });
 /** Presses the overlay's button by its label. */
 const press = label => page.evaluate(l => [...document.querySelectorAll('.mg-overlay .mg-btn')].find(b => b.textContent === l)?.click(), label);
+/** From the card: level n (from 1) picked in its dropdown, Play, then the rules' Start, and play under way. */
+async function playLevel(n) {
+  await page.evaluate(() => document.querySelector('.mg-select > .mg-btn').click());
+  await page.evaluate(i => document.querySelectorAll('.mg-option')[i].click(), n - 1);
+  await press('Play');
+  await page.waitForFunction(() => document.querySelector('.mg-overlay .mg-lines.rules'), null, { timeout: 15000 });
+  const r = await overlay();
+  check(r?.title === 'Mirror Hall' && r.buttons.join() === 'Start', `the rules over level ${n}: ${r?.title} / ${r?.buttons.join(' ')}`);
+  await press('Start');
+  await page.waitForFunction(() => window.game.partner && !document.querySelector('.mg-overlay'), null, { timeout: 15000 });
+}
 const tiles = () => page.evaluate(() => ({ a: { ...window.game.tile }, b: { ...window.game.partner.tile } }));
 /** One step: the keys held all at once until the step starts, then let go, then its end awaited. */
 async function step(move) {
@@ -65,10 +80,10 @@ await page.keyboard.press('e');
 await waitOverlay();
 let o = await overlay();
 check(o?.title === 'Mirror Hall', `E at the cabinet opens its card (${o?.title})`);
-check(o?.buttons.join() === `Level 1,${MIRROR_LEVELS.slice(1).map((_, i) => `(Level ${i + 2})`).join()},Back`, `the card lists the levels, all but the first locked: ${o?.buttons.join(' ')}`);
+check(o?.options.join() === `Level 1,${MIRROR_LEVELS.slice(1).map((_, i) => `(Level ${i + 2})`).join()}` && o.level === 'Level 1' && o.buttons.join() === 'Play',
+  `the card's dropdown lists the levels, all but the first locked, on Level 1, beside Play: ${o?.level} [${o?.options.join(' ')}] ${o?.buttons.join(' ')}`);
 await shot('card');
-await press('Level 1');
-await page.waitForFunction(() => window.game.partner && !document.querySelector('.mg-overlay'), null, { timeout: 15000 });
+await playLevel(1);
 await page.waitForTimeout(2500);
 
 // ------------------------------------------------------------------ each level's par line to a win
@@ -82,7 +97,7 @@ for (let n = 0; n < levels.length; n++) {
   await waitOverlay();
   o = await overlay();
   check(o?.title === `Level ${n + 1} Complete`, `level ${n + 1} won in ${par.length}: "${o?.title}"`);
-  check(o?.lines[0] === `Both home in ${par.length} steps` && o?.lines[1] === `On par (${par.length})`, `its result: ${o?.lines.join(' / ')}`);
+  check(o?.lines[0] === `Both on their pads in ${par.length} steps` && o?.lines[1] === `On par (${par.length})`, `its result: ${o?.lines.join(' / ')}`);
   await shot(`win${n + 1}`);
   if (n + 1 < levels.length) {
     check(o?.buttons.join() === 'Next Level,Replay,Exit', `its buttons: ${o?.buttons.join(' ')}`);
@@ -114,8 +129,7 @@ await press('Exit');
 await page.waitForTimeout(2500);
 await page.keyboard.press('e');
 await waitOverlay();
-await press(`Level ${n + 1}`);
-await page.waitForFunction(() => window.game.partner && !document.querySelector('.mg-overlay'), null, { timeout: 15000 });
+await playLevel(n + 1);
 await page.waitForTimeout(2500);
 const fall = fallOn(l);
 check(!!fall, `a straight walk on level ${n + 1} falls (${fall?.map(m => keysFor(m).join('+')).join(' ')})`);
@@ -162,11 +176,10 @@ check(spot.x === front.x && spot.y === front.y && !(await page.evaluate(() => wi
 await page.keyboard.press('e');
 await waitOverlay();
 o = await overlay();
-check(!o?.buttons.some(b => b.startsWith('(')), `every level unlocked on the card: ${o?.buttons.join(' ')}`);
+check(!o?.options.some(b => b.startsWith('(')) && o?.level === `Level ${levels.length}`, `every level unlocked on the card, and all won, so it starts on the last: ${o?.level} [${o?.options.join(' ')}]`);
 await shot('card-after');
 // Back to level 1 from the card: its own walls in the room's world again, not the last level's.
-await press('Level 1');
-await page.waitForFunction(() => window.game.partner && !document.querySelector('.mg-overlay'), null, { timeout: 15000 });
+await playLevel(1);
 await page.waitForTimeout(2500);
 const walls = await page.evaluate(() => { const w = window.game.level.world, out = []; for (let y = 0; y < w.height; y++) { let r = ''; for (let x = 0; x < w.width; x++) r += w.isWall(x, y) ? '#' : w.isLand(x, y) ? '.' : 'O'; out.push(r); } return out; });
 const want = levels[0].rows.map(r => r.replace(/[aAbB]/g, '.'));

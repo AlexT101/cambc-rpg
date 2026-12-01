@@ -1,5 +1,6 @@
 /*
- * The Tactics Table's HUD (tactics/hud.ts), on the minigames' kit (minigame/hud.css): its panel, font and palette.
+ * The Tactics Table's HUD (tactics/hud.ts), on the minigames' kit (minigame/hud.css): its panel, font and palette, the
+ * islands' own; ours in the Combat Arena's blue and theirs in its red.
  * Top middle, the puzzle's name, the turns left and the turn order; bottom middle, the acting champion and its actions; at the sides,
  * the card of the piece under the pointer and the log.
  */
@@ -31,7 +32,7 @@
 /* A stun, on the turn it costs. */
 .tt-chip .tt-mark {
   position: absolute; left: 50%; top: calc(-7 * var(--px)); transform: translateX(-50%); font-size: calc(8 * var(--px));
-  color: var(--mg-bg); background: var(--mg-gold); padding: 0 calc(2 * var(--px)); line-height: 1.3; text-transform: uppercase;
+  color: #1a1710; background: var(--gold); padding: 0 calc(2 * var(--px)); line-height: 1.3; text-transform: uppercase;
 }
 
 /* The bar: who acts, its actions, End Turn and Reset. */
@@ -54,11 +55,16 @@
 .tt-act, .tt-btn {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: calc(4 * var(--px)); min-width: calc(72 * var(--px)); padding: calc(6 * var(--px)) calc(8 * var(--px));
-  font: inherit; font-size: calc(11 * var(--px)); letter-spacing: 0.06em; color: var(--mg-text); cursor: pointer;
-  background: var(--mg-bg); border: calc(2 * var(--px)) solid var(--mg-dim);
+  font: inherit; font-size: calc(11 * var(--px)); letter-spacing: 0.06em; color: var(--mg-text); text-transform: uppercase; cursor: pointer;
+  background: var(--panel); border: calc(2 * var(--px)) solid var(--gold-dim);
+  box-shadow: inset 0 0 0 var(--px) rgba(201, 168, 106, 0.2);
 }
-.tt-act:hover:not(.tt-off), .tt-btn:hover:not(.tt-off) { border-color: var(--mg-line); }
-.tt-act.tt-armed { border-color: var(--mg-gold); box-shadow: inset 0 0 0 calc(2 * var(--px)) var(--mg-gold); }
+.tt-act:hover:not(.tt-off), .tt-btn:hover:not(.tt-off) { border-color: var(--gold); }
+/* The action picked, ringed as a focused button is. */
+.tt-act.tt-armed {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 calc(2 * var(--px)) #1a1710, 0 0 0 calc(4 * var(--px)) var(--gold);
+}
 .tt-act.tt-off, .tt-btn.tt-off { opacity: 0.35; cursor: default; }
 .tt-act.tt-used .tt-icon { filter: grayscale(1) brightness(0.6); }
 .tt-icon { width: calc(32 * var(--px)); height: calc(32 * var(--px)); image-rendering: pixelated; background-repeat: no-repeat; }
@@ -66,9 +72,9 @@
   position: absolute; left: calc(3 * var(--px)); top: calc(2 * var(--px)); font-size: calc(10 * var(--px)); color: var(--mg-gold);
 }
 .tt-btn { min-width: calc(84 * var(--px)); font-size: calc(13 * var(--px)); padding-top: calc(16 * var(--px)); }
-.tt-btn.tt-end:not(.tt-off) .tt-key { color: var(--mg-bg); }
-.tt-btn.tt-end:not(.tt-off) { color: var(--mg-bg); background: var(--mg-gold); border-color: var(--mg-gold); }
-.tt-btn.tt-end:hover:not(.tt-off) { border-color: var(--mg-line); }
+/* End Turn, while it is ours: gold-framed, in gold. */
+.tt-btn.tt-end:not(.tt-off) { color: var(--gold); border-color: var(--gold); }
+.tt-btn.tt-end:hover:not(.tt-off) { color: var(--ink); }
 
 /* The card of the piece under the pointer, and the log. */
 .tt-card, .tt-log {

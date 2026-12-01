@@ -9,7 +9,7 @@ const only = process.argv.slice(2);
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on('pageerror', e => console.log('[pageerror]', e.message));
-await page.goto(`http://localhost:${process.env.PORT ?? 5183}/?room=hedge`);
+await page.goto(`http://localhost:${process.env.PORT ?? 5183}/?room=hedge&intro=0`);
 await page.waitForFunction(() => window.game && !document.querySelector('.loading') && window.game.level?.room?.hedge, null, { timeout: 90000 });
 await page.waitForTimeout(1500);
 

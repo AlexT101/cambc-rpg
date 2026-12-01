@@ -23,14 +23,13 @@ import type { MinigameFrame, RoomContext, RoomScene } from './index';
  * the arcade's restart. The enemy's turns play out one action a beat, chosen by `aiTurn`.
  */
 
-/** The cabinet's card. */
+/** The cabinet's card (`blurb`) and the rules shown on coming in. */
 export const info: MinigameInfo = {
   id: 'tactics',
   title: 'Tactics Table',
-  intro: [
-    'Our champions against theirs, turn by turn, with the game\'s stats and spells. Defeat every foe before the turns run out.',
-    'Click a green tile to walk or a ringed foe to attack. Spells are on the bar below the board, then a click on the target.',
-    'Hover a piece to read its card. Space ends the turn, R restarts.',
+  blurb: 'Win small fights in turns with our champions, using their stats and spells from the game.',
+  rules: [
+    'Defeat every enemy before the turns run out.',
   ],
   levels: PUZZLES.length,
 };
@@ -41,9 +40,12 @@ const MID = { x: 13, y: 10 };
 const C = B;
 /** Seconds between the enemy's actions as they play out. */
 const BEAT = 0.55;
-const OURS = 0x5fd8ff, THEIRS = 0xff4d5e, GOLD = 0xffd23f, GREEN = 0x6dff8e, ORANGE = 0xffa040;
-/** The kit's dark: the floor round the board. */
-const BACK = 0x0d0f17;
+/** Ours and theirs in the Combat Arena's blue and red, the accent the HUD's gold; the board's own green and orange for walks and spells. */
+const OURS = 0x7fb2ff, THEIRS = 0xff8f8a, GOLD = 0xc9a86a, GREEN = 0x6dff8e, ORANGE = 0xffa040;
+/** A preview's loss of health, red enough to read against the pieces' pink and blue. */
+const LOSS = 0xff4a42;
+/** Black: the floor round the board, as round every room. */
+const BACK = 0x000000;
 
 export function tacticsWorld(): World {
   const w = new World(W, H);
@@ -55,7 +57,7 @@ export function tacticsWorld(): World {
 
 const label = (size: number, fill = 0xf4f5fa) => new Text({ text: '', resolution: 3, style: { fontFamily: 'Silkscreen', fontSize: size, fill, stroke: { color: 0x0d0f17, width: 4 } } });
 
-interface Piece { c: Container; s: Sprite; ring: Graphics; hp: Text; x: number; y: number; flash: number; alpha: number }
+interface Piece { c: Container; s: Sprite; ring: Graphics; hp: Text; dh: Text; x: number; y: number; flash: number; alpha: number }
 type Mode = null | 'walk' | 'atk' | 0 | 1;
 
 export function buildTactics(ctx: RoomContext): RoomScene {
@@ -100,7 +102,7 @@ export function buildTactics(ctx: RoomContext): RoomScene {
       else boardG.rect(px, py, C, C).fill((x + y) % 2 ? 0x3a4157 : 0x343a4f);
     }
 
-    for (const p of bodies) { p.c.destroy({ children: true }); p.hp.destroy(); }
+    for (const p of bodies) { p.c.destroy({ children: true }); p.hp.destroy(); p.dh.destroy(); }
     const base = (C / 40) * 0.95;
     bodies = b.puzzle.units.map(u => {
       const sp = SPECS[u.k], f = ctx.atlases.sprite('characters', sp.sprite, 0), c = new Container(), sprite = new Sprite(f.texture);
@@ -112,11 +114,14 @@ export function buildTactics(ctx: RoomContext): RoomScene {
       const ring = new Graphics().ellipse(0, 0.3 * C, 0.34 * C, 0.12 * C).fill({ color: u.team ? THEIRS : OURS, alpha: 0.6 });
       const hp = label(13);
       hp.anchor.set(0.5, 0);
+      // What the hovered action would change it by, small and raised at its top right, like an exponent.
+      const dh = label(10);
+      dh.anchor.set(0, 0.45);
       c.addChild(ring, sprite);
-      labels.addChild(hp);
+      labels.addChild(hp, dh);
       pieces.addChild(c);
       const p = centre(u.x, u.y);
-      return { c, s: sprite, ring, hp, x: p.x, y: p.y, flash: 0, alpha: 1 };
+      return { c, s: sprite, ring, hp, dh, x: p.x, y: p.y, flash: 0, alpha: 1 };
     });
   }
 
@@ -290,13 +295,11 @@ export function buildTactics(ctx: RoomContext): RoomScene {
     s.units.forEach((v, i) => {
       const p = bodies[i], w = after?.units[i];
       const now = `${Math.ceil(v.hp)}${v.sh > 0 ? `+${Math.round(v.sh)}` : ''}`;
-      if (v.dead) p.hp.text = '';
-      else if (w && (w.hp !== v.hp || w.sh !== v.sh)) {
-        p.hp.text = w.dead ? `${now} KO` : `${now}>${Math.ceil(w.hp)}${w.sh > 0 ? `+${Math.round(w.sh)}` : ''}`;
-        p.hp.style.fill = w.dead ? THEIRS : GOLD;
-        p.hp.scale.set(1);
-        return;
-      } else p.hp.text = now;
+      p.hp.text = v.dead ? '' : now;
+      // The change counts health and shield together, as the label shows them.
+      const d = w && !v.dead ? Math.ceil(w.hp) + Math.round(w.sh) - Math.ceil(v.hp) - Math.round(v.sh) : 0;
+      p.dh.text = w?.dead && !v.dead ? 'KO' : d ? `${d > 0 ? '+' : ''}${d}` : '';
+      p.dh.style.fill = d > 0 && !w?.dead ? GREEN : LOSS;
       p.hp.style.fill = v.team ? 0xffb0b8 : 0xb8ecff;
       // Health with a shield can run wider than its cell: shrunk to fit, so neighbours' labels don't run together.
       p.hp.scale.set(1);
@@ -309,7 +312,7 @@ export function buildTactics(ctx: RoomContext): RoomScene {
       reported = true;
       const left = b.puzzle.rounds - s.round;
       if (s.over === 'win') ctx.arcade.win([left > 0 ? `Won with ${left} ${left === 1 ? 'turn' : 'turns'} to spare.` : 'Won on the last turn.']);
-      else ctx.arcade.fail('Defeat', s.round > b.puzzle.rounds ? 'Out of turns.' : 'All of ours fell.');
+      else ctx.arcade.fail('Defeat', s.round > b.puzzle.rounds ? 'Out of turns.' : 'All our champions fell.');
     }
   }
 
@@ -356,7 +359,7 @@ export function buildTactics(ctx: RoomContext): RoomScene {
         text: abilityText(u.k, slot), used: u.cd[slot] > 0,
       })),
       passive: sp.passive,
-      status: u.stun ? 'Stunned: loses its next turn' : undefined,
+      status: u.stun ? 'Stunned: loses the next turn' : undefined,
     };
   }
 
@@ -431,6 +434,7 @@ export function buildTactics(ctx: RoomContext): RoomScene {
         p.c.zIndex = p.y;
         p.c.alpha = p.alpha;
         p.hp.position.set(p.x, p.y + 0.3 * C);
+        p.dh.position.set(p.x + p.hp.width / 2 + 1, p.y + 0.3 * C);
         p.s.tint = p.flash > 0.5 ? 0xff7070 : 0xffffff;
       }
       for (const f of floats) { f.age += dt; f.t.y -= dt * 30; f.t.alpha = Math.max(0, 1 - f.age / 1.2); }

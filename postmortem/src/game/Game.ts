@@ -94,6 +94,11 @@ const MIN_ZOOM = 0.4, MAX_ZOOM = 1.6;
 const FIGHT_ZOOM = 0.62;
 /** Seconds the view takes to glide out to a minigame's framing, and back. */
 const FRAME_GLIDE = 1.1;
+/**
+ * A minigame's new map, shown whole: seconds it holds once play may start, then seconds it takes to ease in to play,
+ * quick at first and settling gently (a cubic ease-out).
+ */
+const SURVEY_BEAT = 0.5, SURVEY_GLIDE = 1.2;
 /** How fast the camera closes on where it heads, a second: the share left after t seconds is exp(-FOLLOW t). */
 const FOLLOW = 7;
 /** Seconds with no boss body in sight that end a fight. */
@@ -139,6 +144,8 @@ export interface GameCallbacks {
   onEngaged?(on: boolean): void;
   /** A name for what the pointer is over in a minigame, or null. */
   onHint?(text: string | null): void;
+  /** In an arcade minigame or out of it: its Exit Minigame and Restart buttons show. */
+  onMinigame?(on: boolean): void;
   /** A room shows a tested change of our bot (the lab's machine); `dismissed` once it is closed. */
   onPresent?(change: Change): void;
   /** The fight pit's panel over the game (its card, fight or result), or null. */
@@ -224,13 +231,16 @@ export class Game {
   private outdoor!: Level;
   private level!: Level;
   private levels = new Map<string, Level>();
+  /** The void behind everything: its colour and glow outdoors, tinted black in a room to meet the rooms' black edges. */
+  private backdrop!: Sprite;
   /** A change of level under way: where to, and how far through the iris. */
   private travel: { to: () => Portal; t: number; switched: boolean } | null = null;
   /** A teleport under way: where to, seconds into its phase, whether it has landed yet, and its beams (one a body). */
   private beaming: { to: () => Portal; t: number; switched: boolean; beams: Beam[] } | null = null;
   /** Where the teleport to Fish lands: on the walk in from the spawn, just short of waking the crew. */
   private fishSpot: Point | null = null;
-  private iris = new Iris(VOID_COLOR);
+  /** Black, as every wipe goes into or out of a room, and a room's edges are black. */
+  private iris = new Iris(0x000000);
   /**
    * Outdoor buildings' own motion. Each keeps running out of view, so it is just as it would be on coming back, but
    * what its body and shadow hold is taken out of the scene meanwhile (`away`), and Pixi neither walks nor draws it.
@@ -287,11 +297,19 @@ export class Game {
   /** The arcade's side of the minigames: overlays, leaving, results (`minigame/arcade.ts`). */
   private arcade = new Arcade({
     pause: on => this.setPaused(on, 'arcade'),
-    restart: () => this.restartMinigame(),
+    restart: fresh => this.restartMinigame(fresh),
     exit: to => this.exitMinigame(to),
     play: id => this.travelTo(this.roomEntry(id)),
     atStake: () => this.minigame?.atStake?.() ?? true,
+    survey: () => { if (this.survey) this.survey.held = false; },
   });
+  /**
+   * A minigame's new map shown whole (`Minigame.overview`), play held: while `held` (under the rules), then
+   * SURVEY_BEAT s once nothing else is in the way, then the view eases in to play over SURVEY_GLIDE s.
+   */
+  private survey: { rect: Rect; t: number; held: boolean } | null = null;
+  /** A minigame's rules and whole-map opening; off with `?intro=0` (dev), for scripted checks that go straight to play. */
+  private intro = true;
   /** The champion before a minigame that forces its own, given back on leaving it. */
   private minigameFrom: string | null = null;
   /** A minigame's clock (s): the game's, stopped while play is held (an overlay, a menu, dialogue). */
@@ -512,6 +530,7 @@ export class Game {
       this.ward = new Ward(this.world, this.atlases, ward, this.sorted, this.shadows, this.bars);
       if (ward.marker) this.addMarker(ward, this.outdoor, this.ward.head());
     }
+    this.intro = params.get('intro') !== '0';
     const at = params.get('at')?.split(',').map(Number);
     this.tile = at?.length === 2 && this.world.walkable(at[0], at[1]) ? { x: at[0], y: at[1] } : { ...this.world.start };
     this.spawn = { ...this.tile };
@@ -749,7 +768,7 @@ export class Game {
   private buildBackdrop() {
     const g = new Graphics(), renderer = this.app.renderer;
     const texture = RenderTexture.create({ width: 1, height: 1, resolution: renderer.resolution, scaleMode: 'nearest', dynamic: true });
-    this.app.stage.addChild(new Sprite(texture));
+    this.backdrop = this.app.stage.addChild(new Sprite(texture));
     let stale = true;
     const draw = () => {
       const { width, height } = this.app.screen;
@@ -1116,10 +1135,12 @@ export class Game {
       this.level.room!.update({ dt, time: this.time, view, player: { x: this.player.x, y: this.player.y } });
       // Rubble comes and goes in a room with sight, so what the player sees is cast again each frame.
       if (this.level.room!.sight) this.updateFov();
-    } else if (!this.paused) {
-      // A minigame holds still, its clock too, while play is held.
-      this.playClock += dt;
-      this.level.room!.update({ dt, time: this.playClock, view, player: { x: this.player.x, y: this.player.y } });
+    } else if (!this.paused || this.survey) {
+      // A minigame holds still, its clock too, while play is held; showing a new map whole, it is drawn as it stands,
+      // no time passing, so its guards and their sight show from the start.
+      const step = this.paused ? 0 : dt;
+      this.playClock += step;
+      this.level.room!.update({ dt: step, time: this.playClock, view, player: { x: this.player.x, y: this.player.y } });
       // Rubble comes and goes in a room with sight, so what the player sees is cast again each frame.
       if (this.level.room!.sight) this.updateFov();
     }
@@ -1128,6 +1149,8 @@ export class Game {
     this.updateGemFlights(dt);
     this.updateTribute(dt);
     this.updateTravel(dt);
+    // A game's rules wait for the iris to open.
+    if (this.minigame && !this.busy && !this.dead) this.arcade.tick();
     if (this.deathScene && !this.deathScene.update(dt, this.app.screen.width, this.app.screen.height)) this.deathScene = null;
     // The effects belong to the islands, but for the grade, which is the camera's.
     if (this.fx.length) {
@@ -1176,6 +1199,7 @@ export class Game {
     from.view.visible = false;
     to.view.visible = true;
     this.level = to;
+    this.backdrop.tint = to === this.outdoor ? 0xffffff : 0x000000;
     this.tile = { x: p.x, y: p.y };
     if (p.facing) this.facing = p.facing;
     this.carry(this.player, this.tile);
@@ -1689,6 +1713,23 @@ export class Game {
       scale = Math.exp(lerp(Math.log(scale), Math.log(fit), e));
       cx = lerp(cx, (r.x0 + r.x1) / 2, e);
       cy = lerp(cy, (r.y0 + r.y1) / 2, e);
+    }
+    // A minigame's new map, whole (`survey`), at whole screen pixels to an art pixel where there are two or more; it
+    // ends at once where the map already fits the play view.
+    const sv = this.survey;
+    if (sv) {
+      if (!sv.held && !this.busy) sv.t += dt;
+      const r = sv.rect;
+      let fit = Math.min(width / (r.x1 - r.x0), height / (r.y1 - r.y0));
+      const art = (fit * B) / ART_RES;
+      if (art >= 2) fit = (Math.floor(art) * ART_RES) / B;
+      const g = clamp((sv.t - SURVEY_BEAT) / SURVEY_GLIDE, 0, 1), e = (1 - g) ** 3, play = scale;
+      if (fit < play) {
+        scale = Math.exp(lerp(Math.log(play), Math.log(fit), e));
+        cx = lerp(cx, (r.x0 + r.x1) / 2, e);
+        cy = lerp(cy, (r.y0 + r.y1) / 2, e);
+      }
+      if (!sv.held && (g >= 1 || fit >= play)) this.endSurvey();
     }
     this.camera.scale.set(scale);
     this.kick *= Math.exp(-dt * 12);
@@ -2360,8 +2401,10 @@ export class Game {
   private get minigame(): Minigame | undefined { return this.level.room?.minigame; }
   /** In a minigame: T asks to leave it rather than opening the teleport menu. */
   get inMinigame() { return !!this.minigame; }
-  /** T in a minigame: as Escape. */
+  /** T in a minigame, and its Exit Minigame button: as Escape. */
   leaveMinigame() { if (this.minigame && !this.paused && !this.busy) this.arcade.leave(); }
+  /** A minigame's Restart button: the level again, as R. */
+  restartMinigameNow() { if (this.minigame && !this.paused && !this.busy) this.arcade.api.restart(); }
   /** Whether C may change champion: not over the arcade's overlays, and in a minigame only where it allows. */
   get canChooseChampion() {
     const mg = this.minigame;
@@ -2372,7 +2415,8 @@ export class Game {
   private beginMinigame(level: Level) {
     const mg = level.room!.minigame!;
     if (mg.champion) { this.minigameFrom = this.champ; this.setCharacter(mg.champion, true); }
-    this.arcade.entered(level.name);
+    this.arcade.entered(level.name, this.intro);
+    this.callbacks.onMinigame?.(true);
     this.startMinigame(level, false);
   }
 
@@ -2380,14 +2424,19 @@ export class Game {
   private endMinigame(mg: Minigame) {
     mg.stop();
     this.unsink();
+    this.endSurvey();
     this.arcade.exited();
+    this.callbacks.onMinigame?.(false);
     if (this.minigameFrom) this.setCharacter(this.minigameFrom, true);
     this.minigameFrom = null;
     this.readyAt.clear();
   }
 
-  /** The minigame's level from its start: bodies whole, abilities ready (its spent ones spent), the player placed. */
-  private startMinigame(level: Level, again: boolean) {
+  /**
+   * The minigame's level from its start: bodies whole, abilities ready (its spent ones spent), the player placed. A
+   * `fresh` level (coming in, or Next Level) opens on its whole map: held under the rules coming in, timed after a win.
+   */
+  private startMinigame(level: Level, again: boolean, fresh = !again) {
     const mg = level.room!.minigame!;
     this.empowered = false;
     this.readyAt.clear();
@@ -2397,6 +2446,8 @@ export class Game {
     for (const u of this.champions()) if (u.health) Object.assign(u.health, { hp: 1, trail: 1, shield: 0 });
     let at = mg.start(again) ?? { ...level.room!.entry };
     if (mg.descent) at = { ...at, ...this.mineFloor(level, 0) };
+    if (fresh) this.beginSurvey(mg, !again);
+    else this.endSurvey();
     // At a minigame's table, the player stays where it stands.
     if (this.engaged) return;
     this.move = this.queued = null;
@@ -2408,14 +2459,29 @@ export class Game {
     if (f && spot) { f.move = null; f.tile = spot; this.carry(f.unit, spot); }
   }
 
-  /** The arcade's Restart: the level again, a player that died standing again. */
-  private restartMinigame() {
+  /** A new map shown whole, play held until the view has eased in (`survey`); none for a game without `overview`. */
+  private beginSurvey(mg: Minigame, held: boolean) {
+    const r = this.intro ? mg.overview?.() : undefined;
+    if (!r) { this.endSurvey(); return; }
+    // Room round the map, and over it for the status strip.
+    this.survey = { rect: { x0: r.x0 - B, y0: r.y0 - 2.5 * B, x1: r.x1 + B, y1: r.y1 + B }, t: 0, held };
+    this.setPaused(true, 'survey');
+  }
+
+  private endSurvey() {
+    if (!this.survey) return;
+    this.survey = null;
+    this.setPaused(false, 'survey');
+  }
+
+  /** The arcade's Restart (`fresh`: Next Level): the level again, a player that died standing again. */
+  private restartMinigame(fresh = false) {
     const lvl = this.level;
     if (!lvl.room?.minigame || this.busy) return;
     this.clearCombat(lvl);
     if (this.dead) { this.dead = false; this.newBody(); }
     this.arcade.restarted();
-    this.startMinigame(lvl, true);
+    this.startMinigame(lvl, true, fresh);
     this.cam = this.cameraTarget();
     this.updateCamera(0);
     this.updateFov(true);
@@ -2457,7 +2523,11 @@ export class Game {
     const lvl = this.level, mine = this.minigame?.descent;
     if (!mine || this.busy || this.dead) return;
     for (const u of this.champions()) { const h = this.health(u); h.hp = Math.min(1, h.hp + mine.ladderHeal); }
-    this.travelTo(() => ({ level: lvl.name, ...this.mineFloor(lvl, mine.floor + 1), facing: 1 }));
+    this.travelTo(() => {
+      const at = this.mineFloor(lvl, mine.floor + 1);
+      this.beginSurvey(lvl.room!.minigame!, false);
+      return { level: lvl.name, ...at, facing: 1 };
+    });
   }
 
   /** The altar: the run banked, and back to the top at full health. */

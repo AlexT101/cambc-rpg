@@ -1,4 +1,4 @@
-import type { Point } from '../rooms';
+import type { Point, Rect } from '../rooms';
 
 /**
  * The arcade's minigames: one interface for every game (`RoomScene.minigame`), the arcade's side of it
@@ -11,7 +11,7 @@ import type { Point } from '../rooms';
  *   player's bodies whole again at the level's start, abilities ready, and `start(true)`.
  * - **Failure:** the game calls `arcade.fail` (dying in a fight does it for the game): the game-over overlay, never the
  *   world's death screen.
- * - **Leaving:** Escape, an exit tile or T mid-game asks "Exit minigame?" first; after `arcade.win`, or on the
+ * - **Leaving:** Escape, an exit tile or T mid-game asks "Exit Minigame?" first; after `arcade.win`, or on the
  *   game-over overlay, it leaves at once. Leaving lands in the arcade, in front of the game's cabinet.
  * - **Results:** `arcade.win(levels)` and `arcade.progress(levels)` report levels completed; the scoreboard keeps each
  *   game's best for the session.
@@ -25,13 +25,15 @@ export interface MinigameInfo {
   /** Its room's name in `ROOMS` (and `?room=`). */
   id: string;
   title: string;
-  /** The cabinet's card: a few short lines on how to play. */
-  intro: string[];
+  /** The cabinet's card: one sentence on what the game is, under its name. */
+  blurb: string;
+  /** How to play, a line each: shown on coming into the game, over its map, before play starts. */
+  rules: string[];
   /** What the scoreboard counts: "levels" unless the game says otherwise (the Deep Mine's "floors"). */
   unit?: string;
   /**
-   * How many levels it has (1 if unset). With more than one, the card lists them, each unlocked once the one before
-   * is won this session, and a win offers the next. A game reads the level to lay out from `ArcadeApi.level()`.
+   * How many levels it has (1 if unset). With more than one, the card's dropdown lists them, each unlocked once the
+   * one before is won this session, and a win offers the next. A game reads the level to lay out from `ArcadeApi.level()`.
    */
   levels?: number;
 }
@@ -59,8 +61,14 @@ export interface Minigame {
   key?(k: string, repeat: boolean): boolean;
   /** The player can't step now (a caught player waiting for the overlay). */
   held?(): boolean;
-  /** Whether leaving now would lose anything, so "Exit minigame?" asks first (true if unset; the Deep Mine's top floor isn't). */
+  /** Whether leaving now would lose anything, so "Exit Minigame?" asks first (true if unset; the Deep Mine's top floor isn't). */
   atStake?(): boolean;
+  /**
+   * The level's whole map (world pixels), for a game whose map doesn't fit its play view: a new map opens on all of
+   * it, held under the rules, then the view eases in to play (`Game.survey`). Read after `start`, and for the Deep
+   * Mine after each floor is laid.
+   */
+  overview?(): Rect;
 
   // ------------------------------------------------ room-wide mechanics, run by Game
 
@@ -119,7 +127,7 @@ export interface MinePack { sprite: string; tiles: Point[]; hp: number; dmg: num
 export interface ArcadeApi {
   /** The game is lost: the game-over overlay, `text` in red with `detail` under it, and Restart. Once until a restart. */
   fail(text: string, detail?: string): void;
-  /** The level being played, from 0: set by the card's level buttons and Next Level, 0 when entered by URL. */
+  /** The level being played, from 0: set by the card's dropdown and Next Level, 0 when entered by URL. */
   level(): number;
   /**
    * The current level is won: it counts as completed, leaving needs no confirmation until the next restart, and after
@@ -132,7 +140,7 @@ export interface ArcadeApi {
   restart(): void;
   /** Asks to leave the game, as Escape does. */
   leave(): void;
-  /** In the arcade: a cabinet's card (`MinigameInfo.id`), whose Play goes into the game. */
+  /** In the arcade: a cabinet's card (`MinigameInfo.id`): its name, its blurb, a level dropdown and Play, which goes into the game. */
   cabinet(id: string): void;
   /** In the arcade: the scoreboard. */
   scoreboard(): void;

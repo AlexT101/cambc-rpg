@@ -11,24 +11,32 @@ const WIN_BEAT = 1.2;
 export interface ArcadeHost {
   /** Holds play (and the game's clock) while an overlay is up. */
   pause(on: boolean): void;
-  /** The current game's level again (Game.restartMinigame). */
-  restart(): void;
+  /** The current game's level again (Game.restartMinigame); `fresh` for a level not seen yet (Next Level), which opens on its whole map. */
+  restart(fresh?: boolean): void;
   /** Out of the current game to a tile of the arcade, through the iris. */
   exit(to: Portal): void;
   /** Into a game's room, through the iris. */
   play(id: string): void;
   /** Whether leaving the current game now would lose anything (`Minigame.atStake`). */
   atStake(): boolean;
+  /** The rules are read: the view, held on the level's whole map since coming in, eases in to play (Game.survey). */
+  survey(): void;
 }
 
 /**
  * The arcade's side of every minigame (`minigame/types.ts`): which game is on and whether it is still in play, its
- * overlays (game over, a win, "Exit minigame?", a cabinet's card, the scoreboard), the level being played, and each
- * game's levels completed this session. Game tells it when a game is entered, restarted and left.
+ * overlays (a cabinet's card, the game's rules, game over, a win, "Exit Minigame?", the scoreboard), the level being
+ * played, and each game's levels completed this session. Game tells it when a game is entered, restarted and left,
+ * and ticks it so the rules wait for the iris to open.
  *
- * Levels: a game's level n is unlocked once level n - 1 is won this session. The card offers each level (locked ones
- * dimmed), a win offers the next, and the scoreboard counts the levels won. A game without levels (the Deep Mine)
- * reports its own count through `progress`.
+ * A cabinet's card is only the game's name, a sentence on what it is, a level dropdown beside Play, and an X to close it. The rules
+ * come after, over the game's map: coming in, the view holds on the whole map under them, and closing them eases it in
+ * to play.
+ *
+ * Levels: a game's level n is unlocked once level n - 1 is won this session. The card's dropdown offers each level
+ * (locked ones dimmed, won ones marked) and starts on the first not yet won, or the last once all are; a win offers the
+ * next, and the scoreboard counts the levels won. A game without levels (the Deep Mine) reports its own count through
+ * `progress`.
  */
 export class Arcade {
   /** The game being played (its room's name), from coming in to leaving. */
@@ -43,15 +51,39 @@ export class Arcade {
   private best = new Map<string, number>();
   /** Bumped on every enter, restart and exit, so a win overlay due later is dropped if play has moved on. */
   private epoch = 0;
+  /** The game was just entered: its rules show once the iris has opened (`tick`). */
+  private rulesDue = false;
 
   constructor(private host: ArcadeHost) {}
 
   /** An overlay holds the screen. */
   get holding() { return !!this.shown; }
 
-  entered(id: string) { this.current = id; this.level = this.asked; this.asked = 0; this.state = 'playing'; this.epoch++; this.close(); }
+  /** Into a game; its rules show unless `rules` is off (`?intro=0`). */
+  entered(id: string, rules = true) { this.current = id; this.level = this.asked; this.asked = 0; this.state = 'playing'; this.epoch++; this.rulesDue = rules; this.close(); }
   restarted() { this.state = 'playing'; this.epoch++; this.close(); }
-  exited() { this.current = null; this.epoch++; this.close(); }
+  exited() { this.current = null; this.epoch++; this.rulesDue = false; this.close(); }
+
+  /** Each frame while nothing is in the way (no iris, no death): the rules, once, after coming in. */
+  tick() {
+    if (!this.rulesDue || !this.current || this.shown) return;
+    this.rulesDue = false;
+    const info = gameInfo(this.current);
+    if (!info) { this.host.survey(); return; }
+    const start = () => this.host.survey();
+    this.show({
+      kicker: this.levelsOf(info.id) > 1 ? `Level ${this.level + 1}` : undefined,
+      title: info.title, lines: info.rules, rules: true,
+      buttons: [{ label: 'Start', run: start }],
+      cancel: start,
+    });
+  }
+
+  /** The kicker over a result: the game, and its level if it has several. */
+  private kicker(id: string) {
+    const info = gameInfo(id);
+    return info ? `${info.title}${this.levelsOf(id) > 1 ? ` · Level ${this.level + 1}` : ''}` : undefined;
+  }
 
   private levelsOf(id: string) { return Math.max(1, gameInfo(id)?.levels ?? 1); }
   private unlocked(id: string, n: number) { return n === 0 || !!this.won.get(id)?.has(n - 1); }
@@ -61,7 +93,8 @@ export class Arcade {
     if (!this.current || this.shown) return;
     if (this.state !== 'playing' || !this.host.atStake()) { this.host.exit(this.returnSpot()); return; }
     this.show({
-      title: 'Exit minigame?',
+      kicker: this.kicker(this.current),
+      title: 'Exit Minigame?',
       lines: ['This run will be lost.'],
       buttons: [{ label: 'Exit', run: () => this.host.exit(this.returnSpot()) }, { label: 'Keep Playing', run: () => {} }],
       cancel: () => {},
@@ -80,7 +113,7 @@ export class Arcade {
       this.state = 'failed';
       const exit = () => this.host.exit(this.returnSpot());
       this.show({
-        title: text, fail: true, lines: detail ? [detail] : [],
+        kicker: this.kicker(this.current), title: text, fail: true, lines: detail ? [detail] : [],
         buttons: [{ label: 'Restart', run: () => this.host.restart() }, { label: 'Exit', run: exit }],
         cancel: exit,
       });
@@ -100,10 +133,10 @@ export class Arcade {
         const next = n + 1 < this.levelsOf(id);
         const many = this.levelsOf(id) > 1;
         this.show({
-          title: many ? `Level ${n + 1} Complete` : 'You Win',
+          kicker: gameInfo(id)?.title, title: many ? `Level ${n + 1} Complete` : 'You Win',
           lines,
           buttons: [
-            ...(next ? [{ label: 'Next Level', run: () => { this.level = n + 1; this.host.restart(); } }] : []),
+            ...(next ? [{ label: 'Next Level', run: () => { this.level = n + 1; this.host.restart(true); } }] : []),
             { label: 'Replay', run: () => this.host.restart() },
             { label: 'Exit', run: exit },
           ],
@@ -120,18 +153,17 @@ export class Arcade {
     cabinet: id => {
       const info = gameInfo(id);
       if (!info || this.shown) return;
-      const play = (n: number) => () => { this.asked = n; this.host.play(id); };
-      const count = this.levelsOf(id);
-      const levels = Array.from({ length: count }, (_, n) => n);
-      // The furthest level unlocked is focused: the one to play next.
-      const furthest = levels.filter(n => this.unlocked(id, n)).pop() ?? 0;
+      const count = this.levelsOf(id), won = this.won.get(id);
+      // The first level not yet won, or the last once all are.
+      const first = Array.from({ length: count }, (_, n) => n).find(n => !won?.has(n)) ?? count - 1;
+      const choice = count > 1 ? {
+        options: Array.from({ length: count }, (_, n) => ({ label: `Level ${n + 1}`, disabled: !this.unlocked(id, n), done: !!won?.has(n) })),
+        value: first,
+      } : undefined;
       this.show({
-        title: info.title, lines: info.intro,
-        buttons: count > 1
-          ? [...levels.map(n => ({ label: `Level ${n + 1}`, run: play(n), disabled: !this.unlocked(id, n) })), { label: 'Back', run: () => {} }]
-          : [{ label: 'Play', run: play(0) }, { label: 'Back', run: () => {} }],
-        focus: count > 1 ? furthest : 0,
-        cancel: () => {},
+        title: info.title, lines: [info.blurb], choice,
+        buttons: [{ label: 'Play', run: () => { this.asked = choice?.value ?? 0; this.host.play(id); } }],
+        cancel: () => {}, closeable: true,
       });
     },
     scoreboard: () => {

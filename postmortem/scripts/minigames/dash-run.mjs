@@ -12,7 +12,7 @@ const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on('pageerror', e => console.log('[pageerror]', e.message));
 page.on('console', m => { if (m.type() === 'error') console.log('[error]', m.text()); });
-await page.goto(`http://localhost:${process.env.PORT ?? 5181}/?room=dash`);
+await page.goto(`http://localhost:${process.env.PORT ?? 5181}/?room=dash&intro=0`);
 await page.waitForFunction(() => window.game && !document.querySelector('.loading') && window.game.level?.name === 'dash', null, { timeout: 90000 });
 await page.waitForTimeout(1500);
 
@@ -88,7 +88,7 @@ const out = await page.evaluate(async ({ route, LEVEL, DELAY }) => { const log =
     await idle(); await wait(200);
     check('a fallen player is held', room().minigame.held() === true && status().state === 'fell');
     await wait(1300);
-    check('game-over overlay', /Fell!/.test(overlay()) && /Restart/.test(overlay()), overlay());
+    check('game-over overlay', /Fell!/i.test(overlay()) && /Restart/i.test(overlay()), overlay());
     document.querySelector('.mg-overlay .mg-btn')?.click(); await wait(100);
     check('Restart: on the pad, standing', here().x === 2 && here().y === 4 && g.sinking === null && g.player.sprite.alpha === 1 && !overlay());
   } else await level(LEVEL);
@@ -110,7 +110,7 @@ const out = await page.evaluate(async ({ route, LEVEL, DELAY }) => { const log =
   check('finish stops the clock', s.state === 'done', `time ${s.time.toFixed(2)} best ${s.best.toFixed(2)}`);
   await wait(1400);
   const won = overlay();
-  check('win overlay', new RegExp(`Level ${LEVEL} Complete`).test(won) && /Time/.test(won), won);
+  check('win overlay', new RegExp(`Level ${LEVEL} Complete`, 'i').test(won) && /Time/i.test(won), won);
   return { log }; } catch (e) { return { log: [...log, 'ERROR ' + e.message] }; }
 }, { route, LEVEL, DELAY: Number(process.env.DELAY ?? 0) });
 console.log(out.log.join('\n'));

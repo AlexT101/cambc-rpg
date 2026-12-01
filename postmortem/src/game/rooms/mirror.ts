@@ -14,17 +14,16 @@ import { isHole, mirrorStep, parseLevel, solve, won, type MirrorLevel, type Pt }
  * takes a step back. The levels are `mirror-level.ts`'s, each laid out at its start from `ctx.arcade.level()`.
  */
 
-/** The cabinet's card. */
+/** The cabinet's card (`blurb`) and the rules shown on coming in. */
 export const info: MinigameInfo = {
   id: 'mirror',
   title: 'Mirror Hall',
   // The fall's rule is the game's own: if either of Cassi & Issac dies, both die (cambc-rules.yaml, cassi_and_issac).
-  intro: [
-    'WASD walks Cassi. Issac takes the mirrored step across the seam.',
-    'A wall stops only the one who walks into it, which puts the two out of step.',
-    'If either steps into a hole, both fall.',
+  blurb: 'Walk Cassi and Issac to their pads, Issac copying every step in mirror image.',
+  rules: [
     'Get both onto their pads at once: purple for Cassi, orange for Issac.',
-    'Z takes back a step. R restarts.',
+    'A wall stops only the one who walks into it, so the two can get out of step.',
+    'Z takes back a step.',
   ],
   levels: MIRROR_LEVELS.length,
 };
@@ -113,7 +112,7 @@ export function buildMirror(ctx: RoomContext): RoomScene {
     const par = parOf(n), prev = best.get(n);
     best.set(n, Math.min(prev ?? Infinity, steps));
     return [
-      `Both home in ${steps} steps`,
+      `Both on their pads in ${steps} steps`,
       steps <= par ? ink(`On par (${par})`, INK.gold) : ink(`${steps - par} over par (${par})`, INK.dim),
       ...(prev !== undefined && prev < steps ? [ink(`Best ${prev}`, INK.dim)] : []),
     ];

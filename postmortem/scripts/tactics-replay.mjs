@@ -9,7 +9,7 @@ const level = Number(process.argv[3] ?? 0);
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on('pageerror', e => console.log('[pageerror]', e.message));
-await page.goto(`http://localhost:${process.env.PORT ?? 5185}/?room=tactics`);
+await page.goto(`http://localhost:${process.env.PORT ?? 5185}/?room=tactics&intro=0`);
 await page.waitForFunction(() => window.game && !document.querySelector('.loading'), null, { timeout: 90000 });
 await page.waitForTimeout(2000);
 const T = 'game.level.room.tactics';

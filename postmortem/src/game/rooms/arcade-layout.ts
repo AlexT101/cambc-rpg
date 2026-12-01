@@ -56,8 +56,8 @@ export const ATTENDANT = {
   label: 'Ryth',
   // The scoreboard counts each game's levels won (the Deep Mine its floors) this session, in memory (MINIGAMES.md, Results).
   lines: [
-    'Welcome to the arcade! Five cabinets, five games, all played with champions you know.',
-    'Step up to one to see how it plays. The board over my head counts what you clear while you\'re here.',
+    'Each machine here is a small game played with champions from the real one.',
+    'Press E at a machine to pick a level. The board above me counts the levels you clear.',
   ],
 };
 

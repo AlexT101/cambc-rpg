@@ -24,7 +24,7 @@ const GAP = 16;
 /** Seconds a fall shows before the game-over overlay. */
 const FALL_BEAT = 1.0;
 const MEDALS = [
-  { name: 'GOLD', color: INK.gold },
+  { name: 'GOLD', color: INK.medal },
   { name: 'SILVER', color: INK.silver },
   { name: 'BRONZE', color: INK.bronze },
 ];
@@ -40,7 +40,7 @@ const WALK_KEYS = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowleft', 'arrowdow
 const MAX_ZOOM = 0.8;
 
 /**
- * The cabinet's card, the one place the game explains itself. Its rules: a dash crosses holes but not walls or visible
+ * The cabinet's card and the rules shown on coming in, the one place the game explains itself. The game's rules behind them: a dash crosses holes but not walls or visible
  * camps (cambc-rules.yaml, `abilities.dash`), and Vendetta's passive readies both her abilities on a kill
  * (`champions.vendetta.passive`); breaking a cluster stands in for the kill. Landing exactly where aimed, and falling,
  * are this game's own.
@@ -48,12 +48,11 @@ const MAX_ZOOM = 0.8;
 export const info: MinigameInfo = {
   id: 'dash',
   title: 'Dash Gauntlet',
-  intro: [
-    'Race Vendetta from the blue pad to the gold one.',
-    'Q dashes two tiles in the direction you hold, or toward the pointer. A dash passes over holes, but not through walls or gem clusters.',
-    'It lands exactly where you aim it. Aimed at a hole, Vendetta falls.',
-    'Each dash is spent until you break a gem cluster, as her passive readies it on a kill.',
-    'R restarts.',
+  blurb: 'Race Vendetta across islands over the void, breaking gem clusters to get her dash back.',
+  rules: [
+    'Get from the blue pad to the gold pad as fast as you can.',
+    'Q dashes two tiles over holes, the way you are holding or toward the pointer.',
+    'Your dash starts used up. Break a gem cluster to ready it, as a kill does in the game.',
   ],
   levels: DASH_LEVELS.length,
 };
@@ -142,7 +141,7 @@ export function buildDash(ctx: RoomContext): RoomScene & { gauntlet: unknown } {
   /** The player's tile in the current level's own coordinates. */
   const local = () => { const t = ctx.playerTile(); return { x: t.x, y: t.y - BANDS[level] }; };
   const draw = () => {
-    const line1 = `TIME ${fmt(state === 'ready' ? 0 : last)}   BEST ${fmt(best[level])}`;
+    const line1 = `TIME ${fmt(state === 'ready' ? 0 : last)}${best[level] < Infinity ? `   ${ink(`BEST ${fmt(best[level])}`, INK.dim)}` : ''}`;
     const line2 = MEDALS.map((m, i) => ink(`${m.name} ${DASH_LEVELS[level].medals[i]}`, m.color)).join('  ');
     hud.set([line1, line2]);
   };
@@ -154,6 +153,8 @@ export function buildDash(ctx: RoomContext): RoomScene & { gauntlet: unknown } {
       champion: 'Vendetta',
       combat: true,
       breakables: { regrow: DASH_REGROW, spent: ['dash'], fall: true },
+      // The course being played, from a head's height over its top row to the cliff under its bottom one.
+      overview: () => ({ x0: 0, y0: (BANDS[level] + ROWS[level].y0 - 1) * B, x1: DASH_LEVELS[level].map[0].length * B, y1: (BANDS[level] + ROWS[level].y1 + 1.5) * B }),
       start() {
         level = Math.min(ctx.arcade.level(), DASH_LEVELS.length - 1);
         state = 'ready'; last = 0;

@@ -5,7 +5,7 @@ import { computeFov } from '../fov';
 import { ART_RES } from '../landmask';
 import { Banner, INK, ink, Strip } from '../minigame/hud';
 import type { MinigameInfo } from '../minigame/types';
-import { buildWalls, buildWallShadows } from '../terrain';
+import { buildWalls, buildWallShadows, WALL_HEIGHT } from '../terrain';
 import { wardFigure } from '../ward';
 import { Tile, World } from '../world';
 import { VIEW_TILES, type Point, type RoomContext, type RoomScene } from './index';
@@ -35,6 +35,8 @@ import { VIEW_TILES, type Point, type RoomContext, type RoomScene } from './inde
  * Taking the cache opens the gate: level 1 sends its middle guard to the north strip, the way in; levels 2 and 5 have a
  * guard re-place its ward (a new ward replaces the old one, placed from within 2 tiles), over the cache's corner and over
  * the way in.
+ * The gate is a block of planks and iron bands as tall as the walls, sorted and shadowed as a wall is, so it reads as
+ * one; opening, it sinks into the ground and lies flush, a plate on the ground layer that the guards' sight shades.
  * The look stays flat and simple: an arcade game rather than the site's painted rooms. The view follows Tavi at ZOOM,
  * held inside the garden.
  */
@@ -52,6 +54,12 @@ const CAUGHT_BEAT = 1.4;
 const CHASE = 0xff1a4a;
 /** The view's zoom: close enough to read the sprites, following Tavi within the garden. */
 const ZOOM = 0.8;
+/** The gate's oak, outline to highlight, its south face a step darker as a wall's face is, and its iron bands. */
+const OAK = [0x24170d, 0x4a311b, 0x6b4a2a, 0x8a6338, 0xa77c47];
+const OAK_FACE = [0x1e130b, 0x3a2614, 0x573b20, 0x70502d];
+const IRON = [0x1d1e23, 0x40434b, 0x5a5e68, 0x9aa0aa];
+/** Seconds the gate takes to sink into the ground once the gems are taken. */
+const GATE_SINK = 0.55;
 
 interface Waypoint { x: number; y: number; wait: number }
 const wp = (x: number, y: number, wait = 0): Waypoint => ({ x, y, wait });
@@ -253,18 +261,15 @@ const LEVELS: LevelDef[] = [
   },
 ];
 
-/** The cabinet's card. */
+/** The cabinet's card (`blurb`) and the rules shown on coming in. */
 export const info: MinigameInfo = {
   id: 'hedge',
   title: 'Hedge Garden',
-  intro: [
-    'Sneak in as Tavi, take the gems and get back to the start.',
-    'Guards see as champions do: the square around them, blocked by walls and bushes.',
-    'A guard sees the tiles shaded solid in its color, not the striped ones.',
-    'No guard sees into a bush from outside it, so a bush hides you.',
-    'A guard inside a bush sees all of that bush.',
-    'A ward sees for its guard. On a bush, it sees into that bush.',
-    'Linger in sight and a guard gives chase. If it reaches you, you\'re caught.',
+  blurb: 'Sneak Tavi past the guards to a cache of gems and back out again.',
+  rules: [
+    'Take the gems and get back to the start pad.',
+    'Guards see the tiles shaded solid, not the striped ones.',
+    'A bush hides you, unless a guard or its ward is in that bush.',
   ],
   levels: LEVELS.length,
 };
@@ -282,6 +287,56 @@ function layTiles(w: World, L: LevelDef) {
     w.set(x, y, c === '#' || c === '=' ? Tile.Wall : c === '"' ? Tile.Bush : Tile.Ground);
   }
   w.start = { ...find(L, 'S')[0] };
+}
+
+/** An art pixel, in world units. */
+const AP = B / ART_RES;
+
+/**
+ * A gate tile's top, a colour for each art pixel (u east, v south, 0 to 24): oak planks along the gate's run
+ * (`alongX`), a seam between each, crossed by two iron bands with a rivet on each plank. `joinA` and `joinB`: the run
+ * goes on past this tile's west (or north) and east (or south) side, so no outline there.
+ */
+function gateTop(alongX: boolean, joinA: boolean, joinB: boolean) {
+  return (u: number, v: number): number => {
+    const along = alongX ? u : v, across = alongX ? v : u;
+    if (across === 0 || across === ART_RES - 1 || (along === 0 && !joinA) || (along === ART_RES - 1 && !joinB)) return OAK[0];
+    const k = (across - 1) % 6;
+    if (along === 5 || along === 18) return k === 2 ? IRON[3] : IRON[2];
+    if (along === 6 || along === 19) return IRON[1];
+    return k === 5 ? OAK[1] : k === 0 ? OAK[3] : OAK[2];
+  };
+}
+
+/**
+ * A gate tile's south face (u east, r down from the top's edge): upright planks, a step darker, under a lit lip, with
+ * two iron bands and a dark foot. `joinW`, `joinE`: the gate goes on that way, so no outline there (two tiles side by
+ * side meet at a double seam, as the two leaves of a gate do).
+ */
+function gateFace(joinW: boolean, joinE: boolean) {
+  return (u: number, r: number): number => {
+    if (r >= 9 || (u === 0 && !joinW) || (u === ART_RES - 1 && !joinE)) return OAK_FACE[0];
+    if (r === 0) return OAK_FACE[3];
+    const k = (((u - 1) % 6) + 6) % 6;
+    if (r === 2 || r === 6) return k === 2 ? IRON[3] : IRON[2];
+    if (r === 3 || r === 7) return IRON[1];
+    return k === 5 ? OAK_FACE[1] : k === 0 ? OAK_FACE[3] : OAK_FACE[2];
+  };
+}
+
+/** Paints rows of art pixels from (x0, y0), each row `rows[r]` units tall, merging runs of one colour into one rect. */
+function paintCells(g: Graphics, x0: number, y0: number, rows: number[], color: (u: number, r: number) => number) {
+  let y = y0;
+  rows.forEach((tall, r) => {
+    for (let u = 0; u < ART_RES;) {
+      const c = color(u, r);
+      let e = u + 1;
+      while (e < ART_RES && color(e, r) === c) e++;
+      g.rect(x0 + u * AP, y, (e - u) * AP, tall).fill(c);
+      u = e;
+    }
+    y += tall;
+  });
 }
 
 export function hedgeWorld(): World {
@@ -384,8 +439,13 @@ export function buildHedge(ctx: RoomContext): RoomScene {
   };
 
   // ------------------------------------------------ the layers (filled per level)
-  const ground = new Graphics(), bushes = new Graphics(), sightLayer = new Container(), gate = new Graphics(), shade = new Container();
-  ctx.ground.addChild(ground, bushes, sightLayer, gate, shade);
+  const ground = new Graphics(), bushes = new Graphics(), sightLayer = new Container(), shade = new Container();
+  ctx.ground.addChild(ground, bushes, sightLayer, shade);
+  /** The gate as it stands (each tile's piece in the sorted layer, its body sinking) and its shadow; 0 shut, 1 sunk. */
+  const WALL_H = WALL_HEIGHT * B;
+  let gatePieces: { piece: Container; body: Graphics }[] = [];
+  let gateShadow: Container | null = null;
+  let gateK = 0, gateTo = 0;
   const marks = new Container();
   ctx.over.addChild(marks);
   let walls: Container[] = [];
@@ -412,7 +472,7 @@ export function buildHedge(ctx: RoomContext): RoomScene {
   };
 
   const drawGround = () => {
-    ground.clear(); bushes.clear(); gate.clear();
+    ground.clear(); bushes.clear();
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       ground.rect(x * B, y * B, B, B).fill((x + y) % 2 ? 0x5f8a44 : 0x67934a);
       if (isStart({ x, y })) ground.rect((x + 0.06) * B, (y + 0.06) * B, 0.88 * B, 0.88 * B).fill({ color: 0x4a8fe0, alpha: 0.5 }).stroke({ color: 0x4a8fe0, width: 3 });
@@ -421,11 +481,6 @@ export function buildHedge(ctx: RoomContext): RoomScene {
       for (const [ox, oy, r] of [[0.28, 0.3, 0.26], [0.72, 0.32, 0.24], [0.5, 0.7, 0.3], [0.2, 0.75, 0.2], [0.8, 0.75, 0.2]])
         bushes.circle((x + ox) * B, (y + oy) * B, r * B).fill(0x3d7434);
       bushes.circle((x + 0.45) * B, (y + 0.4) * B, 0.1 * B).fill(0x5a9a46);
-    }
-    // The gate: walls in the world while shut, drawn apart so it can open.
-    for (const p of gateTiles) {
-      gate.rect(p.x * B, p.y * B, B, B).fill(0x6b4a2a);
-      for (let i = 0; i < 4; i++) gate.rect((p.x + 0.1 + i * 0.22) * B, (p.y + 0.05) * B, 0.12 * B, 0.9 * B).fill(0x8a6338);
     }
     // The outdoor walls, but not over the gate.
     const plan = new World(W, H);
@@ -436,6 +491,40 @@ export function buildHedge(ctx: RoomContext): RoomScene {
     shade.removeChildren().forEach(c => c.destroy({ children: true }));
     shade.addChild(buildWallShadows(plan));
     buildWalls(plan, atlases, c => { walls.push(c); ctx.sorted.addChild(c); });
+
+    // The gate: walls in the world while shut, drawn apart so it can sink. Its top lies flush on the ground as a plate,
+    // under the gate itself, which stands a wall's height on the tile (its top raised, its face where open to the
+    // south), sorted as a wall is (terrain.ts), and shadowed as one.
+    for (const { piece } of gatePieces) piece.destroy({ children: true });
+    gatePieces = [];
+    gateShadow = null;
+    const isGate = (x: number, y: number) => L.map[y]?.[x] === '=';
+    const solid = (x: number, y: number) => '#='.includes(L.map[y]?.[x] ?? '#');
+    const topRows = Array<number>(ART_RES).fill(AP);
+    const nFace = Math.floor(WALL_H / AP), faceRows = [...Array<number>(nFace).fill(AP), ...(WALL_H > nFace * AP ? [WALL_H - nFace * AP] : [])];
+    for (const p of gateTiles) {
+      // Its run: north to south where it joins a gate or stands between walls that way, else west to east.
+      const alongX = !(isGate(p.x, p.y - 1) || isGate(p.x, p.y + 1) || (solid(p.x, p.y - 1) && solid(p.x, p.y + 1)));
+      const top = alongX ? gateTop(true, isGate(p.x - 1, p.y), isGate(p.x + 1, p.y)) : gateTop(false, isGate(p.x, p.y - 1), isGate(p.x, p.y + 1));
+      paintCells(ground, p.x * B, p.y * B, topRows, top);
+      const piece = new Container(), body = new Graphics(), mask = new Graphics();
+      piece.position.set(p.x * B, (p.y + 1) * B);
+      piece.zIndex = (p.y + 1) * B - 1 - 1e-6;
+      paintCells(body, 0, -B - WALL_H, topRows, top);
+      if (!solid(p.x, p.y + 1)) paintCells(body, 0, -WALL_H, faceRows, gateFace(isGate(p.x - 1, p.y), isGate(p.x + 1, p.y)));
+      // Nothing below the ground shows, so the gate sinks into it.
+      mask.rect(0, -B - WALL_H, B, B + WALL_H).fill(0xffffff);
+      piece.addChild(body, mask);
+      body.mask = mask;
+      ctx.sorted.addChild(piece);
+      gatePieces.push({ piece, body });
+    }
+    if (gateTiles.length) {
+      const only = new World(W, H);
+      for (const p of gateTiles) only.set(p.x, p.y, Tile.Wall);
+      gateShadow = buildWallShadows(only);
+      shade.addChild(gateShadow);
+    }
   };
 
   /** Lays level n: its tiles, its look and its guards. */
@@ -542,9 +631,18 @@ export function buildHedge(ctx: RoomContext): RoomScene {
   const best: number[] = LEVELS.map(() => Infinity);
   let hiddenNow = false;
 
+  /** The gate drawn `gateK` of the way sunk, eased; gone from the sorted layer once flush, leaving its plate. */
+  const drawGate = () => {
+    const e = gateK * gateK * (3 - 2 * gateK);
+    for (const { piece, body } of gatePieces) { body.y = WALL_H * e; piece.visible = gateK < 1; }
+    if (gateShadow) gateShadow.alpha = 1 - e;
+  };
+  /** Shut at once (a restart), or opening: the tiles walkable now, the gate sinking over GATE_SINK. */
   const setGate = (open: boolean) => {
     for (const p of gateTiles) world.set(p.x, p.y, open ? Tile.Ground : Tile.Wall);
-    gate.alpha = open ? 0.25 : 1;
+    gateTo = open ? 1 : 0;
+    if (!open) gateK = 0;
+    drawGate();
   };
   const restart = (again: boolean) => {
     const n = Math.min(Math.max(0, ctx.arcade.level()), LEVELS.length - 1);
@@ -607,15 +705,9 @@ export function buildHedge(ctx: RoomContext): RoomScene {
 
   const fmt = (s: number) => s.toFixed(1);
   const drawHud = () => {
-    const status = phase === 'caught' ? ink('CAUGHT', INK.red)
-      : guards.some(gd => gd.state === 'chase') ? ink('SPOTTED!', INK.red)
-      : guards.some(gd => gd.seer) ? ink('SEEN', INK.orange)
-      : hiddenNow ? ink('HIDDEN', INK.green)
-      : ink('UNSEEN', INK.dim);
-    hud.set([
-      `${LEVELS.length > 1 ? `LEVEL ${laid + 1}   ` : ''}GEMS ${taken ? ink('TAKEN', INK.pink) : ink('NOT TAKEN', INK.dim)}   TIME ${fmt(clock)}   SPOTTED ${spotted}`,
-      `${status}   ${ink(`TRY ${attempts}`, INK.dim)}`,
-    ]);
+    // Only what the garden doesn't show: the level, the clock and the try. Being seen, chased or hidden shows on the
+    // map, and the gems' going from the cache.
+    hud.set([`${LEVELS.length > 1 ? `${ink(`LEVEL ${laid + 1}`, INK.dim)}   ` : ''}TIME ${fmt(clock)}   ${ink(`TRY ${attempts}`, INK.dim)}`]);
     if (phase === 'won') banner.set('ESCAPED WITH THE GEMS');
     else if (phase === 'caught') banner.set('CAUGHT!', [], INK.red);
     else banner.set(null);
@@ -637,6 +729,7 @@ export function buildHedge(ctx: RoomContext): RoomScene {
       champion: 'Tavi',
       combat: false,
       held: () => phase === 'caught' || phase === 'won',
+      overview: () => ({ x0: 0, y0: 0, x1: W * B, y1: H * B }),
       start(again) {
         restart(again);
         hud.show(true);
@@ -665,6 +758,7 @@ export function buildHedge(ctx: RoomContext): RoomScene {
     },
     update({ dt, time }) {
       const p = ctx.playerTile(), pk = key(p);
+      if (gateK < gateTo) { gateK = Math.min(gateTo, gateK + dt / GATE_SINK); drawGate(); }
 
       // The beat over, the game-over overlay (once: it holds the game until Restart).
       if (phase === 'caught' && time - caughtAt >= CAUGHT_BEAT) { banner.set(null); ctx.arcade.fail('Caught!', `Time ${fmt(clock)}. Spotted ${spotted} ${spotted === 1 ? 'time' : 'times'}.`); return; }
@@ -687,7 +781,7 @@ export function buildHedge(ctx: RoomContext): RoomScene {
         ctx.arcade.win([
           `Time ${fmt(clock)} s`,
           spotted ? `Spotted ${spotted} ${spotted === 1 ? 'time' : 'times'}` : ink('Never spotted', INK.green),
-          ...(before === Infinity ? [] : clock < before ? [ink('A new best', INK.gold)] : [ink(`Best ${fmt(before)} s`, INK.dim)]),
+          ...(before === Infinity ? [] : clock < before ? [ink('New best', INK.green)] : [ink(`Best ${fmt(before)} s`, INK.dim)]),
         ]);
       }
 

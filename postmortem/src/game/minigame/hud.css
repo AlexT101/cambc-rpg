@@ -1,59 +1,139 @@
 /*
- * The minigames' HUD kit (hud.ts): one flat arcade look for every game. One font (Silkscreen), the palette below, and
- * one panel: a solid dark fill, a light border and a hard drop shadow, no rounding, no gradients.
+ * The minigames' HUD kit (hud.ts), in the islands' own HUD style (styles.css): the pixel font for labels and the serif
+ * for prose, the dark panel with its gold-dim frame and inset gold line, gold as the accent, and the teleport menu's
+ * boxes and hard-edged gold rings for buttons. The palette below is `INK` in hud.ts; keep the two in step.
  */
 :root {
-  --mg-bg: #0d0f17;
-  --mg-panel: #161a26;
-  --mg-line: #e9ecf5;
-  --mg-text: #f4f5fa;
-  --mg-dim: #8a90a0;
-  --mg-gold: #ffd23f;
-  --mg-red: #ff4d5e;
-  --mg-green: #6dff8e;
-  --mg-cyan: #5fd8ff;
+  --mg-bg: #0b0c10;
+  --mg-line: var(--gold);
+  --mg-text: var(--ink);
+  --mg-dim: var(--gold-dim);
+  --mg-gold: var(--gold);
+  --mg-red: #ff8f8a;
+  --mg-green: #a9c98f;
+  --mg-cyan: #7fb2ff;
   --mg-pink: #ff9df2;
 }
 
+/* A panel as the dialogue's and the lab card's. */
 .mg-panel {
-  font-family: 'Silkscreen', ui-monospace, monospace; color: var(--mg-text); letter-spacing: 0.06em; line-height: 1.5;
-  background: var(--mg-panel); border: calc(2 * var(--px)) solid var(--mg-line);
-  box-shadow: calc(4 * var(--px)) calc(4 * var(--px)) 0 #000; text-align: center; white-space: pre;
+  font-family: var(--pixel); color: var(--ink); letter-spacing: 0.06em; line-height: 1.5;
+  background: var(--panel); border: calc(2 * var(--px)) solid var(--gold-dim);
+  box-shadow: 0 0 0 calc(4 * var(--px)) rgba(0, 0, 0, 0.6), inset 0 0 0 var(--px) rgba(201, 168, 106, 0.25);
+  text-align: center; white-space: pre;
 }
 
-/* The status strip, top middle: a few short lines. */
+/* The status strip, top middle: a few short lines, boxed as the ability bar's keys and the E prompt are. */
 .mg-strip {
   position: fixed; top: calc(12 * var(--px)); left: 50%; transform: translateX(-50%); z-index: 50; pointer-events: none;
   font-size: calc(14 * var(--px)); padding: calc(6 * var(--px)) calc(14 * var(--px));
+  border-width: var(--px); box-shadow: none;
 }
 
-/* The result banner, over the middle: the game goes on under it. */
+/* The result banner, over the middle, unboxed as a fight's banner is: the game goes on under it. */
 .mg-banner {
   position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%); z-index: 50; pointer-events: none;
-  font-size: calc(24 * var(--px)); padding: calc(14 * var(--px)) calc(26 * var(--px)); border-color: var(--mg-gold);
+  display: flex; flex-direction: column; align-items: center; gap: calc(8 * var(--px)); text-align: center; white-space: pre;
+  font-family: var(--pixel); font-size: calc(40 * var(--px)); letter-spacing: 0.1em; color: var(--ink);
+  text-shadow: calc(3 * var(--px)) calc(3 * var(--px)) 0 #0d0e12;
 }
-.mg-banner .mg-sub { font-size: calc(14 * var(--px)); }
+.mg-banner .mg-sub {
+  font-size: calc(15 * var(--px)); letter-spacing: 0.22em; text-transform: uppercase; color: var(--gold);
+  text-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 #0d0e12;
+}
 
-/* The overlays (game over, exit, a cabinet's card, the scoreboard): the game waits behind them. */
+/* The overlays (a cabinet's card, a game's rules, game over, a win, leaving, the scoreboard): the game waits behind. */
 .mg-overlay {
   position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center;
-  background: rgba(5, 6, 10, 0.6);
+  background: rgba(5, 6, 9, 0.66); animation: fade 0.2s ease-out;
+  /* The UI's scale, but only as far up as the panel still fits (about 360 px tall at scale 1). */
+  --px: min(calc(1px * var(--ui)), max(0.75px, min(calc(92vw / 520), calc(88vh / 360))));
 }
+/* A game's rules: the map shows through, for planning. */
+.mg-overlay.clear { background: rgba(5, 6, 9, 0.4); }
 /* A banner says what the overlay over it says again, and would show through its shade: it goes while an overlay is up. */
 body:has(.mg-overlay) .mg-banner { visibility: hidden; }
-.mg-overlay .mg-panel { min-width: calc(320 * var(--px)); padding: calc(20 * var(--px)) calc(28 * var(--px)); }
-.mg-title { font-size: calc(28 * var(--px)); margin-bottom: calc(6 * var(--px)); color: var(--mg-gold); }
-.mg-title.fail { color: var(--mg-red); }
-.mg-lines { font-size: calc(13 * var(--px)); white-space: pre-wrap; max-width: calc(460 * var(--px)); margin: 0 auto; }
-.mg-lines p { margin: calc(4 * var(--px)) 0; }
-.mg-table { margin: calc(10 * var(--px)) auto 0; border-collapse: collapse; font-size: calc(14 * var(--px)); }
-.mg-table td { padding: calc(3 * var(--px)) calc(10 * var(--px)); text-align: left; }
-.mg-table td:last-child { text-align: right; color: var(--mg-gold); }
-.mg-buttons { display: flex; gap: calc(12 * var(--px)); justify-content: center; margin-top: calc(18 * var(--px)); }
-.mg-btn {
-  font: inherit; font-size: calc(14 * var(--px)); letter-spacing: 0.08em; cursor: pointer;
-  color: var(--mg-text); background: var(--mg-bg); border: calc(2 * var(--px)) solid var(--mg-dim);
-  padding: calc(6 * var(--px)) calc(16 * var(--px));
+.mg-overlay > .mg-panel {
+  position: relative; display: flex; flex-direction: column; gap: calc(12 * var(--px)); width: calc(440 * var(--px));
+  padding: calc(20 * var(--px)) calc(28 * var(--px)) calc(24 * var(--px)); white-space: normal;
+  animation: pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
+.mg-title {
+  font-size: calc(20 * var(--px)); line-height: 1.3; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink);
+  text-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 #0d0e12;
+}
+.mg-title.fail { color: var(--mg-red); }
+/* The level, or what kind of screen this is, small in gold over the title. */
+.mg-kicker { font-size: calc(11 * var(--px)); letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold); margin-bottom: calc(-8 * var(--px)); }
+/* Prose in the serif, as the lab card's and the credits'. */
+.mg-lines { font-family: var(--serif); font-size: calc(20 * var(--px)); line-height: 1.3; letter-spacing: 0; color: var(--ink); }
+.mg-lines p { margin: 0; }
+.mg-lines p + p { margin-top: calc(6 * var(--px)); }
+/* A game's rules, one to a line, left-aligned under a gold diamond. */
+.mg-lines.rules { text-align: left; }
+.mg-lines.rules p { position: relative; padding-left: calc(18 * var(--px)); }
+.mg-lines.rules p::before {
+  content: ''; position: absolute; left: calc(2 * var(--px)); top: 0.55em; width: calc(6 * var(--px)); height: calc(6 * var(--px));
+  transform: rotate(45deg); background: var(--gold);
+}
+.mg-table { margin: 0 auto; border-collapse: collapse; font-size: calc(13 * var(--px)); }
+.mg-table td { padding: calc(3 * var(--px)) calc(10 * var(--px)); text-align: left; text-transform: uppercase; }
+.mg-table td:last-child { text-align: right; color: var(--gold); }
+
+.mg-buttons { display: flex; gap: calc(14 * var(--px)); justify-content: center; margin-top: calc(8 * var(--px)); }
+/* Buttons boxed as the teleport menu's places. */
+.mg-btn {
+  position: relative; margin: 0; cursor: pointer; white-space: nowrap;
+  padding: calc(9 * var(--px)) calc(18 * var(--px)) calc(8 * var(--px)); line-height: 1; background: var(--panel);
+  border: calc(2 * var(--px)) solid var(--gold-dim);
+  box-shadow: 0 0 0 calc(4 * var(--px)) rgba(0, 0, 0, 0.6), inset 0 0 0 var(--px) rgba(201, 168, 106, 0.25);
+  font-family: var(--pixel); font-size: calc(13 * var(--px)); letter-spacing: 0.08em; color: var(--gold); text-transform: uppercase;
+  transition: transform 0.12s ease-out;
+}
+.mg-btn:focus { outline: none; }
 .mg-btn.disabled { opacity: 0.35; cursor: default; }
-.mg-btn.focused { color: var(--mg-bg); background: var(--mg-gold); border-color: var(--mg-gold); }
+/* Hard-edged rings, as a focused place's. */
+.mg-btn.focused {
+  border-color: var(--gold); color: var(--ink); transform: translateY(calc(-2 * var(--px)));
+  box-shadow: 0 0 0 calc(3 * var(--px)) #1a1710, 0 0 0 calc(5 * var(--px)) var(--gold), 0 0 0 calc(7 * var(--px)) #1a1710,
+    0 0 0 calc(9 * var(--px)) rgba(201, 168, 106, 0.35);
+}
+
+/* A card's close button: a square boxed as the buttons are, an X in gold, in the panel's top right corner. */
+.mg-close {
+  position: absolute; top: calc(10 * var(--px)); right: calc(10 * var(--px)); margin: 0; padding: 0; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; width: calc(30 * var(--px)); height: calc(30 * var(--px));
+  background: var(--panel); border: calc(2 * var(--px)) solid var(--gold-dim); color: var(--gold);
+  box-shadow: inset 0 0 0 var(--px) rgba(201, 168, 106, 0.25);
+}
+.mg-close svg { width: calc(14 * var(--px)); height: calc(14 * var(--px)); }
+.mg-close:focus { outline: none; }
+.mg-close:hover { border-color: var(--gold); color: var(--ink); box-shadow: 0 0 0 calc(2 * var(--px)) #1a1710, 0 0 0 calc(4 * var(--px)) var(--gold); }
+
+/* The level picker beside Play: a button that drops a list of the levels. */
+.mg-select { position: relative; }
+.mg-select > .mg-btn { display: flex; align-items: center; gap: calc(10 * var(--px)); }
+.mg-caret { font-size: calc(9 * var(--px)); color: var(--gold); }
+.mg-options {
+  position: absolute; left: 50%; top: calc(100% + 12 * var(--px)); transform: translateX(-50%); z-index: 1;
+  display: flex; flex-direction: column; min-width: 100%; padding: calc(4 * var(--px)) 0;
+  background: #121318; border: calc(2 * var(--px)) solid var(--gold-dim);
+  box-shadow: 0 0 0 calc(4 * var(--px)) rgba(0, 0, 0, 0.6), inset 0 0 0 var(--px) rgba(201, 168, 106, 0.25);
+  animation: fade 0.12s ease-out;
+}
+.mg-option {
+  position: relative; display: flex; align-items: center; gap: calc(8 * var(--px));
+  margin: 0; padding: calc(7 * var(--px)) calc(14 * var(--px)) calc(6 * var(--px)) calc(22 * var(--px)); cursor: pointer;
+  background: none; border: 0; text-align: left; white-space: nowrap;
+  font-family: var(--pixel); font-size: calc(12 * var(--px)); letter-spacing: 0.08em; color: var(--gold); text-transform: uppercase;
+}
+.mg-option:focus { outline: none; }
+.mg-option.disabled { color: var(--gold-dim); cursor: default; }
+/* A locked level's padlock, before its name in the place the focus arrow takes on an open one. */
+.mg-lock { position: absolute; left: calc(7 * var(--px)); width: calc(7 * var(--px)); height: calc(8 * var(--px)); }
+.mg-option.focused { color: var(--ink); background: rgba(201, 168, 106, 0.14); }
+.mg-option.focused::before {
+  content: '▶'; position: absolute; left: calc(7 * var(--px)); font-size: calc(8 * var(--px)); color: var(--gold);
+}
+/* A level won this session. */
+.mg-done { margin-left: auto; width: calc(6 * var(--px)); height: calc(6 * var(--px)); transform: rotate(45deg); background: var(--gold); flex-shrink: 0; }

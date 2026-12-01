@@ -91,16 +91,16 @@ const PRISM_GEM_FOCUS = 1.5;
 
 export type { MinePack };
 
-/** The cabinet's card. */
+/** The cabinet's card (`blurb`) and the rules shown on coming in. */
 export const info: MinigameInfo = {
   id: 'mine',
   title: 'Deep Mine',
   unit: 'floors',
-  intro: [
-    'Go down floor by floor. Beat every monster on a floor to open the ladder down.',
-    'Each floor you clear gives your champion a random shard. Only the ladder heals.',
-    'Every 5th floor, an altar banks how deep you got and takes you back to the top, your shards left behind.',
-    'Dying loses the run since the last altar.',
+  blurb: 'Take any champion down a mine, one floor of monsters at a time.',
+  rules: [
+    'Only going down a ladder restores health.',
+    'Every fifth floor has an altar that saves how deep you got. It takes you back to the top, and your shards stay behind.',
+    'If you die, you lose everything since the last altar.',
   ],
 };
 
@@ -289,12 +289,11 @@ export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
 
   // ---------------------------------------------------------------- the HUD
   const hud = new Strip();
-  const nextAltar = () => Math.max(MINE.altarEvery, Math.ceil(floor / MINE.altarEvery) * MINE.altarEvery);
   const drawHud = () => {
     const where = floor === 0 ? 'THE TOP' : `FLOOR ${floor}`;
-    const line1 = `${where}   ${ink('GEMS', INK.pink)} ${run}   BANKED ${best ? `FLOOR ${best}` : ink('NONE', INK.dim)}`;
-    const line2 = ink(`ALTAR AT FLOOR ${nextAltar()}`, INK.dim);
-    hud.set(now < messageUntil ? [line1, line2, ...message.map(m => ink(m, INK.gold))] : [line1, line2]);
+    // The altar's floors aren't counted down: the altar shows when it comes.
+    const line1 = `${where}   ${ink('GEMS', INK.pink)} ${run}${best ? `   ${ink(`SAVED FLOOR ${best}`, INK.dim)}` : ''}`;
+    hud.set(now < messageUntil ? [line1, ...message.map(m => ink(m, INK.gold))] : [line1]);
     drawKit();
   };
 
@@ -345,7 +344,7 @@ export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
     if (html !== kitShown) { kit.innerHTML = html; kitShown = html; }
   }
 
-  const altarLabel = () => `Altar: Bank Floor ${floor}`;
+  const altarLabel = () => `Altar: Save Floor ${floor}`;
 
   return {
     entry: { ...TOP_ENTRY, facing: 1 },
@@ -358,12 +357,13 @@ export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
       canChoose: () => floor === 0,
       // At the top nothing is at stake: the run since the last altar is lost only below it.
       atStake: () => floor > 0,
+      overview: () => ({ x0: 0, y0: 0, x1: W * B, y1: H * B }),
       start() { messageUntil = 0; hud.show(true); kit.style.display = 'block'; drawHud(); },
       stop() { hud.show(false); kit.style.display = 'none'; },
       died() {
         if (floor === 0) return;
         const n = shardCount(), lost = [run ? `${run} ${run === 1 ? 'gem' : 'gems'}` : '', n ? `${n} ${n === 1 ? 'shard' : 'shards'}` : ''].filter(Boolean);
-        ctx.arcade.fail(`Died on Floor ${floor}`, [lost.length ? `${lost.join(' and ')} lost.` : '', best ? `Floor ${best} stays banked.` : ''].filter(Boolean).join(' '));
+        ctx.arcade.fail(`Died on Floor ${floor}`, [lost.length ? `${lost.join(' and ')} lost.` : '', best ? `Floor ${best} is still saved.` : ''].filter(Boolean).join(' '));
       },
       descent: {
         get floor() { return floor; },
@@ -392,14 +392,14 @@ export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
           }
           draw();
           const shard = got.emblem ? `${got.f.name} Emblem: ${got.f.emblem}` : `+1 ${got.f.name} ${STAT_NAME[got.stat]} Shard`;
-          say(altar ? [shard, `The altar banks Floor ${floor}`] : [shard], altar ? 8 : got.emblem ? 6 : 4);
+          say(altar ? [shard, `The altar saves Floor ${floor}`] : [shard], altar ? 8 : got.emblem ? 6 : 4);
         },
         loot(gems) { run += gems; },
         bank() {
           best = Math.max(best, floor);
           // The scoreboard's floors: the deepest floor banked at an altar.
           ctx.arcade.progress(best);
-          say([`Banked Floor ${floor}`], 6);
+          say([`Floor ${floor} saved`], 6);
         },
         play(sprites) { if (sprites.join() !== bodies.join()) { bodies = sprites; drawKit(); } },
         stats,

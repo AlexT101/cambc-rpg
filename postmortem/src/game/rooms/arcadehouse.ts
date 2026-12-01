@@ -17,7 +17,7 @@ import { DASH_BODY, GEM, HEDGE_BODY, MINE_BODY, neon, SIGN } from './arcade-prop
  * lit inside it in their games' colours, the hall's tubes on the wall behind them; cyan tubes up two chrome
  * pilasters framing the entrance; glass doors under a marquee canopy of bulbs, Ryth's desk and a machine glimpsed
  * through them; a lit poster of the gem to the east under a cyan neon gem; a pink tube low along the plinth; a step and
- * a tiled apron in the floor's two tiles; skylights glowing violet in the roof, an air conditioner, a vent and a bin.
+ * a tiled apron in the floor's two tiles; skylights glowing violet in the roof, an air conditioner and a vent.
  */
 export const ARCADE_HOUSE = { P: 40, w: 160, d: 120, oy: 8, shadowW: 240, shadowOy: 120 };
 
@@ -48,7 +48,6 @@ const LEGS = [8, 11];
 const SKYLIGHTS = [14, 31, 48].map(x0 => ({ x0, x1: x0 + 13, y0: 63, y1: 70 }));
 const AC = { x0: 132, x1: 150, y0: 58, y1: 69, h: 10 };
 const VENT = { x: 140, y: 84, r: 2.2, h: 6 };
-const BIN = { x: 149, y: 107, r: 4.5, h: 12 };
 const APRON = { half: 16, out: 12 };
 const STEP = { half: 12, out: 3 };
 
@@ -69,7 +68,7 @@ const BULB_OFF = 0x8a7a5a, BULB_ON = 0xffe7a0;
 /** Neon gone dark: a tube's glass, unlit. */
 const DEAD = { core: 0x5e4458, halo: 0x2a1f36 };
 
-const Part = { None: 0, Base: 1, Wall: 2, Parapet: 3, Pilaster: 4, Canopy: 5, Board: 6, Sky: 7, Ac: 8, Vent: 9, Bin: 10, Step: 11, Apron: 12 } as const;
+const Part = { None: 0, Base: 1, Wall: 2, Parapet: 3, Pilaster: 4, Canopy: 5, Board: 6, Sky: 7, Ac: 8, Vent: 9, Step: 11, Apron: 12 } as const;
 
 /** A 7-by-9 face for the band, one pixel per stroke: the letters of ARCADE. */
 const FACE: Record<string, string[]> = {
@@ -146,7 +145,6 @@ export function paintArcadeHouse(flat = false): HouseArt {
   const onBoard = (x: number) => Math.abs(x - AX) <= BOARD.half;
   const solid = (x: number, gy: number, z: number): number => {
     if (x < 0 || x >= FW || gy < 0 || gy >= FD || z < 0) return Part.None;
-    if (inDisc(x, gy, BIN) && z < BIN.h) return Part.Bin;
     const dx = x - AX;
     if (Math.abs(dx) <= CANOPY.half && gy >= HALL.y1 && gy < HALL.y1 + CANOPY.out && z >= CANOPY.z0 && z <= CANOPY.z1) return Part.Canopy;
     // The pilasters stand a pixel proud of the front, up to the band.
@@ -431,14 +429,6 @@ export function paintArcadeHouse(flat = false): HouseArt {
       case Part.Vent: {
         if (top) return inDisc(x, gy, { ...VENT, r: VENT.r - 1 }) ? PANEL[5] : CHROME[2];
         return step(CHROME, 3 + shade(round(x, VENT), shadowed(x, gy, z)));
-      }
-      case Part.Bin: {
-        if (top) return inDisc(x, gy, { ...BIN, r: BIN.r - 1.4 }) ? 0x0b0a12 : CHROME[2];
-        // Chrome, ribbed, a pink band round it.
-        const s = shade(round(x, BIN), shadowed(x, gy, z));
-        if (z === BIN.h - 1) return step(CHROME, 1 + s);
-        if (z === 3 || z === 4) return z === 4 ? PINK.tube : PINK.halo;
-        return step(CHROME, (z % 3 === 0 ? 3 : 2) + s);
       }
     }
     return -1;
