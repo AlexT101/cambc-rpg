@@ -1,4 +1,4 @@
-import { BufferImageSource, Container, GlProgram, Mesh, MeshGeometry, Shader, Texture, UniformGroup, type Renderer, type WebGLRenderer } from 'pixi.js';
+import { BufferImageSource, Container, GlProgram, Mesh, MeshGeometry, RenderTexture, Shader, Texture, UniformGroup, type Renderer, type TextureSource, type WebGLRenderer } from 'pixi.js';
 import { B } from './foliage';
 import { clamp, fbm, fbmGrid, periodicFbm } from './noise';
 import type { World } from './world';
@@ -97,10 +97,171 @@ const BLUR = S * 1.1;
 /**
  * How far, in cells, a cell's cover reaches into the blurred mask: the blur's reach (its box passes span under 3
  * sigma) and the upscale's cell, with room to spare. A redraw recomputes this far round the cells that changed, from
- * cells as far again, so the redrawn region comes out as a redraw of the whole mask would, but for the canvas blur's
- * rounding, which shifts with the drawn area's size: a level or two of alpha on a few hundred of its pixels.
+ * cells as far again, so the redrawn region comes out as a redraw of the whole mask would (on WebGL1's canvas, but for
+ * the canvas blur's rounding, which shifts with the drawn area's size: a level or two of alpha on a few hundred of its
+ * pixels).
  */
 const REACH = 5;
+
+/**
+ * The mask's blur as the 2D canvas does it (Chrome's Skia, on a canvas read back, so on the CPU), measured against
+ * it byte for byte: the cover drawn up S times with 4-bit bilinear weights (Skia's legacy bitmap filter), then a
+ * Gaussian of sigma BLUR as three box blurs of width d = floor(BLUR * 3 * sqrt(2 pi) / 4 + 0.5) = 12, even, so two of
+ * d offset half a pixel either way and one of d + 1, summed exactly and rounded to a byte with Skia's 32-bit fixed
+ * point, across the rows first and then down the columns.
+ */
+const BOX = 12;
+/** The three boxes as one kernel, `KERNEL[RADIUS + k]` the weight k pixels off, summing to `BOX * BOX * (BOX + 1)`. */
+const KERNEL = (() => {
+  const box = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => [a + i, 1] as [number, number]);
+  const conv = (p: [number, number][], q: [number, number][]) => {
+    const o = new Map<number, number>();
+    for (const [i, a] of p) for (const [j, b] of q) o.set(i + j, (o.get(i + j) ?? 0) + a * b);
+    return [...o].sort((a, b) => a[0] - b[0]);
+  };
+  return conv(conv(box(-BOX / 2, BOX / 2 - 1), box(-BOX / 2 + 1, BOX / 2)), box(-BOX / 2, BOX / 2)).map(([, w]) => w);
+})();
+const RADIUS = (KERNEL.length - 1) / 2;
+/** Cells a row pass reads across: its kernel's span in cells, and the next for the last pixel's pair. */
+const CELLS = Math.floor((2 * RADIUS + S - 1) / S) + 2;
+
+/**
+ * GLSL ES 3 (integers, `texelFetch`, float textures) for the blur's passes over the mask's pixels: `blurred(sum)`, a kernel's sum rounded to a byte as Skia rounds
+ * it (multiplied by round(2^32 / 1872) = 35 * 2^16 + 560, plus a half, the top 32 bits of 64, in 32-bit pieces).
+ */
+const BLUR_COMMON = `#version 300 es
+precision highp int;
+precision highp sampler2D;
+in vec2 vPos;
+out vec4 finalColor;
+const int K[${KERNEL.length}] = int[${KERNEL.length}](${KERNEL.join(', ')});
+int blurred(int s) { return (s * 35 + ((s * 560) >> 16) + 32768) >> 16; }
+`;
+
+/** A blur pass's quad, in the mask's pixels. */
+const BLUR_VERTEX = `#version 300 es
+in vec2 aPosition;
+out vec2 vPos;
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform mat3 uTransformMatrix;
+void main(void) {
+  vPos = aPosition;
+  gl_Position = vec4((uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+}`;
+
+/**
+ * The cover drawn up S times, then blurred along the row. A mask pixel's offset into its cell, (2x + 7) mod 12
+ * twelfths (S = 6), gives the 4-bit weight 4n / 3, and the four cells' weights (16 - wx)(16 - wy), wx(16 - wy),
+ * (16 - wx)wy and wx wy factor: each tap is two rows' exact sums over the cells under the kernel, fetched once.
+ */
+const rowFragment = (gw: number, gh: number, lw: number) => `${BLUR_COMMON}
+uniform sampler2D uCover;
+int cover(int x, int y) { return int(texelFetch(uCover, ivec2(clamp(x, 0, ${gw - 1}), clamp(y, 0, ${gh - 1})), 0).r * 255.0 + 0.5); }
+/** The cell a mask pixel's upsampling starts from (its left or upper pair's first), and the 4-bit weight of the next. */
+int cell(int x) { return (2 * x + 7) / 12 - 1; }
+int weight(int x) { return 4 * (2 * x + 7 - 12 * (cell(x) + 1)) / 3; }
+void main(void) {
+  int x = int(vPos.x), y = int(vPos.y);
+  int y0 = cell(y), wy = weight(y), base = cell(x - ${RADIUS});
+  // The cells under the kernel, two rows.
+  int top[${CELLS}], bottom[${CELLS}];
+  for (int c = 0; c < ${CELLS}; c++) { top[c] = cover(base + c, y0); bottom[c] = cover(base + c, y0 + 1); }
+  int s = 0;
+  for (int k = -${RADIUS}; k <= ${RADIUS}; k++) {
+    int u = x + k;
+    if (u < 0 || u >= ${lw}) continue;
+    int i = cell(u) - base, wx = weight(u);
+    int a = ((top[i] * (16 - wx) + top[i + 1] * wx) * (16 - wy) + (bottom[i] * (16 - wx) + bottom[i + 1] * wx) * wy) >> 8;
+    s += K[k + ${RADIUS}] * a;
+  }
+  finalColor = vec4(float(blurred(s)) / 255.0, 0.0, 0.0, 1.0);
+}`;
+
+/** Blurred down the column, then frayed with the grain as the CPU path does it (see `FogOfWar.redraw`). */
+const columnFragment = (lh: number) => `${BLUR_COMMON}
+uniform sampler2D uRows;
+uniform sampler2D uGrain;
+void main(void) {
+  int x = int(vPos.x), y = int(vPos.y);
+  int s = 0;
+  for (int k = -${RADIUS}; k <= ${RADIUS}; k++) {
+    int v = y + k;
+    if (v < 0 || v >= ${lh}) continue;
+    s += K[k + ${RADIUS}] * int(texelFetch(uRows, ivec2(x, v), 0).r * 255.0 + 0.5);
+  }
+  int a = blurred(s);
+  float m = float(a);
+  if (a > 0 && a < 255) {
+    float v = clamp((float(a) / 255.0 + texelFetch(uGrain, ivec2(x, y), 0).r * 0.4 - 0.5) / 0.75 + 0.5, 0.0, 1.0);
+    m = roundEven(v * v * (3.0 - 2.0 * v) * 255.0);
+  }
+  finalColor = vec4(m / 255.0, 0.0, 0.0, 1.0);
+}`;
+
+/**
+ * The mask made on the GPU (WebGL2): the cover goes up as a byte a cell, the grain once as a float a mask pixel, and
+ * a redraw renders the region it changed in two passes, along the rows into `rows` and down the columns into `mask`,
+ * as the 2D canvas would have blurred and the CPU frayed it (but for float32's rounding, now and then a level on a
+ * pixel). The canvas blurred on the CPU and was read back, most of a frame's work while the fog eased.
+ */
+class GpuMask {
+  readonly mask: Texture;
+  private readonly rows: Texture;
+  private readonly cover: Uint8ClampedArray;
+  private readonly coverSource: BufferImageSource;
+  private readonly passes: { scene: Container; mesh: Mesh<MeshGeometry, Shader>; target: Texture }[];
+
+  constructor(private renderer: Renderer, private gw: number, private gh: number, grain: Float32Array) {
+    const LW = gw * S, LH = gh * S;
+    this.cover = new Uint8ClampedArray(gw * gh);
+    this.coverSource = new BufferImageSource({ resource: this.cover, width: gw, height: gh, format: 'r8unorm', alphaMode: 'no-premultiply-alpha', scaleMode: 'nearest' });
+    const grainSource = new BufferImageSource({ resource: grain, width: LW, height: LH, format: 'r32float', alphaMode: 'no-premultiply-alpha', scaleMode: 'nearest' });
+    this.rows = RenderTexture.create({ width: LW, height: LH, format: 'r8unorm', scaleMode: 'nearest' });
+    // Sampled as the uploaded mask was: filtered.
+    this.mask = RenderTexture.create({ width: LW, height: LH, format: 'r8unorm', scaleMode: 'linear' });
+    const pass = (fragment: string, name: string, resources: Record<string, unknown>, target: Texture) => {
+      const geometry = new MeshGeometry({ positions: new Float32Array(8), uvs: new Float32Array(8), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) });
+      const shader = new Shader({ glProgram: GlProgram.from({ vertex: BLUR_VERTEX, fragment, name, preferredFragmentPrecision: 'highp' }), resources });
+      const mesh = new Mesh({ geometry, shader }), scene = new Container();
+      scene.addChild(mesh);
+      return { scene, mesh, target };
+    };
+    this.passes = [
+      pass(rowFragment(gw, gh, LW), 'fog-mask-rows', { uCover: this.coverSource }, this.rows),
+      pass(columnFragment(LH), 'fog-mask-columns', { uRows: this.rows.source, uGrain: grainSource }, this.mask),
+    ];
+  }
+
+  /** Sets the cover of the cells in a rect, inclusive. */
+  setCover(cover: Float32Array, x0: number, y0: number, x1: number, y1: number) {
+    // A byte, rounded as the canvas's pixels were.
+    const c = this.cover, gw = this.gw;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) c[y * gw + x] = cover[y * gw + x] * 255;
+    // Goes up now (or, its texture made afresh after a lost context, whole): its rows aren't padded to 4 bytes. Left
+    // so; only compressed textures, which set their own, need another alignment.
+    const gl = (this.renderer as WebGLRenderer).gl;
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    this.coverSource.update();
+  }
+
+  /** Redraws the mask's pixels in the rect (x, y, w, h), from the cover as `setCover` left it. */
+  draw(x: number, y: number, w: number, h: number) {
+    const LH = this.gh * S;
+    // Along the rows, as far up and down as the column pass reaches; then down the columns, in the rect itself.
+    const ry0 = Math.max(0, y - RADIUS), ry1 = Math.min(LH, y + h + RADIUS);
+    this.render(0, x, ry0, x + w, ry1);
+    this.render(1, x, y, x + w, y + h);
+  }
+
+  private render(i: number, x0: number, y0: number, x1: number, y1: number) {
+    const { scene, mesh, target } = this.passes[i], p = mesh.geometry.positions;
+    p[0] = p[6] = x0; p[2] = p[4] = x1;
+    p[1] = p[3] = y0; p[5] = p[7] = y1;
+    mesh.geometry.getBuffer('aPosition').update();
+    this.renderer.render({ container: scene, target, clear: false });
+  }
+}
 
 /**
  * Fog of war: a dark base with two layers of drifting mist, cut to a soft mask whose edge is broken up with
@@ -108,8 +269,8 @@ const REACH = 5;
  * its outline doesn't give the coast away; as the coast is explored the band recedes with it.
  *
  * It draws in one pass, a quad over the view whose shader composes the base and the mists and cuts them to the mask,
- * rounding as the layers drawn into a texture and masked would. The mask is one byte a pixel, and only the part a
- * redraw changed goes up to the GPU.
+ * rounding as the layers drawn into a texture and masked would. The mask is one byte a pixel, redrawn only where it
+ * changed: on the GPU (`GpuMask`) under WebGL2, else on the CPU through a 2D canvas, the changed part going up.
  */
 export class FogOfWar {
   private gw: number;
@@ -121,30 +282,27 @@ export class FogOfWar {
   private easing: Int32Array;
   private nEasing = 0;
   private inList: Uint8Array;
-  private small = document.createElement('canvas');
-  private large = document.createElement('canvas');
   /** Per mask pixel, the static noise that frays the edge. */
   private grain: Float32Array;
-  private mask: Uint8ClampedArray;
-  private maskSource: BufferImageSource;
-  /** The renderer takes a one-byte mask and its rects (WebGL2); else `mask4` mirrors it, four bytes a texel. */
-  private webgl2: boolean;
-  private mask4?: Uint8ClampedArray;
-  /** The mask's pixels changed since the last upload, inclusive; empty when x0 > x1. */
-  private ux0 = 0;
-  private uy0 = 0;
-  private ux1 = -1;
-  private uy1 = -1;
+  /** The mask made on the GPU (WebGL2), or else `cpu`'s. */
+  private gpu?: GpuMask;
+  /**
+   * WebGL1's mask: blurred through 2D canvases, frayed into `mask` and mirrored into `mask4`, four bytes a texel (WebGL1
+   * has no one-byte `r8unorm`), which goes up whole when it has changed.
+   */
+  private cpu?: {
+    small: HTMLCanvasElement; large: HTMLCanvasElement; smallImage: ImageData;
+    mask: Uint8ClampedArray; mask4: Uint8ClampedArray; source: BufferImageSource; changed: boolean;
+  };
   private mesh: Mesh<MeshGeometry, Shader>;
   private uniforms: UniformGroup;
-  private textures: { uMask: BufferImageSource; uMistA: Texture['source']; uMistB: Texture['source'] };
+  private textures: { uMask: TextureSource; uMistA: TextureSource; uMistB: TextureSource };
   private dirty = true;
   /** The cells whose cover changed since the last redraw, inclusive; empty when x0 > x1. */
   private dx0 = 0;
   private dy0 = 0;
   private dx1 = -1;
   private dy1 = -1;
-  private smallImage: ImageData;
   /** Per cell: land (fixed), hidden land, hidden land in the row two either side, and distance; for `retarget`. */
   private land: Uint8Array;
   private hidden: Uint8Array;
@@ -171,26 +329,27 @@ export class FogOfWar {
       this.land[gy * this.gw + gx] = world.isLand(gx - MARGIN, gy - MARGIN) ? 1 : 0;
     for (let gy = 0; gy < this.gh; gy++) for (let gx = 0; gx < this.gw; gx++)
       this.wobble[gy * this.gw + gx] = (fbm((gx - world.origin.x) / 3.5, (gy - world.origin.y) / 3.5, 77, 3) - 0.5) * 2 * WOBBLE;
-    this.small.width = this.gw;
-    this.small.height = this.gh;
-    this.smallImage = new ImageData(this.gw, this.gh);
-    this.smallImage.data.fill(255);
     this.markAll();
     const LW = this.gw * S, LH = this.gh * S;
-    this.large.width = LW;
-    this.large.height = LH;
     // Static noise that frays the mask's edge into wisps.
     const gs = S * 1.3, grain = fbmGrid(Float64Array.from({ length: LW }, (_, x) => (x - world.origin.x * S) / gs), Float64Array.from({ length: LH }, (_, y) => (y - world.origin.y * S) / gs), 41, 3, new Float64Array(LW * LH));
     this.grain = new Float32Array(LW * LH);
     for (let i = 0; i < grain.length; i++) this.grain[i] = grain[i] - 0.5;
-    this.mask = new Uint8ClampedArray(LW * LH);
-    // One byte a texel needs WebGL2 (`r8unorm` is R8 and RED, which WebGL1 lacks). Elsewhere the mask is mirrored into
-    // four bytes a texel, red read as before, and goes up whole when it changes, as the canvas it replaced did.
-    this.webgl2 = (renderer as WebGLRenderer).context?.webGLVersion === 2;
-    if (!this.webgl2) this.mask4 = new Uint8ClampedArray(LW * LH * 4).fill(255);
-    this.maskSource = this.webgl2
-      ? new BufferImageSource({ resource: this.mask, width: LW, height: LH, format: 'r8unorm', alphaMode: 'no-premultiply-alpha' })
-      : new BufferImageSource({ resource: this.mask4!, width: LW, height: LH, format: 'rgba8unorm', alphaMode: 'no-premultiply-alpha' });
+    let uMask: TextureSource;
+    if ((renderer as WebGLRenderer).context?.webGLVersion === 2) {
+      this.gpu = new GpuMask(renderer, this.gw, this.gh, this.grain);
+      uMask = this.gpu.mask.source;
+      // A lost context takes the mask's render textures' pixels with it: redrawn whole once it is back.
+      renderer.runners.contextChange.add(this);
+    } else {
+      const small = Object.assign(document.createElement('canvas'), { width: this.gw, height: this.gh });
+      const large = Object.assign(document.createElement('canvas'), { width: LW, height: LH });
+      const smallImage = new ImageData(this.gw, this.gh), mask4 = new Uint8ClampedArray(LW * LH * 4).fill(255);
+      smallImage.data.fill(255);
+      const source = new BufferImageSource({ resource: mask4, width: LW, height: LH, format: 'rgba8unorm', alphaMode: 'no-premultiply-alpha' });
+      this.cpu = { small, large, smallImage, mask: new Uint8ClampedArray(LW * LH), mask4, source, changed: false };
+      uMask = source;
+    }
 
     const rect = this.parts.rect;
     this.uniforms = new UniformGroup({
@@ -198,18 +357,18 @@ export class FogOfWar {
       uRect: { value: new Float32Array(4), type: 'vec4<f32>' },
       uMaskRect: { value: new Float32Array([rect.x, rect.y, rect.w, rect.h]), type: 'vec4<f32>' },
     });
-    this.textures = { uMask: this.maskSource, uMistA: mistTexture(MISTS[0].seed, MISTS[0].threshold).source, uMistB: mistTexture(MISTS[1].seed, MISTS[1].threshold).source };
+    this.textures = { uMask, uMistA: mistTexture(MISTS[0].seed, MISTS[0].threshold).source, uMistB: mistTexture(MISTS[1].seed, MISTS[1].threshold).source };
     const geometry = new MeshGeometry({ positions: new Float32Array(8), uvs: new Float32Array(8), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) });
     this.mesh = new Mesh({ geometry, shader: this.shader(plainFragment, 'fog') });
-    // Whatever the last redraws changed goes up before the fog draws.
-    this.mesh.onRender = renderer => this.upload(renderer);
+    // WebGL1's mask goes up before the fog draws, if the last redraws changed it.
+    this.mesh.onRender = () => { if (this.cpu?.changed) { this.cpu.changed = false; this.cpu.source.update(); } };
     parent.addChild(this.mesh);
   }
 
-  /** A shader over the fog's quad, its uniforms and textures, for `fragment` (built on `FOG_COMMON`). */
-  shader(fragment: string, name: string, extra: Record<string, UniformGroup> = {}) {
+  /** A shader with the fog's uniforms and textures, for `fragment` (built on `FOG_COMMON`), over the fog's quad by default. */
+  shader(fragment: string, name: string, extra: Record<string, UniformGroup | TextureSource> = {}, vertex = FOG_VERTEX) {
     return new Shader({
-      glProgram: GlProgram.from({ vertex: FOG_VERTEX, fragment, name, preferredFragmentPrecision: 'highp' }),
+      glProgram: GlProgram.from({ vertex, fragment, name, preferredFragmentPrecision: 'highp' }),
       resources: { fogUniforms: this.uniforms, ...this.textures, ...extra },
     });
   }
@@ -293,6 +452,9 @@ export class FogOfWar {
     this.easing[this.nEasing++] = i;
   }
 
+  /** The renderer's context, lost and restored (or new). */
+  contextChange() { this.markAll(); }
+
   private markAll() {
     this.dx0 = this.dy0 = 0;
     this.dx1 = this.gw - 1;
@@ -374,19 +536,24 @@ export class FogOfWar {
     const sx1 = Math.min(gw - 1, rx1 + REACH), sy1 = Math.min(gh - 1, ry1 + REACH);
     this.dx0 = this.dy0 = 0;
     this.dx1 = this.dy1 = -1;
+    const X = rx0 * S, Y = ry0 * S, W = (rx1 - rx0 + 1) * S, H = (ry1 - ry0 + 1) * S;
+    if (this.gpu) {
+      this.gpu.setCover(cover, sx0, sy0, sx1, sy1);
+      this.gpu.draw(X, Y, W, H);
+      return;
+    }
 
-    const img = this.smallImage, data = img.data;
+    const { small, large, smallImage: img, mask, mask4 } = this.cpu!, data = img.data;
     for (let gy = sy0; gy <= sy1; gy++) for (let gx = sx0; gx <= sx1; gx++) {
       const i = gy * gw + gx;
       data[i * 4 + 3] = cover[i] * 255;
     }
     // Kept on the CPU, as the large canvas it is drawn into is: from a GPU canvas, every draw waited on a read back.
-    const sctx = this.small.getContext('2d', { willReadFrequently: true })!;
+    const sctx = small.getContext('2d', { willReadFrequently: true })!;
     sctx.putImageData(img, 0, 0, sx0, sy0, sx1 - sx0 + 1, sy1 - sy0 + 1);
 
     // The large canvas only blurs: each redraw clears and redraws its region before reading it back.
-    const X = rx0 * S, Y = ry0 * S, W = (rx1 - rx0 + 1) * S, H = (ry1 - ry0 + 1) * S;
-    const lctx = this.large.getContext('2d', { willReadFrequently: true })!;
+    const lctx = large.getContext('2d', { willReadFrequently: true })!;
     lctx.save();
     lctx.beginPath();
     lctx.rect(X, Y, W, H);
@@ -395,10 +562,10 @@ export class FogOfWar {
     lctx.filter = `blur(${BLUR}px)`;
     lctx.imageSmoothingEnabled = true;
     const sw = sx1 - sx0 + 1, sh = sy1 - sy0 + 1;
-    lctx.drawImage(this.small, sx0, sy0, sw, sh, sx0 * S, sy0 * S, sw * S, sh * S);
+    lctx.drawImage(small, sx0, sy0, sw, sh, sx0 * S, sy0 * S, sw * S, sh * S);
     lctx.restore();
     // Fray the edge: push coverage around with the grain, then sharpen into wisps.
-    const d = lctx.getImageData(X, Y, W, H).data, LW = this.large.width, { grain, mask } = this;
+    const d = lctx.getImageData(X, Y, W, H).data, LW = large.width, grain = this.grain;
     for (let y = 0, i = 3; y < H; y++) {
       const row = (Y + y) * LW + X;
       for (let x = 0; x < W; x++, i += 4) {
@@ -408,38 +575,8 @@ export class FogOfWar {
         mask[row + x] = v * v * (3 - 2 * v) * 255;
       }
     }
-    const m4 = this.mask4;
-    if (m4) for (let y = Y; y < Y + H; y++) for (let x = X; x < X + W; x++) m4[(y * LW + x) * 4] = mask[y * LW + x];
-    if (this.ux0 > this.ux1) { this.ux0 = X; this.uy0 = Y; this.ux1 = X + W - 1; this.uy1 = Y + H - 1; }
-    else {
-      this.ux0 = Math.min(this.ux0, X); this.uy0 = Math.min(this.uy0, Y);
-      this.ux1 = Math.max(this.ux1, X + W - 1); this.uy1 = Math.max(this.uy1, Y + H - 1);
-    }
-  }
-
-  /**
-   * Uploads the mask's changed rect. Binding the mask first creates its texture, uploading it whole, when it has none
-   * (the first draw, after the context is lost, or once it has been collected while unused), so the rect after it
-   * only repeats what that sent.
-   */
-  private upload(renderer: Renderer) {
-    const r = renderer as WebGLRenderer, gl = r.gl, LW = this.large.width;
-    // One byte a texel: rows aren't padded to 4. Set every frame and left so, since the mask's texture may be made
-    // (uploaded whole) when it is next drawn, after a lost context or once collected; only compressed textures, which
-    // set their own, need another alignment.
-    if (this.webgl2) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    if (this.ux0 > this.ux1) return;
-    const x = this.ux0, y = this.uy0, w = this.ux1 - this.ux0 + 1, h = this.uy1 - this.uy0 + 1;
-    this.ux0 = this.uy0 = 0;
-    this.ux1 = this.uy1 = -1;
-    // A rect of a wider buffer needs WebGL2's row length and source offset; without them the mirror goes up whole.
-    if (!this.webgl2) { this.maskSource.update(); return; }
-    // Bound through Pixi, on a unit it then knows holds the mask.
-    r.texture.bindSource(Texture.EMPTY.source, 0);
-    r.texture.bindSource(this.maskSource, 0);
-    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, LW);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RED, gl.UNSIGNED_BYTE, this.mask, y * LW + x);
-    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+    for (let y = Y; y < Y + H; y++) for (let x = X; x < X + W; x++) mask4[(y * LW + x) * 4] = mask[y * LW + x];
+    this.cpu!.changed = true;
   }
 }
 

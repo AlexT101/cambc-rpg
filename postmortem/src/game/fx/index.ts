@@ -4,6 +4,7 @@ import type { Body } from '../breath';
 import type { FogOfWar } from '../fog';
 import type { Foliage } from '../foliage';
 import type { LandMask } from '../landmask';
+import type { LandTexture } from '../landsheet';
 import type { Entity, World } from '../world';
 
 /**
@@ -56,6 +57,8 @@ export interface FxHost {
   land: LandMask;
   /** The land's outline on the art-pixel grid, for masks. */
   coast: GraphicsContext;
+  /** The land on the art-pixel grid as a texture, for `LandSheet`s, which clip to it without a mask. */
+  landTexture: LandTexture;
   foliage: Foliage;
   fog: FogOfWar;
   layers: FxLayers;

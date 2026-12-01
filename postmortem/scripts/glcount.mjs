@@ -38,6 +38,9 @@ for (const spec of expand(process.argv.slice(2))) {
 }
 await browser.close();
 async function step(page, m) {
+  // detshot's steps: a shot is skipped, run:MS waits.
+  if (m === 'shot' || m.startsWith('shot:')) return;
+  if (m.startsWith('run:')) { await page.waitForTimeout(+m.slice(4)); return; }
   if (m.startsWith('eval:')) { await page.evaluate(m.slice(5)); return; }
   if (m.startsWith('wait:')) { await page.waitForTimeout(+m.slice(5)); return; }
   const click = /^(r?click|hover):(\d+),(\d+)$/.exec(m);

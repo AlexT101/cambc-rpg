@@ -319,7 +319,8 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
   );
   // Smoke and embers draw over the dark in their own colours (the dark would take smoke into the stone behind it),
   // and give no light of their own.
-  const sparks = new Container();
+  // Its own render group: they come and go every few frames, rebuilding only its draw order, not the room's.
+  const sparks = new Container({ isRenderGroup: true });
   ctx.over.addChild(night.overlay, night.effects, sparks);
   const fires: Fire[] = [];
   const bowl = brazier(), brazierTex = bowl.texture();

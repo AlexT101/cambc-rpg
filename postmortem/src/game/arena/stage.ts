@@ -153,7 +153,7 @@ export async function buildStage(moment: Moment, atlases: Atlases): Promise<Stag
 
   // Walls and bushes, built into holders and handed to the room's sorted layer, moved into its tiles.
   const walls = new Container(), blades = new Container();
-  buildWalls(world, atlases, walls);
+  buildWalls(world, atlases, w => walls.addChild(w));
   drainSprites(walls);
   const foliage = new Foliage(world, atlases, shrubImage, blades, 3 + (x0 * 31 + y0) % 97);
   const sorted: Container[] = [];

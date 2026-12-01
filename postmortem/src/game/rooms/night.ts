@@ -116,8 +116,11 @@ export interface Lamp { pool: Sprite; core: Sprite | null }
 export class Night {
   /** Multiplied over the room: add between its sprites and its health bars. */
   readonly overlay: Sprite;
-  /** Spells' layer while it is dark, over the overlay. */
-  readonly effects = new Container();
+  /**
+   * Spells' layer while it is dark, over the overlay. Its own render group: smoke, dust and spells come and go in it
+   * every few frames, rebuilding only its own draw order, not the room's.
+   */
+  readonly effects = new Container({ isRenderGroup: true });
   /** For the fighters' bodies: lifts their colours at night. */
   readonly lift: Filter;
   private readonly rt: RenderTexture;

@@ -22,6 +22,9 @@ export function birds(host: FxHost): FxModule {
   const mask = new Graphics(host.coast);
   host.layers.ground.addChild(mask, layer);
   layer.mask = mask;
+  // Drawn only while a flock flies: an empty masked layer still pushes and pops its coast stencil every frame.
+  // Toggled at a flock's start and end, which rebuilds only the small ground group.
+  layer.renderable = false;
   // On one sheet, so a wingbeat never rebuilds the layer's draw order.
   const frames: Texture[] = packTextures(FRAMES.map(rows => pixelTexture(11, 5, img => rows.forEach((r, y) => [...r].forEach((c, x) => c === 'x' && setPixel(img, x, y, 0x000000))))));
   let flock: { birds: Bird[]; x: number; y: number; vx: number; vy: number; age: number } | null = null;
@@ -48,6 +51,7 @@ export function birds(host: FxHost): FxModule {
           const rank = Math.ceil(i / 2), side = i % 2 ? 1 : -1;
           list.push({ s, dx: -dir * rank * B * 0.9 + (Math.random() - 0.5) * B * 0.3, dy: side * rank * B * 0.55, phase: Math.random() * 3 });
         }
+        layer.renderable = true;
         flock = { birds: list, x: dir > 0 ? v.x0 - B * 2 : v.x1 + B * 2, y, vx: dir * speed, vy: (Math.random() - 0.5) * speed * 0.4, age: 0 };
       }
       const fl = flock;
@@ -63,7 +67,7 @@ export function birds(host: FxHost): FxModule {
         b.s.rotation = fl.vx > 0 ? -Math.PI / 2 : Math.PI / 2;
         b.s.position.set(snap(fl.x + b.dx), snap(fl.y + b.dy + Math.sin(fl.age * 1.3 + b.phase) * B * 0.12));
       }
-      if (fl.age > 14) { for (const b of fl.birds) b.s.destroy(); flock = null; }
+      if (fl.age > 14) { for (const b of fl.birds) b.s.destroy(); flock = null; layer.renderable = false; }
     },
   };
 }

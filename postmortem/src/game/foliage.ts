@@ -74,6 +74,8 @@ export class Foliage {
   readonly blades: Blade[] = [];
   /** With `cull`, the blades by chunk (by root), and the range of chunks in the layer, inclusive. */
   private chunks: Map<number, Blade[]> | null = null;
+  /** With `cull`, other fixed pieces of the layer (walls) by the chunk of their root, culled with the blades. */
+  private held = new Map<number, Container[]>();
   private shown = { x0: 0, y0: 0, x1: -1, y1: -1 };
 
   /**
@@ -109,12 +111,28 @@ export class Foliage {
     for (let cy = was.y0; cy <= was.y1; cy++) for (let cx = was.x0; cx <= was.x1; cx++) {
       if (within(now, cx, cy)) continue;
       for (const b of this.chunks!.get(chunkKey(cx, cy)) ?? []) if (!b.sprite.destroyed) this.layer.removeChild(b.sprite);
+      for (const c of this.held.get(chunkKey(cx, cy)) ?? []) this.layer.removeChild(c);
     }
     for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
       if (within(was, cx, cy)) continue;
       for (const b of this.chunks!.get(chunkKey(cx, cy)) ?? []) if (!b.sprite.destroyed) this.layer.addChild(b.sprite);
+      for (const c of this.held.get(chunkKey(cx, cy)) ?? []) this.layer.addChild(c);
     }
     this.shown = now;
+  }
+
+  /**
+   * A piece of the layer that never moves, rooted (its zIndex's point) at x, y and drawing nothing below its root or
+   * left of x, and no more than a tile right of x or 1.5 tiles above its root: with `cull` it is in the layer only
+   * while the view reaches its root's chunk, as the blades are. The view reaches a tile past the screen each way and
+   * two below, so such a piece is never seen with its chunk out. Without `cull`, it goes in the layer for good.
+   */
+  hold(c: Container, x: number, y: number) {
+    if (!this.chunks) { this.layer.addChild(c); return; }
+    const k = chunkKey(Math.floor(x / CHUNK), Math.floor(y / CHUNK));
+    (this.held.get(k) ?? this.held.set(k, []).get(k)!).push(c);
+    const r = this.shown, cx = Math.floor(x / CHUNK), cy = Math.floor(y / CHUNK);
+    if (cx >= r.x0 && cx <= r.x1 && cy >= r.y0 && cy <= r.y1) this.layer.addChild(c);
   }
 
   /** One island's bushes and tufts, tinted by its theme as the visualiser's bush factory tints them. */

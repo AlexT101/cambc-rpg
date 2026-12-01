@@ -7,6 +7,8 @@ import type { World } from './world';
 
 /** Wall height and cliff depth, in tiles. */
 export const WALL_HEIGHT = 0.42;
+/** How far below its row's key a wall's sits: so little that no other key falls in between, short of a coincidence. */
+const WALL_Z_NUDGE = 1e-6;
 
 // Lighting as the visualiser does it: ambient 0.2 plus diffuse from direction (1, 0.8, -1).
 const AMBIENT = 0.2;
@@ -347,11 +349,54 @@ export function buildCliffs(world: World, land: LandMask): Container {
 }
 
 /**
+ * Disjoint rects of a W x H RGBA raster that hold every texel with alpha, each with a rim a texel wide holding none:
+ * the bounding boxes of 8-connected groups of `cell`-texel cells that hold some, a texel larger each way, merged
+ * while any two overlap. Cut so, a device pixel whose centre falls on a rect's edge draws nothing either way, as the
+ * whole raster would have drawn it, so the pieces draw exactly what the one texture did.
+ */
+function shadowRects(data: Uint8ClampedArray, W: number, H: number, cell: number) {
+  const CW = Math.ceil(W / cell), CH = Math.ceil(H / cell), held = new Uint8Array(CW * CH);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (data[(y * W + x) * 4 + 3]) held[Math.floor(y / cell) * CW + Math.floor(x / cell)] = 1;
+  let rects: { x0: number; y0: number; x1: number; y1: number }[] = [];
+  const seen = new Uint8Array(CW * CH);
+  for (let i = 0; i < CW * CH; i++) {
+    if (!held[i] || seen[i]) continue;
+    let cx0 = CW, cy0 = CH, cx1 = -1, cy1 = -1;
+    const stack = [i];
+    seen[i] = 1;
+    while (stack.length) {
+      const j = stack.pop()!, cx = j % CW, cy = Math.floor(j / CW);
+      cx0 = Math.min(cx0, cx); cy0 = Math.min(cy0, cy); cx1 = Math.max(cx1, cx); cy1 = Math.max(cy1, cy);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx, ny = cy + dy, k = ny * CW + nx;
+        if (nx >= 0 && ny >= 0 && nx < CW && ny < CH && held[k] && !seen[k]) { seen[k] = 1; stack.push(k); }
+      }
+    }
+    rects.push({ x0: Math.max(0, cx0 * cell - 1), y0: Math.max(0, cy0 * cell - 1), x1: Math.min(W, (cx1 + 1) * cell + 1), y1: Math.min(H, (cy1 + 1) * cell + 1) });
+  }
+  // A rim texel inside another rect may hold alpha: merged until none overlap, every rim lies outside every held cell.
+  for (let merged = true; merged;) {
+    merged = false;
+    const out: typeof rects = [];
+    for (const r of rects) {
+      const o = out.find(q => q.x0 < r.x1 && r.x0 < q.x1 && q.y0 < r.y1 && r.y0 < q.y1);
+      if (!o) { out.push({ ...r }); continue; }
+      o.x0 = Math.min(o.x0, r.x0); o.y0 = Math.min(o.y0, r.y0); o.x1 = Math.max(o.x1, r.x1); o.y1 = Math.max(o.y1, r.y1);
+      merged = true;
+    }
+    rects = out;
+  }
+  return rects;
+}
+
+/**
  * Black rectangles (in tiles) blurred by `blur` world pixels, pre-rendered at `res` pixels a tile: a Pixi blur
  * filter over the whole world needs textures past the GPU's limit when zoomed in. With `steps`, the blur's alpha
- * is cut to that many flat levels and drawn unfiltered, as pixel art.
+ * is cut to that many flat levels and drawn unfiltered, as pixel art, in pieces (`shadowRects`): only the rects holding
+ * some shadow are kept, each its own texture, so the world's mostly empty raster isn't kept on the GPU (nor sent to
+ * it whole, past some GPUs' texture size limit). The blur and the levels are the whole raster's, as before.
  */
-function blurredRects(cols: number, rows: number, res: number, blur: number, alpha: number, draw: (add: (x: number, y: number, w: number, h: number) => void) => void, steps = 0): Sprite {
+function blurredRects(cols: number, rows: number, res: number, blur: number, alpha: number, draw: (add: (x: number, y: number, w: number, h: number) => void) => void, steps = 0): Container {
   const pad = Math.ceil((blur * 3) / B);
   const c = document.createElement('canvas');
   c.width = (cols + 2 * pad) * res;
@@ -365,19 +410,30 @@ function blurredRects(cols: number, rows: number, res: number, blur: number, alp
   const ctx = c.getContext('2d')!;
   ctx.filter = `blur(${(blur / B) * res}px)`;
   ctx.drawImage(sharp, 0, 0);
-  let texture: Texture;
-  if (steps) {
-    // Its alpha cut to the levels by a table, and the black with it uploaded as it is rather than put back.
-    const data = ctx.getImageData(0, 0, c.width, c.height).data;
-    const level = Uint8Array.from({ length: 256 }, (_, a) => Math.round(Math.round((a / 255) * steps) * (255 / steps)));
-    for (let i = 3; i < data.length; i += 4) if (data[i]) data[i] = level[data[i]];
-    texture = new Texture({ source: new BufferImageSource({ resource: data, width: c.width, height: c.height, scaleMode: 'nearest' }) });
-  } else texture = Texture.from(c);
-  const sprite = new Sprite(texture);
-  sprite.scale.set(B / res);
-  sprite.position.set(-pad * B, -pad * B);
-  sprite.alpha = alpha;
-  return sprite;
+  if (!steps) {
+    const sprite = new Sprite(Texture.from(c));
+    sprite.scale.set(B / res);
+    sprite.position.set(-pad * B, -pad * B);
+    sprite.alpha = alpha;
+    return sprite;
+  }
+  // Its alpha cut to the levels by a table, and the black with it uploaded as it is rather than put back.
+  const W = c.width, H = c.height, data = ctx.getImageData(0, 0, W, H).data;
+  const level = Uint8Array.from({ length: 256 }, (_, a) => Math.round(Math.round((a / 255) * steps) * (255 / steps)));
+  for (let i = 3; i < data.length; i += 4) if (data[i]) data[i] = level[data[i]];
+  // Laid out in texels, scaled up as the one sprite was, so each piece sits on whole texels of the same grid.
+  const layer = new Container();
+  layer.scale.set(B / res);
+  layer.position.set(-pad * B, -pad * B);
+  layer.alpha = alpha;
+  for (const r of shadowRects(data, W, H, res)) {
+    const w = r.x1 - r.x0, h = r.y1 - r.y0, piece = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) piece.set(data.subarray(((r.y0 + y) * W + r.x0) * 4, ((r.y0 + y) * W + r.x1) * 4), y * w * 4);
+    const sprite = new Sprite(new Texture({ source: new BufferImageSource({ resource: piece, width: w, height: h, scaleMode: 'nearest' }) }));
+    sprite.position.set(r.x0, r.y0);
+    layer.addChild(sprite);
+  }
+  return layer;
 }
 
 /** Ambient-occlusion shadow on the ground round each wall, offset away from the light. */
@@ -388,8 +444,12 @@ export function buildWallShadows(world: World): Container {
   }, 3);
 }
 
-/** Each wall: a stone top raised by WALL_HEIGHT and, where open to the south, a lit brick face. */
-export function buildWalls(world: World, atlases: Atlases, sorted: Container): void {
+/**
+ * Each wall: a stone top raised by WALL_HEIGHT and, where open to the south, a lit brick face. Each tile's wall is
+ * handed to `hold` with its root, the tile's bottom-left corner, to go in the sorted layer (all at once, or by chunk
+ * as the view reaches it).
+ */
+export function buildWalls(world: World, atlases: Atlases, hold: (wall: Container, x: number, y: number) => void): void {
   const tops = atlases.animation('tiles', 'walls', 0);
   const faces = atlases.animation('tiles', 'walls', 1);
   const wall: Same = (x, y) => world.isWall(x, y);
@@ -399,7 +459,9 @@ export function buildWalls(world: World, atlases: Atlases, sorted: Container): v
     if (!wall(x, y)) continue;
     const c = new Container();
     c.position.set(x * B, (y + 1) * B);
-    c.zIndex = (y + 1) * B - 1;
+    // Just under its row's key, so it sorts before anything else at that key (a building's body ends on one) however
+    // late it comes back into the layer, as it did when every wall went in first.
+    c.zIndex = (y + 1) * B - 1 - WALL_Z_NUDGE;
     const q = quarters(wall, x, y);
     if (!wall(x, y + 1)) {
       c.addChild(quarter(faces[q.bottomLeft], 0, -h, half, h, faceTint));
@@ -410,6 +472,6 @@ export function buildWalls(world: World, atlases: Atlases, sorted: Container): v
     c.addChild(quarter(tops[q.topRight], half, top, half, half));
     c.addChild(quarter(tops[q.bottomLeft], 0, top + half, half, half));
     c.addChild(quarter(tops[q.bottomRight], half, top + half, half, half));
-    sorted.addChild(c);
+    hold(c, x * B, (y + 1) * B);
   }
 }

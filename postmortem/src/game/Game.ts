@@ -1,5 +1,5 @@
-import { Application, Container, Graphics, GraphicsContext, Sprite, Texture, TilingSprite } from 'pixi.js';
-import { mover, resetDepths, settleDepths } from './zorder';
+import { Application, Container, Graphics, GraphicsContext, RenderTexture, Sprite, Texture, TilingSprite, UPDATE_PRIORITY } from 'pixi.js';
+import { fixed, mover, resetDepths, settleDepths } from './zorder';
 import { Atlases, type Frame } from './atlas';
 import { B, Foliage } from './foliage';
 import { FogOfWar } from './fog';
@@ -17,6 +17,7 @@ import { chirp, dashTrail, DASH_MOTION, IMPACT_SHAKE, MELEE_RAM, type Effect, ty
 import { CAMP_ATTACKS, ruinSlam, shieldBubble, StunOrbit, type Caster } from './spells';
 import { HEALTH_BAR, HealthBar, settle, type Health } from './health';
 import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
+import { clipToLand, landTexture, type LandTexture } from './landsheet';
 import { FOOT_OFFSET, footSize, footTexture } from './fx/pixel';
 import { THEMES } from './themes';
 import { createFx, parseFx, type FxLayers, type FxModule, type FxUnit, type MoveKind } from './fx';
@@ -256,9 +257,13 @@ export class Game {
   private fogEnabled = true;
   private clouds!: TilingSprite;
   private motes: { g: Graphics; x: number; y: number; vx: number; vy: number; phase: number; depth: number }[] = [];
-  private sparkles: { g: Graphics; slots: Graphics[]; k: number; x: number; y: number; life: number; vy: number }[] = [];
-  /** Each cluster's sparkles in the sorted layer, lit or spent (transparent), in the order they were made. */
-  private sparkleSlots = new Map<Unit, Graphics[]>();
+  private sparkles: { g: Graphics; x: number; y: number; life: number; vy: number }[] = [];
+  /**
+   * Each cluster's sparkles, lit or spent (transparent), in a render group of their own at its depth in the sorted
+   * layer, the lit ones in the order they were lit.
+   */
+  private sparkleGroups = new Map<Unit, Container>();
+  private litSparkles = new Set<Graphics>();
   /** Game time (s) each ability is ready again, by id. */
   private readyAt = new Map<string, number>();
   private shown: { character: string; steps: number[] } | null = null;
@@ -395,7 +400,9 @@ export class Game {
     const view = this.outdoor.view;
 
     view.addChild(buildCliffs(this.world, land));
-    const coast = this.coastline(land);
+    const artW = this.world.width * ART_RES, artH = (this.world.height + CLIFF_ROWS) * ART_RES;
+    const solid = land.raster(0, 0, this.world.width, this.world.height + CLIFF_ROWS);
+    const coast = this.coastline(solid, artW, artH), landTex = landTexture(solid, artW, artH);
     const groundLayer = new Container();
     islands.forEach((island, n) => {
       const texture = Texture.from(grounds[n].image);
@@ -405,19 +412,25 @@ export class Game {
       sprite.position.set(island.x0 * B, island.y0 * B);
       groundLayer.addChild(sprite);
     });
-    // A stencil keeps the coast's pixel steps crisp at any zoom, where the texture's own edge would blur.
-    const groundMask = new Graphics(coast);
-    groundLayer.mask = groundMask;
-    view.addChild(groundMask, groundLayer);
+    // The baked grounds are cut to the art-pixel coastline with alpha and drawn `nearest`, a whole number of texels to
+    // an art pixel, so their own edge is the coast's pixel steps at any zoom. A ground baked off that grid (a dev
+    // bake at another `?res=`) is cut to it by a stencil instead, which costs a full coast mask every frame.
+    if (grounds.some(g => !Number.isInteger(g.texelsPerTile / ART_RES))) {
+      const groundMask = new Graphics(coast);
+      groundLayer.mask = groundMask;
+      view.addChild(groundMask);
+    }
+    view.addChild(groundLayer);
 
     view.addChild(buildWallShadows(this.world));
     view.addChild(this.buildSpawn());
     view.addChild(this.shadows, this.outdoor.telegraphs.view);
-    this.buildClouds(coast);
+    this.buildClouds(landTex, coast);
     const onGround = layer(view);
     view.addChild(this.sorted);
-    buildWalls(this.world, this.atlases, this.sorted);
     this.foliage = new Foliage(this.world, this.atlases, shrubImage, this.sorted, 3, true);
+    // Culled by chunk with the blades: off-view walls out of the layer, so its rebuilds needn't collect them.
+    buildWalls(this.world, this.atlases, (wall, x, y) => this.foliage.hold(wall, x, y));
     for (const e of this.world.entities) {
       const building = BUILDINGS[e.sprite];
       if (e.sprite === 'stray' || e.ward) continue;
@@ -461,7 +474,7 @@ export class Game {
     if (fxOn) {
       const layers: FxLayers = { ground: onGround, sorted: this.sorted, over, top, screen };
       this.fx = await createFx(this.fxNames, {
-        app: this.app, world: this.world, atlases: this.atlases, land, coast, foliage: this.foliage, fog: this.fog, layers,
+        app: this.app, world: this.world, atlases: this.atlases, land, coast, landTexture: landTex, foliage: this.foliage, fog: this.fog, layers,
         camera: this.camera, units: () => this.fxUnitList(), shake: this.fxShake,
         visible: (x, y) => !this.fogEnabled || (this.world.inBounds(x, y) && !!this.visible[y * this.world.width + x]),
         ground: (x0, y0, w, h) => this.groundColors(grounds, x0, y0, w, h),
@@ -657,18 +670,32 @@ export class Game {
     u.shadow.position.set(u.x + B * FOOT_OFFSET.x + nx, u.y + B * FOOT_OFFSET.y + ny);
   }
 
+  /**
+   * The void and its glow, rendered once into a screen-sized texture at the backbuffer's own resolution and drawn as
+   * one opaque sprite, texel for device pixel: the same pixels as drawing the Graphics every frame, without blending
+   * its six nested ellipses over the whole screen each time. Rendered again on resize, and after a lost context,
+   * which leaves the texture blank.
+   */
   private buildBackdrop() {
-    const g = new Graphics();
-    this.app.stage.addChild(g);
+    const g = new Graphics(), renderer = this.app.renderer;
+    const texture = RenderTexture.create({ width: 1, height: 1, resolution: renderer.resolution, scaleMode: 'nearest', dynamic: true });
+    this.app.stage.addChild(new Sprite(texture));
+    let stale = true;
     const draw = () => {
       const { width, height } = this.app.screen;
       g.clear();
       g.rect(0, 0, width, height).fill(VOID_COLOR);
       // A faint glow under the island.
       for (let i = 6; i > 0; i--) g.ellipse(width / 2, height * 0.55, width * 0.12 * i, height * 0.1 * i).fill({ color: 0x1b2420, alpha: 0.05 });
+      texture.resize(width, height, renderer.resolution);
+      renderer.render({ container: g, target: texture, clear: true });
+      stale = false;
     };
     draw();
-    this.app.renderer.on('resize', draw);
+    renderer.on('resize', draw);
+    // A restored context brings the texture back empty: rendered again before the next frame is drawn.
+    renderer.runners.contextChange.add({ contextChange: () => { stale = true; } });
+    this.app.ticker.add(() => { if (stale) draw(); }, undefined, UPDATE_PRIORITY.HIGH);
   }
 
   /** The spawn's tiles, marked as the visualiser marks them: its decal on each, at the ground's 25 pixels a tile. */
@@ -703,10 +730,9 @@ export class Game {
    * The islands' land on the art-pixel grid, the outline the ground is cut to, in runs along each row; a run the rows
    * below repeat is one tall rect, so the masks cut to it stencil far fewer.
    */
-  private coastline(land: LandMask): GraphicsContext {
+  private coastline(solid: Uint8Array, W: number, H: number): GraphicsContext {
     const g = new GraphicsContext();
-    const px = B / ART_RES, W = this.world.width * ART_RES, H = (this.world.height + CLIFF_ROWS) * ART_RES;
-    const solid = land.raster(0, 0, this.world.width, this.world.height + CLIFF_ROWS);
+    const px = B / ART_RES;
     // Runs open from an earlier row, by their span (from * W + to), with the row they opened on.
     let open = new Map<number, number>();
     const close = (span: number, y0: number, y1: number) => {
@@ -730,8 +756,11 @@ export class Game {
     return g.fill(0xffffff);
   }
 
-  /** Slow cloud shadows drifting over the ground, on the art-pixel grid in two flat steps like the ground. */
-  private buildClouds(coast: GraphicsContext) {
+  /**
+   * Slow cloud shadows drifting over the ground, on the art-pixel grid in two flat steps like the ground. `clouds` is
+   * clipped to the land (`clipToLand`).
+   */
+  private buildClouds(landTex: LandTexture, coast: GraphicsContext) {
     const tiles = 16, N = tiles * ART_RES, period = 4;
     const c = document.createElement('canvas');
     c.width = c.height = N;
@@ -749,10 +778,7 @@ export class Game {
     this.clouds.tint = 0x0a1408;
     this.clouds.alpha = 0.16;
     // Only over land.
-    const mask = new Graphics(coast);
-    this.outdoor.view.addChild(mask);
-    this.clouds.mask = mask;
-    this.outdoor.view.addChild(this.clouds);
+    this.outdoor.view.addChild(...clipToLand(this.clouds, landTex, coast, this.app.renderer));
   }
 
   private makeLevel(name: string, world: World): Level {
@@ -2541,21 +2567,28 @@ export class Game {
       if ((name !== 'gem-cluster' && name !== 'gold-cluster') || u.dead) continue;
       if (u.x < view.x0 || u.x > view.x1 || u.y < view.y0 || u.y > view.y1) continue;
       if (Math.random() > dt * 2.2) continue;
-      // A cluster's sparkles stay in the layer, transparent once spent, at its depth: reusing one changes nothing in
-      // the layer's draw order, where adding and destroying them rebuilt it. They lie in the order they were made, so
-      // the next is the one after the newest still lit, drawn over the rest as a new one was.
-      const slots = this.sparkleSlots.get(u) ?? this.sparkleSlots.set(u, []).get(u)!;
-      let k = 0;
-      for (const o of this.sparkles) if (o.slots === slots) k = Math.max(k, o.k + 1);
-      if (k === slots.length) {
-        const g = new Graphics().rect(-1.5, -1.5, 3, 3).fill(name === 'gem-cluster' ? 0xff9df2 : 0xffd56a);
-        g.rotation = Math.PI / 4;
-        g.zIndex = u.y + 1;
-        this.sorted.addChild(g);
-        slots.push(g);
+      // A cluster's sparkles stay in its group, transparent once spent, and a spent one is lit again rather than one
+      // added: adding and destroying them in the sorted layer rebuilt its whole draw order, where reordering inside
+      // the group rebuilds only the group's. The new one goes last, drawn over the rest as a new one was.
+      let group = this.sparkleGroups.get(u);
+      if (!group) {
+        group = new Container({ isRenderGroup: true });
+        group.zIndex = u.y + 1;
+        // Everything a sparkle can cover: up to 0.35 tiles either side, from its cluster's feet to 0.9 tiles above
+        // them plus its rise over its life (at most 0.55 tiles a second for 1/0.9 s), and its 3-pixel square turned
+        // 45 degrees. So movers may still lag past it (`zorder.ts`).
+        const r = 1.5 * Math.SQRT2 + 1;
+        fixed(group, { x0: u.x - B * 0.35 - r, x1: u.x + B * 0.35 + r, y0: u.y - B * (0.9 + 0.55 / 0.9) - r, y1: u.y + r });
+        this.sorted.addChild(group);
+        this.sparkleGroups.set(u, group);
       }
-      const g = slots[k];
-      const s = { g, slots, k, x: u.x + (Math.random() - 0.5) * B * 0.7, y: u.y - Math.random() * B * 0.9, life: 1, vy: -B * (0.25 + Math.random() * 0.3) };
+      let g = group.children.find(c => !this.litSparkles.has(c as Graphics)) as Graphics | undefined;
+      if (!g) {
+        g = group.addChild(new Graphics().rect(-1.5, -1.5, 3, 3).fill(name === 'gem-cluster' ? 0xff9df2 : 0xffd56a));
+        g.rotation = Math.PI / 4;
+      } else if (group.getChildIndex(g) !== group.children.length - 1) group.setChildIndex(g, group.children.length - 1);
+      this.litSparkles.add(g);
+      const s = { g, x: u.x + (Math.random() - 0.5) * B * 0.7, y: u.y - Math.random() * B * 0.9, life: 1, vy: -B * (0.25 + Math.random() * 0.3) };
       g.position.set(s.x, s.y);
       this.sparkles.push(s);
     }
@@ -2566,7 +2599,19 @@ export class Game {
       s.g.position.set(s.x, s.y);
       // 0 once spent.
       s.g.alpha = Math.sin(Math.PI * clamp(s.life, 0, 1));
-      if (s.life <= 0) this.sparkles.splice(i, 1);
+      if (s.life <= 0) { this.sparkles.splice(i, 1); this.litSparkles.delete(s.g); }
+    }
+    // A group with none lit draws nothing, but still breaks its layer's batch and draws apart: one out of view stops
+    // rendering (rebuilding its layer only as it leaves and comes back), and one whose cluster is gone goes.
+    for (const [u, group] of this.sparkleGroups) {
+      const idle = !group.children.some(c => this.litSparkles.has(c as Graphics));
+      if (idle && (u.dead || u.sprite.destroyed)) {
+        group.destroy({ children: true });
+        this.sparkleGroups.delete(u);
+        continue;
+      }
+      const show = !idle || (u.x >= view.x0 && u.x <= view.x1 && u.y >= view.y0 && u.y <= view.y1);
+      if (group.renderable !== show) group.renderable = show;
     }
   }
 }

@@ -1,5 +1,5 @@
 import { bayer } from '../fx/pixel';
-import { fbm, hash, rng, valueNoise } from '../noise';
+import { fbm, fbmGrid, hash, rng, valueNoise } from '../noise';
 import { despeckle, Raster } from '../pixelart';
 import { GROUND_SHADOW } from './amphitheatre';
 
@@ -86,6 +86,24 @@ const segDist = (px: number, py: number, ax: number, ay: number, bx: number, by:
   const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 };
+/**
+ * `Math.min(d, segDist(...))`, skipping the segment where its bounding box alone lies farther than `d` (by more than
+ * any rounding, so the result is the same to the bit).
+ */
+const nearer = (d: number, px: number, py: number, ax: number, ay: number, bx: number, by: number) => {
+  // A segment of no length measures NaN, as it always did.
+  if (ax === bx && ay === by) return Math.min(d, segDist(px, py, ax, ay, bx, by));
+  const ox = Math.max(Math.min(ax, bx) - px, px - Math.max(ax, bx), 0), oy = Math.max(Math.min(ay, by) - py, py - Math.max(ay, by), 0);
+  return ox * ox + oy * oy > (d + 1e-6) * (d + 1e-6) ? d : Math.min(d, segDist(px, py, ax, ay, bx, by));
+};
+
+/**
+ * `fbm(px / sx, py / sy, seed, octaves)` at every art pixel, `[py * AW + px]`, to the bit (`fbmGrid`), into a spare
+ * grid if one is given back (each is 6.4 MB, so a grid done with goes back to `spare` for the next).
+ */
+const fbmArt = (spare: Float64Array[], sx: number, sy: number, seed: number, octaves: number) =>
+  fbmGrid(Float64Array.from({ length: AW }, (_, px) => px / sx), Float64Array.from({ length: AH }, (_, py) => py / sy), seed, octaves, spare.pop() ?? new Float64Array(AW * AH));
+
 /** How far inside the plan's shapes a point (tiles) is: under 1 inside. */
 function shapeAt(x: number, y: number) {
   let d = Infinity;
@@ -210,18 +228,20 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const smoothstep = (a: number, b: number, v: number) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 /** The art floor: open tiles, their edges eased into curves and roughened, never eating far into a tile you can walk. */
-function floorMask(plan: Plan): Uint8Array {
+function floorMask(plan: Plan, spare: Float64Array[]): Uint8Array {
   const m = new Uint8Array(AW * AH);
   const t = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : plan.floor[y * W + x]);
+  const coarse = fbmArt(spare, 15, 15, SEED + 1, 3), fine = fbmArt(spare, 5, 5, SEED + 2, 2);
   for (let py = 0; py < AH; py++) for (let px = 0; px < AW; px++) {
     const u = (px + 0.5) / P - 0.5, v = (py + 0.5) / P - 0.5, x0 = Math.floor(u), y0 = Math.floor(v), fx = u - x0, fy = v - y0;
     // Smoothstep weights round the plan's corners into curves.
     const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
     const f = t(x0, y0) * (1 - sx) * (1 - sy) + t(x0 + 1, y0) * sx * (1 - sy) + t(x0, y0 + 1) * (1 - sx) * sy + t(x0 + 1, y0 + 1) * sx * sy;
-    const n = (fbm(px / 15, py / 15, SEED + 1, 3) - 0.5) * 0.42 + (fbm(px / 5, py / 5, SEED + 2, 2) - 0.5) * 0.1;
+    const n = (coarse[py * AW + px] - 0.5) * 0.42 + (fine[py * AW + px] - 0.5) * 0.1;
     // The tunnel runs out at the art's foot, open to the day.
     if (f + n > 0.5 || (py >= AH - 2 && f > 0.4)) m[py * AW + px] = 1;
   }
+  spare.push(coarse, fine);
   // Clean edges: no rock or floor islands of a few pixels.
   const labels = new Int32Array(AW * AH);
   for (let i = 0; i < AW * AH; i++) labels[i] = m[i];
@@ -231,18 +251,19 @@ function floorMask(plan: Plan): Uint8Array {
 }
 
 export function paintCave(plan: Plan): CaveArt {
-  const floor = floorMask(plan), dist = distance(floor, AW, AH);
-  const Hf = new Float32Array(AW * AH);
+  const spare: Float64Array[] = [], floor = floorMask(plan, spare), dist = distance(floor, AW, AH);
+  const Hf = new Float32Array(AW * AH), crag = fbmArt(spare, 11, 7, SEED + 3, 3);
   // Heights: cliffs where the floor lies south (the faces turned to the view), low cut slopes where it lies north.
   for (let py = 0; py < AH; py++) for (let px = 0; px < AW; px++) {
     const i = py * AW + px, d = dist[i];
     if (!d) continue;
     const up = (dist[Math.max(0, py - 1) * AW + px] - dist[Math.min(AH - 1, py + 1) * AW + px]) / 2;
     const back = smoothstep(-0.4, 0.4, up);
-    const cliff = CLIFF * (1 - (1 - Math.min(1, d / RISE)) ** 2) + (d > 3 ? (fbm(px / 11, py / 7, SEED + 3, 3) - 0.5) * 14 * Math.min(1, (d - 3) / 6) : 0);
+    const cliff = CLIFF * (1 - (1 - Math.min(1, d / RISE)) ** 2) + (d > 3 ? (crag[i] - 0.5) * 14 * Math.min(1, (d - 3) / 6) : 0);
     const near = Math.min(NEAR_SLOPE * d, NEAR_MAX);
     Hf[i] = Math.max(0, near + (cliff - near) * back);
   }
+  spare.push(crag);
   // Project: each ground pixel draws from its top down to its foot, front rows over back ones.
   const owner = new Int16Array(AW * AH).fill(-1), zb = new Int16Array(AW * AH);
   for (let px = 0; px < AW; px++) for (let gy = 0; gy < AH; gy++) {
@@ -257,7 +278,7 @@ export function paintCave(plan: Plan): CaveArt {
     if (gy < 0) continue;
     const hx = (hAt(px + 2, gy) - hAt(px - 2, gy)) / 4, hy = (hAt(px, gy + 2) - hAt(px, gy - 2)) / 4;
     const len = Math.hypot(hx, hy, 1), nx = -hx / len, ny = -hy / len, nz = 1 / len;
-    normal.set([nx, ny, nz], i * 3);
+    normal[i * 3] = nx; normal[i * 3 + 1] = ny; normal[i * 3 + 2] = nz;
     shade[i] = AMBIENT + (1 - AMBIENT) * Math.max(0, nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]);
   }
   const flat = AMBIENT + (1 - AMBIENT) * LIGHT[2];
@@ -269,10 +290,10 @@ export function paintCave(plan: Plan): CaveArt {
   // The rock breaks into plates, wider than tall as it lies in beds. Each tilts its own way a little, so takes the
   // light a step lighter or darker than its neighbours, and broad reaches of the wall differ by a step too; under a plate's lower edge and down its east side runs a
   // crevice in shadow, and its upper edge catches the light. Past the walls' tops the roof falls away into the dark.
-  const cells = new Int32Array(AW * AH).fill(-1);
+  const cells = new Int32Array(AW * AH).fill(-1), warpU = fbmArt(spare, 19, 19, SEED + 34, 2), warpV = fbmArt(spare, 19, 19, SEED + 35, 2);
   const cellOf = (px: number, sy: number) => {
     // Warped, so the plates' edges wander as broken rock's do rather than running straight.
-    const u = px / PLATE + (fbm(px / 19, sy / 19, SEED + 34, 2) - 0.5) * 0.9, v = (sy * SQUASH) / PLATE + (fbm(px / 19, sy / 19, SEED + 35, 2) - 0.5) * 0.7;
+    const u = px / PLATE + (warpU[sy * AW + px] - 0.5) * 0.9, v = (sy * SQUASH) / PLATE + (warpV[sy * AW + px] - 0.5) * 0.7;
     const cx = Math.floor(u), cy = Math.floor(v);
     let best = Infinity, id = 0;
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
@@ -288,6 +309,7 @@ export function paintCave(plan: Plan): CaveArt {
     const i = sy * AW + px;
     if (isRock(i)) cells[i] = cellOf(px, sy);
   }
+  spare.push(warpU, warpV);
   // Bedding: the rock lies in beds BED pixels thick at a constant height, so they wrap round the bays as the faces do.
   // Each plate tilts its beds its own way and shifts them, so a bed breaks and steps where it crosses a seam.
   const plateHash = (c: number, s: number) => hash(c & 4095, c >> 12, s);
@@ -303,16 +325,18 @@ export function paintCave(plan: Plan): CaveArt {
     const n = Math.round(f), d = (f - n) / g;
     if (d >= -0.5 && d < 0.5 && fbm(px / 8, n * 5.3 + (c & 4095) * 0.37, SEED + 38, 2) > 0.3) bedLine[i] = 1;
   }
+  // Over the ground's rows: indexed by a pixel's ground point.
+  const roofNoise = fbmArt(spare, 9, 9, SEED + 4, 2), reachNoise = fbmArt(spare, 64, 48, SEED + 41, 2);
   for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) {
     const i = sy * AW + px, gy = owner[i];
     if (cells[i] < 0) continue;
     const d = dist[gy * AW + px], z = zb[i], c = cells[i];
-    const roof = smoothstep(RISE + 1, RISE + 20, d + (fbm(px / 9, gy / 9, SEED + 4, 2) - 0.5) * 12);
+    const roof = smoothstep(RISE + 1, RISE + 20, d + (roofNoise[gy * AW + px] - 0.5) * 12);
     const tilt = [-1, -1, 0, 0, 0, 1][Math.floor(plateHash(c, SEED + 32) * 6)];
     // Some beds a step darker or paler than the plate (harder and softer layers), and broad reaches of the wall a
     // step apart, so neither plates nor faces repeat one tone.
     const bed = hash(c & 4095, Math.floor(bedAt[i]), SEED + 39), layer = bed < 0.2 ? -1 : bed > 0.86 ? 1 : 0;
-    const reach = (fbm(px / 64, gy / 48, SEED + 41, 2) - 0.5) * 2.4;
+    const reach = (reachNoise[gy * AW + px] - 0.5) * 2.4;
     let v = 0.1 + 0.55 * (shade[i] / flat) + (tilt + (roof < 0.5 ? layer : 0) + reach) / (ROCK.length - 1) - 0.72 * roof;
     // Ambient occlusion where the face meets the floor.
     if (z < 3 && d < 4) v -= 0.11;
@@ -329,6 +353,7 @@ export function paintCave(plan: Plan): CaveArt {
     }
     rockLabels[i] = Math.max(0, Math.min(ROCK.length - 1, k));
   }
+  spare.push(roofNoise, reachNoise);
   despeckle(rockLabels, AW, AH, 3);
   const chipped = new Uint8Array(AW * AH);
   for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) {
@@ -401,55 +426,66 @@ export function paintCave(plan: Plan): CaveArt {
   const pathDist = (x: number, y: number) => {
     const pts = [[19.8 * P, AH], [19.5 * P, 25 * P], [20.4 * P, 20 * P], [20.5 * P, 14.5 * P], [20.5 * P, (plan.altar.y + 1) * P]];
     let d = Infinity;
-    for (let k = 0; k + 1 < pts.length; k++) d = Math.min(d, segDist(x, y, pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1]));
+    for (let k = 0; k + 1 < pts.length; k++) d = nearer(d, x, y, pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1]);
     return d;
   };
-  const poolAt = (x: number, y: number) => {
+  const poolRing = (x: number, y: number) => {
     let best = Infinity;
-    for (const p of plan.pools) best = Math.min(best, Math.hypot((x - p.x) / p.rx, (y - p.y) / p.ry));
-    return best + (fbm(x / 7, y / 5, SEED + 9, 2) - 0.5) * 0.5;
+    for (const p of plan.pools) {
+      // A pool farther along either axis alone than the nearest yet is no nearer (by more than any rounding).
+      const ax = Math.abs(x - p.x) / p.rx, ay = Math.abs(y - p.y) / p.ry;
+      if (ax > best + 1e-9 || ay > best + 1e-9) continue;
+      best = Math.min(best, Math.hypot((x - p.x) / p.rx, (y - p.y) / p.ry));
+    }
+    return best;
   };
+  const poolAt = (x: number, y: number) => poolRing(x, y) + (fbm(x / 7, y / 5, SEED + 9, 2) - 0.5) * 0.5;
+  /** `poolAt` at an art pixel. */
+  const poolNoise = fbmArt(spare, 7, 5, SEED + 9, 2);
+  const poolPx = (px: number, sy: number) => poolRing(px, sy) + (poolNoise[sy * AW + px] - 0.5) * 0.5;
   // The floor's albedo follows its use, in half steps (a checker of two tones) and one whole step at most: trodden
   // earth paler along the way from the tunnel to the altar and out to the clusters, dry and pale under the shaft,
   // damp and dark only under the walls and round the pools. The light map does the rest.
   const wayTo = plan.gems.concat(plan.gold).map(c => ({ x: (c.x + 0.5) * P, y: (c.y + 0.5) * P }));
+  const branches = wayTo.map((c, n) => {
+    // From the main way, bowed through a point off the straight line, so the ways don't radiate like spokes.
+    const mx = 20.5 * P, my = Math.max(14.5 * P, Math.min(25 * P, c.y)), bow = (hash(n, 3, SEED + 20) - 0.5) * 0.6;
+    return { mx, my, bx: (mx + c.x) / 2 - (c.y - my) * bow, by: (my + c.y) / 2 + (c.x - mx) * bow, cx: c.x, cy: c.y };
+  });
   const branchDist = (x: number, y: number) => {
     let d = Infinity;
-    for (const [n, c] of wayTo.entries()) {
-      // From the main way, bowed through a point off the straight line, so the ways don't radiate like spokes.
-      const mx = 20.5 * P, my = Math.max(14.5 * P, Math.min(25 * P, c.y)), bow = (hash(n, 3, SEED + 20) - 0.5) * 0.6;
-      const bx = (mx + c.x) / 2 - (c.y - my) * bow, by = (my + c.y) / 2 + (c.x - mx) * bow;
-      d = Math.min(d, segDist(x, y, mx, my, bx, by), segDist(x, y, bx, by, c.x, c.y));
-    }
+    for (const b of branches) d = nearer(nearer(d, x, y, b.mx, b.my, b.bx, b.by), x, y, b.bx, b.by, b.cx, b.cy);
     return d;
   };
   const shaftX0 = (plan.shaft.x + 0.5) * P, shaftY0 = (plan.shaft.y + 0.5) * P;
   const floorLabels = new Int32Array(AW * AH).fill(-1);
+  const ragCoarse = fbmArt(spare, 8, 6, SEED + 11, 2), ragFine = fbmArt(spare, 3, 2.5, SEED + 19, 1), drift = fbmArt(spare, 30, 22, SEED + 60, 2), bare = fbmArt(spare, 40, 30, SEED + 62, 2);
   for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) {
     if (!isFloor(px, sy)) continue;
     // Ragged at two scales, so no outline is a smooth blob.
-    const rag = (fbm(px / 8, sy / 6, SEED + 11, 2) - 0.5) * 10 + (fbm(px / 3, sy / 2.5, SEED + 19, 1) - 0.5) * 4;
+    const j = sy * AW + px, rag = (ragCoarse[j] - 0.5) * 10 + (ragFine[j] - 0.5) * 4;
     const edge = distOutside(floor, px, sy) + rag * 0.7, odd = (px + sy) & 1;
     const way = pathDist(px, sy) + rag, branch = branchDist(px, sy) + rag * 1.2;
     const dry = Math.hypot(px - shaftX0, (sy - shaftY0) * 1.3) + rag * 1.6;
     // Pale: 2 a whole step, 1 a half step, 0 none.
     const pale = way < 6 || dry < 34 ? 2 : way < 14 || branch < 5 || dry < 62 ? 1 : 0;
     let k = pale === 2 || (pale === 1 && odd) ? 5 : 4;
-    const pool = poolAt(px, sy);
+    const pool = poolPx(px, sy);
     if (pool < 1.6) k = pool < 1.25 ? 2 : 3;
     else if (edge < 3) k = 2;
     else if (edge < 8 || (edge < 12 && odd)) k = 3;
     // Off the ways the earth lies loose, in broad drifts a half step darker, a whole one at their hearts; the ways are
     // packed smooth.
     if (way > 9 && branch > 3 && pool >= 1.6 && edge >= 3) {
-      const m = fbm(px / 30, sy / 22, SEED + 60, 2) + rag * 0.01;
+      const m = drift[j] + rag * 0.01;
       if (m > 0.73 || (m > 0.64 && odd)) k--;
     }
     // Bedrock breaking through where the earth is thin, mostly toward the walls, never on the ways.
-    const crop = fbm(px / 40, sy / 30, SEED + 62, 2) + 0.2 * (1 - smoothstep(10, 50, edge)) - 0.3 * (1 - smoothstep(12, 30, way)) + rag * 0.01;
+    const crop = bare[j] + 0.2 * (1 - smoothstep(10, 50, edge)) - 0.3 * (1 - smoothstep(12, 30, way)) + rag * 0.01;
     if (crop > 0.77 && pool >= 1.9 && edge >= 5) k = OUTCROP;
     floorLabels[sy * AW + px] = k;
   }
+  spare.push(ragCoarse, ragFine, drift, bare);
   despeckle(floorLabels, AW, AH, 40);
   const outcrop = (x: number, y: number) => x >= 0 && y >= 0 && x < AW && y < AH && floorLabels[y * AW + x] === OUTCROP;
   /** The outcrops' beds: bands running across them at a dip, wandering a little, a few pixels thick. */
@@ -497,13 +533,30 @@ export function paintCave(plan: Plan): CaveArt {
   // tone with dark joints, each lit along its north edge and shaded along its south. Whole slabs or none.
   {
     const ax = (plan.altar.x + 0.5) * P, ay = (plan.altar.y + 1) * P, S = 19, SQ = 1.3;
-    const site = (gx: number, gy: number) => ({ x: (gx + 0.2 + 0.6 * hash(gx, gy, SEED + 50)) * S, y: ((gy + 0.2 + 0.6 * hash(gx, gy, SEED + 51)) * S) / SQ });
-    const stoneId = new Int32Array(AW * AH).fill(-1), joint = new Uint8Array(AW * AH);
+    // Each slab's site once (its grid cell's, keyed as the slab's id is).
+    const sites = new Map<number, Pt>();
+    const site = (gx: number, gy: number) => {
+      const key = ((gy + 512) << 12) | (gx + 512);
+      let c = sites.get(key);
+      if (!c) sites.set(key, (c = { x: (gx + 0.2 + 0.6 * hash(gx, gy, SEED + 50)) * S, y: ((gy + 0.2 + 0.6 * hash(gx, gy, SEED + 51)) * S) / SQ }));
+      return c;
+    };
+    const stoneId = new Int32Array(AW * AH).fill(-1), joint = new Uint8Array(AW * AH), sq = new Float64Array(9);
     for (let sy = 0; sy < AH; sy++) for (let px = 0; px < AW; px++) {
-      if (!isFloor(px, sy) || poolAt(px, sy) < 1.5 || distOutside(floor, px, sy) < 6) continue;
+      if (!isFloor(px, sy) || poolPx(px, sy) < 1.5 || distOutside(floor, px, sy) < 6) continue;
       const u = px / S, v = (sy * SQ) / S, cx = Math.floor(u), cy = Math.floor(v);
+      // Only the two nearest sites count: a site farther than the second nearest by squared distance (by more than
+      // any rounding) can be neither, so it is passed over without its exact distance.
+      let q1 = Infinity, q2 = Infinity;
+      for (let k = 0; k < 9; k++) {
+        const c = site(cx + (k % 3) - 1, cy + Math.floor(k / 3) - 1), dx = px - c.x, dy = (sy - c.y) * SQ, q = dx * dx + dy * dy;
+        sq[k] = q;
+        if (q < q1) { q2 = q1; q1 = q; } else if (q < q2) q2 = q;
+      }
+      const cut = q2 * (1 + 1e-9) + 1e-9;
       let f1 = Infinity, f2 = Infinity, id = 0, best: Pt = { x: 0, y: 0 };
       for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        if (sq[(j + 1) * 3 + i + 1] > cut) continue;
         const c = site(cx + i, cy + j), d = Math.hypot(px - c.x, (sy - c.y) * SQ);
         if (d < f1) { f2 = f1; f1 = d; id = ((cy + j + 512) << 12) | (cx + i + 512); best = c; } else if (d < f2) f2 = d;
       }

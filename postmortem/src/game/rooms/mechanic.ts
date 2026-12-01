@@ -17,6 +17,7 @@ import {
 import { garageHouse } from './garagehouse';
 import type { RoomContext, RoomScene } from './index';
 import { fireTexture, Night, type FireLight } from './night';
+import { packTextures } from '../sheet';
 import { flatPiece, type Piece } from './studio-props';
 
 /**
@@ -327,7 +328,8 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
     { always: atlases.sprite('characters', 'prism', 0).texture.source, grey: atlases.sprite('effects', 'smoke', 0).texture.source }, AMBIENT,
   );
   night.set(true, true);
-  const air = new Container();
+  // Its own render group: dust comes and goes in it, rebuilding only its draw order, not the room's.
+  const air = new Container({ isRenderGroup: true });
   over.addChild(night.overlay, air, night.effects);
 
   // The pendants: a cord from out of sight, the shade, the bulb lit over the dark, a pool that hums.
@@ -486,7 +488,8 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
   sorted.addChild(drip);
   /** Where the drip falls from (the sump's foot) and lands (the pan). */
   const SUMP = { x: ENGINE_X + 34, y0: engAt.y0 + eng.r.h - 1 - 10 - 6, y1: ENGINE_GY - 8 };
-  const mothTex = [dot(0xe8dcc4), (() => { const r = new Raster(3, 1); r.set(0, 0, 0xcfc2a8); r.set(1, 0, 0xf2e8d2); r.set(2, 0, 0xcfc2a8); return r.texture(); })()];
+  // On one sheet, so its wingbeat doesn't rebuild the room's draw order.
+  const mothTex = packTextures([dot(0xe8dcc4), (() => { const r = new Raster(3, 1); r.set(0, 0, 0xcfc2a8); r.set(1, 0, 0xf2e8d2); r.set(2, 0, 0xcfc2a8); return r.texture(); })()]);
   const moth = art(mothTex[0], 0, 0);
   over.addChild(moth);
 

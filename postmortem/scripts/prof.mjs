@@ -1,7 +1,8 @@
 // Where the frame time goes: node scripts/prof.mjs OUTDIR SCENE... (PORT=N, THROTTLE=4 CPU slowdown, SECS=8 sampled)
 // A scene is "name|query|steps", or "@FILE" (as scripts/detshot.mjs); steps (';'-separated) are KEYS:MS, wait:MS,
-// press:KEY and eval:JS, looped until SECS; "pre:STEP" runs once before sampling. Prints rAF frame times, the share of
-// idle, and the top functions by self time; writes OUTDIR/NAME.cpuprofile (open in DevTools' Performance panel).
+// press:KEY and eval:JS, looped until SECS (detshot's run:MS waits, its shot steps are skipped); "pre:STEP" runs once
+// before sampling, as does PRE=JS (a runtime patch to try). Prints rAF frame times, the share of idle, and the top
+// functions by self time; writes OUTDIR/NAME.cpuprofile (open in DevTools' Performance panel).
 // Steps may also be click:X,Y, rclick:X,Y and hover:X,Y. STRUCT=1 then counts, over one more loop of the steps, each
 // render group's rebuilds of its draw order and what changed it (visible, renderable, blendMode and zIndex changes;
 // children added or removed; renderables their pipe couldn't update in place), by caller.
@@ -26,6 +27,7 @@ for (const spec of scenes) {
   const moves = movesStr.split(';').filter(Boolean);
   // pre-steps starting with "pre:" run before sampling
   for (const m of moves.filter(m => m.startsWith('pre:'))) await step(page, m.slice(4));
+  if (process.env.PRE) console.log(`[${name} pre]`, await page.evaluate(process.env.PRE));
   await page.waitForTimeout(1500);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
@@ -90,6 +92,8 @@ fs.writeFileSync(`${out}/summary.txt`, summary.join('\n') + '\n');
 await browser.close();
 
 async function step(page, m) {
+  if (m === 'shot' || m.startsWith('shot:')) return;
+  if (m.startsWith('run:')) { await page.waitForTimeout(+m.slice(4)); return; }
   if (m.startsWith('eval:')) { await page.evaluate(m.slice(5)); return; }
   if (m.startsWith('wait:')) { await page.waitForTimeout(+m.slice(5)); return; }
   const click = /^(r?click|hover):(\d+),(\d+)$/.exec(m);

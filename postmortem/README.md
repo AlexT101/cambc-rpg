@@ -132,12 +132,18 @@ All but `?fx=` and `?ui=` are dev features: `DEV` in `src/dev.ts` turns them on 
 Each tool takes scenes as `name|query|steps`, or `@scripts/perf-scenes.txt` (the islands, two fights and every room), with `PORT=N`. Steps are split at each `;`, so an `eval:` in a scene can't contain one.
 
 - `node scripts/detshot.mjs OUT @scripts/perf-scenes.txt` takes deterministic screenshots (`Math.random` seeded, timers on a fake clock, Pixi's ticker stepped at exactly 1/60 s, CSS transitions off), so two runs of one build match pixel for pixel, apart from a rare off-by-one level on a few dozen pixels (`VIEW=`, `DPR=2`). Take a baseline from a worktree of the previous commit on its own port, then `node scripts/pixdiff.mjs BASE OUT [DIFFS]` counts the pixels that differ.
-- `node scripts/prof.mjs OUT SCENES` samples the CPU while walking (`THROTTLE=4`, `SECS=8`) and prints frame times, idle share and the top functions; `STRUCT=1` adds how often each render group's draw order was rebuilt and what caused it.
+- `node scripts/prof.mjs OUT SCENES` samples the CPU while walking (`THROTTLE=4`, `SECS=8`) and prints frame times, idle share and the top functions; `STRUCT=1` adds how often each render group's draw order was rebuilt and what caused it, and `PRE=JS` runs a script in the page before sampling (a runtime patch to compare against). It and `glcount.mjs` take detshot's scene files as they are, skipping `shot` and waiting out `run:MS`.
 - `node scripts/glcount.mjs SCENES` counts WebGL calls a frame: draws, texture binds and uploads, framebuffer switches.
 
 What costs frames in Pixi here:
 
-- Toggling `visible` or `renderable`, adding or removing a child, redrawing a batched Graphics, or giving a sprite a texture from another source than its batch's rebuilds its whole render group's draw order on the next render, including the outdoor layer's thousands of grass blades. So hide by alpha, pack an animation's frames on one sheet (`packTextures`, `sheet.ts`), and give what churns a render group of its own, as the effect layers, shadows, warnings and health bars have.
+- Toggling `visible` or `renderable`, adding or removing a child, redrawing a batched Graphics, or giving a sprite a texture from another source than its batch's rebuilds its whole render group's draw order on the next render, including the outdoor layer's thousands of grass blades. So hide by alpha, pack an animation's frames on one sheet (`packTextures`, `sheet.ts`), and give what churns a render group of its own, as the effect layers, shadows, warnings, health bars and each cluster's sparkles have.
+- The outdoor sorted layer holds only the chunks the view reaches (`Foliage.cull`): the blades, and the walls (`Foliage.hold`), so a rebuild collects what is near rather than the whole world's.
+- A `mask` is a stencil: each frame Pixi draws the mask's shape into it and again to clear it, over all it covers, even while the masked container is empty. The coast's is 8,662 rects (35k vertices), so a coast mask cost 0.4–0.8 ms of GPU a frame at DPR 2 on a Radeon 890M. The ground needs none (its texture is cut to the coast), the clouds and the sunbeams clip to the land by a texture of it (`landsheet.ts`; on WebGL1 they keep the stencil), and the birds' masked layer is drawn only while a flock flies.
+- Blended fill costs per pixel: the stage's backdrop (the void and its glow, four screens of blended ellipses as a Graphics) is drawn once into a render texture and shown as one sprite, drawn again on resize and after a lost context.
+- Keep a texture's sides within 4096, the most some older GPUs allow, or what it draws is lost there: the wall shadows' world-sized raster is cut into pieces around the shadow (`blurredRects`, 34 of them, 6.4 MB where the whole took 66 MB).
+- Every render group breaks the batch it sits in, empty or not: one per glint source would add 27 draws a frame at the shoals and 38 in the grove. Group what churns, but few.
+- A pass of its own (`renderer.render` into a texture, as the fog's mask and its edge's cells are drawn) costs about 0.05–0.15 ms of CPU each; worth it where it replaces work per pixel or a CPU loop.
 - A `zIndex` that leaves a child where it already sits among its sorted siblings rebuilds nothing (`zorder.ts`, patched on every container). A moving unit or spell may keep its place past fixed siblings (the blades) until they would overlap (`settleDepths`), so walking through grass rebuilds only where the order would show.
 
 ## How it fits together
@@ -361,6 +367,7 @@ Code: `fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and `?fx=` fla
 - Stopped background Vite servers can survive: kill the PID holding the port (`netstat -ano | grep :PORT`).
 - A branch switch can leave a server serving stale code: restart it with `--force`.
 - Experiments stay on their own branch until reviewed.
+- The fog's mask has two makers that must agree: under WebGL2, two GPU passes (`fog.ts`'s `GpuMask`) that reproduce Chrome's canvas blur byte for byte (Skia's 4-bit bilinear upsample, then sigma 6.6 as three boxes, rounded per axis as Skia rounds); under WebGL1, the 2D canvas itself. A change to the blur or the fray changes both, checked against each other (`--disable-webgl2` for the canvas). Likewise the fog's edge is shaded per art cell into a float texture under WebGL2 with float render targets (`EXT_color_buffer_float`) and per device pixel otherwise or zoomed far out (`fx/fogedge.ts`), one `shade()` for both.
 - Pixi is pinned at 8.23.0, as `zorder.ts` relies on its internals (`_zIndex`, the setter on `Container.prototype`, sorting only through `sortChildren`, re-adding a child not setting `sortDirty`): before an upgrade, check that a few children set by `zIndex` still sort as Pixi would.
 
 ## Open work
@@ -369,14 +376,19 @@ Known, not yet done. Strike an item off when it lands; add one when a change lea
 
 **Performance** (measured with `scripts/prof.mjs`, `glcount.mjs` and first-entry timings):
 
-- First entry to the cave (~790 ms), under the iris: `paintCave`'s body (~220 ms, spread through it), its scattered `fbm` calls (a full-grid loop's could move to `fbmGrid`, bit-identical) and `segDist` (~85 ms, where an exact bound-based skip might save ~40).
-- No automated check that the fog comes back pixel for pixel after a lost WebGL context (checked by eye only: a deterministic version hung inside `detshot.mjs`).
+- First entry to the cave (~700 ms) and the coliseum (~650 ms), under the iris. The cave's full-grid noise already comes from `fbmGrid` (its sparse samples still call `fbm`) and its distances skip by bounds, for only a few percent; what's left is spread: `paintCave`'s own loops (~230 ms), much of it `Math.hypot` (a square root instead changes the last bit), the noise grids (~95 ms) and `despeckle` (~70 ms; a typed stack might save a fifth). The coliseum's is `paintAmphitheatre`'s own (~170 ms), spread the same way.
+- No automated check that the fog comes back pixel for pixel after a lost WebGL context: a deterministic version hung inside `detshot.mjs`. A one-off probe (lose and restore the context outdoors, read the mask back) found the GPU mask's bytes identical after a restore.
 - Pixi's GPU probe (`getTestContext`, ~130 ms) and shader compiles (`generateProgram`, ~70 ms) at load.
-- Fights: the outdoor level's draw order rebuilds on about a third of a fight's frames (~22 ms each at 4x throttle), mostly from spells' sprites moving in depth past the blades they overlap. Pooling the spell sprites changed neither the count nor the frame times; only a cheaper rebuild would help, such as splitting the sorted layer into render groups by row bands.
+- Fights: the outdoor level's draw order rebuilds on about a third of a fight's frames, mostly from spells' sprites moving in depth past the blades they overlap. Pooling the spell sprites changed neither the count nor the frame times; only a cheaper rebuild helps. Culling the off-view walls and grouping the sparkles made each rebuild cheaper (by the wolves at 4x throttle, frame work fell from 17 to 10–12 ms mean, p99 from 51–58 to 27–32 ms); splitting the sorted layer into render groups by row bands would cut it further.
 - Each swaying blade's transform and repack is the outdoors' floor (~10–15% at 4x throttle); an `_updateSkew` override would save two of its four trig calls but relies on Pixi's internals.
-- Glints add and destroy a sprite every few seconds per source in view, rebuilding the level; the outdoor `over` effects group rebuilds ~15 times a second from ambient and rustle spawns (a small group).
+- Glints add and destroy a sprite every few seconds per source in view, rebuilding the level. Switching glints off altogether changed work at 4x throttle by less than the noise, and a render group per source costs more draws than it saves (above), so they stay. (The outdoor level's ~15 rebuilds a second standing idle were the brain in a vat's bubbles, sparks and frames, now a render group of its own, as each room's particle layers are.)
 - Each fighter's night lift is a filter: one small offscreen pass apiece.
+- The cliffs are still one world-sized texture (`buildCliffs`, 5250x3175), wider than the 4096 some older GPUs allow: cut into pieces like the wall shadows', they would draw there too.
+- The birds' layer still clips to the coast by a stencil while a flock flies (a few seconds every 16–30 s); a sprite shader reading the land's texture, as `landsheet.ts` does, would clip it without one.
 
 **Checks:**
 
 - The Combat Arena's `detshot.mjs` shots differ between two runs of one build (thousands of pixels in its first shot), so they can't check a change there.
+- In a fight's first shot, the ability bar's slot just used can differ by a few pixels at its corners between two runs of one build (the DOM's compositing, not the canvas): hide the bar to check the canvas there.
+- At DPR 2, now and then one shot of a run comes out a level off: the whole screen by 1, or an 8x8 block by 2–3. Rerun the scene before believing it.
+- At zooms that aren't whole (0.73, 1.17, 1.6), a device pixel whose centre falls exactly on a texel's or an art pixel's edge lands on whichever side the GPU's arithmetic breaks the tie to, so any change to how a quad is cut up or clipped (a stencil for a texture's alpha, one sprite for several) flips a few such pixels, at full contrast but on the edge itself: look at them up close before calling them a regression.

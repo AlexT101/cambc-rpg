@@ -235,7 +235,10 @@ function shaftTexture(w: number, len: number): Texture {
 }
 
 interface Fire { flame: Sprite; frames: Texture[]; x: number; y: number; gx: number; gy: number; seed: number; lamp: ReturnType<Night['lamp']> | null; flick: number; pool: { rx: number; ry: number; alpha: number } }
-interface Banner { rows: Sprite[]; x: number; phase: number; reach: number; clothTop: number; h: number; lamp: ReturnType<Night['lamp']>; light: number; fire: Fire | null }
+/** World pixels past the view a banner's sway is still kept up to date in. */
+const VIEW_MARGIN = 2 * B;
+
+interface Banner { rows: Sprite[]; x: number; w: number; phase: number; reach: number; clothTop: number; h: number; lamp: ReturnType<Night['lamp']>; light: number; fire: Fire | null }
 
 export function buildHall(ctx: RoomContext): RoomScene {
   const { sorted, shadows, ground, over } = ctx;
@@ -369,7 +372,7 @@ export function buildHall(ctx: RoomContext): RoomScene {
     const rank = t ? TEAMS.indexOf(t) : -1;
     banners.push({
       // Those flat on the north wall stir least.
-      rows, x: x0 * PX, phase: rank * 1.37, reach: side ? SWAY.reach[0] + (SWAY.reach[1] - SWAY.reach[0]) * Math.min(1, trim.h / 68) : SWAY.reach[0],
+      rows, x: x0 * PX, w: cloth.w * PX, phase: rank * 1.37, reach: side ? SWAY.reach[0] + (SWAY.reach[1] - SWAY.reach[0]) * Math.min(1, trim.h / 68) : SWAY.reach[0],
       clothTop, h: cloth.h, lamp, light, fire: side ? torchOf.get(s.bay) ?? null : null,
     });
     // The plinth under it with its plaque, on the floor (the podium's on the dais's front step, in their metals).
@@ -425,7 +428,7 @@ export function buildHall(ctx: RoomContext): RoomScene {
     effectLayer: () => night.effects,
     fighterFilter: () => night.lift,
     darkness: () => night.level,
-    update({ dt, time }) {
+    update({ dt, time, view }) {
       const bodies: LitBody[] = ctx.bodies().filter(b => b.fighter);
       const sources: FireLight[] = [];
       for (const f of fires) {
@@ -446,13 +449,17 @@ export function buildHall(ctx: RoomContext): RoomScene {
       // slow ripple running down it; all stir together as the draught rises and falls.
       const draught = 0.65 + 0.35 * valueNoise(time * 0.17, 3, 61);
       for (const b of banners) {
+        b.lamp.pool.alpha = b.light * (b.fire ? 0.85 + 0.15 * b.fire.flick : 0.92 + 0.08 * valueNoise(time * 0.13, 5, 91));
+        // A cloth wholly out of view (its widest swing, and a margin for the camera's next move) keeps its rows where
+        // they were: their places are the time's alone, so they are right again once it is back in view.
+        const swing = 1.35 * b.reach * PX + VIEW_MARGIN;
+        if (b.x + b.w + swing < view.x0 || b.x - swing > view.x1 || (b.clothTop + b.h) * PX + VIEW_MARGIN < view.y0 || b.clothTop * PX - VIEW_MARGIN > view.y1) continue;
         const w = ((time + b.phase) / SWAY.period) * 2 * Math.PI;
         for (let y = LOOPS; y < b.rows.length; y++) {
           const k = Math.min(1, (y - LOOPS) / Math.max(1, b.h - LOOPS - 1));
           const off = b.reach * draught * (k ** 1.4 * Math.sin(w) + 0.35 * k * k * Math.sin(w * 1.9 - k * 2.4 + b.phase));
           b.rows[y].position.x = off * PX;
         }
-        b.lamp.pool.alpha = b.light * (b.fire ? 0.85 + 0.15 * b.fire.flick : 0.92 + 0.08 * valueNoise(time * 0.13, 5, 91));
       }
       // The shaft breathes as clouds pass far overhead; dust turns slowly in it.
       const k = 0.8 + 0.3 * valueNoise(time * 0.13, 5, 91);

@@ -142,8 +142,8 @@ type Building = (e: Entity) => { body: Container; shadow: Container; update?(tim
 
 /**
  * A building whose parts come and go (the lab's arcs shown one at a time, the cave mouth's glints added and
- * destroyed), as its own render group, so they rebuild its own few sprites' draw order rather than the islands'.
- * The rest stay plain, so their sprites batch with the blades round them.
+ * destroyed, the brain in a vat's bubbles, sparks and frames), as its own render group, so they rebuild its own few
+ * sprites' draw order rather than the islands'. The rest stay plain, so their sprites batch with the blades round them.
  */
 const grouped = (build: Building): Building => e => { const b = build(e); b.body.isRenderGroup = true; return b; };
 
@@ -158,6 +158,6 @@ export const BUILDINGS: Record<string, Building> = {
   tome: tomeBuilding,
   arena: arenaHatch,
   workshop: workshopBuilding,
-  brainvat: brainVat,
+  brainvat: grouped(brainVat),
   mechanic: mechanicBuilding,
 };

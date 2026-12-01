@@ -1,4 +1,5 @@
-import { Graphics, TilingSprite } from 'pixi.js';
+import { TilingSprite } from 'pixi.js';
+import { clipToLand } from '../landsheet';
 import { rng } from '../noise';
 import type { FxFrame, FxHost, FxModule } from './index';
 import { bayer, pixelTexture, PX, snap } from './pixel';
@@ -45,9 +46,7 @@ export function shafts(host: FxHost): FxModule {
     return s;
   };
   const land = sheet(ALPHA * (1 - OVER_VOID)), all = sheet(ALPHA * OVER_VOID);
-  const mask = new Graphics(host.coast);
-  land.mask = mask;
-  host.layers.over.addChild(mask, land, all);
+  host.layers.over.addChild(...clipToLand(land, host.landTexture, host.coast, host.app.renderer), all);
 
   return {
     update(f: FxFrame) {

@@ -239,7 +239,8 @@ export function buildLab(ctx: RoomContext): RoomScene {
   // The liquid: the vat's, the tube's and the flask's, repainted as it moves.
   const liquid = new Painted(MACHINE.w, MACHINE.h);
   const liquidSprite = part(liquid.texture, 0, 0, 0, 0, 1);
-  const bubbleLayer = new Container();
+  // Render groups, these and `glowLayer`: bubbles and sparks come and go, rebuilding only their own draw order.
+  const bubbleLayer = new Container({ isRenderGroup: true });
   bubbleLayer.zIndex = FOOT * PX + 0.02;
   sorted.addChild(bubbleLayer);
   part(m.vatFront.texture(), 0, 0, 0, 0, 3);
@@ -296,7 +297,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
     { always: atlases.sprite('characters', 'prism', 0).texture.source, grey: atlases.sprite('effects', 'smoke', 0).texture.source }, AMBIENT,
   );
   night.set(true, true);
-  const glowLayer = new Container();
+  const glowLayer = new Container({ isRenderGroup: true });
   over.addChild(night.overlay, night.effects, glowLayer);
 
   // The lamps: a cable from out of sight above to a tin shade, the bulb lit over the dark, a flickering pool.

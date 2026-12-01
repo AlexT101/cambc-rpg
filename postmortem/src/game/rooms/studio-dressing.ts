@@ -358,8 +358,10 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   const behind = new Sprite(behindRT);
   behind.scale.set(px);
   behind.blendMode = 'add';
-  const air = new Container();
-  over.addChild(night.overlay, bloom, ...beams, behind, ...roofBeams.map(r => r.front), air, night.effects);
+  // Render groups, the dust and the steam off the tea, last in `over` as each puff of steam is when it's added: they
+  // come and go, rebuilding only their own draw order, not the room's.
+  const air = new Container({ isRenderGroup: true }), steamLayer = new Container({ isRenderGroup: true });
+  over.addChild(night.overlay, bloom, ...beams, behind, ...roofBeams.map(r => r.front), air, night.effects, steamLayer);
 
   const dot = (c: number) => { const r = new Raster(1, 1); r.set(0, 0, c); return r.texture(); };
   const moteTex = dot(0xfff1d0);
@@ -523,7 +525,7 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
       if (time >= nextSteam) {
         nextSteam = time + 0.35 + Math.random() * 0.4;
         const s = sprite(steamTex, 0, 0);
-        over.addChild(s);
+        steamLayer.addChild(s);
         steam.push({ s, x: CUP.x + Math.random() * 3, y: CUP.y, age: 0, life: 2.4 + Math.random(), ph: Math.random() * 6 });
       }
       for (let i = steam.length - 1; i >= 0; i--) {

@@ -283,7 +283,8 @@ export function buildCave(ctx: RoomContext): CaveScene {
   prismLamp.pool.alpha = 0;
   let glowAt: { x: number; y: number } | null = null, glowPower = 0, glowShown = 0;
 
-  const effects = new Container();
+  // Its own render group, as `night.effects` is: dust, grit, drips and glints come and go in it.
+  const effects = new Container({ isRenderGroup: true });
   over.addChild(night.overlay, night.effects, effects);
   // The shaft itself, over the dark, from the roof's break down onto its pool; dust turning in it.
   const beamLen = 182, beam = new Sprite(shaftTexture(36, beamLen));
