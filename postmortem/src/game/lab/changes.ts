@@ -105,6 +105,35 @@ export const CHANGES: Change[] = [
     title: 'Counter the Enemy\'s Draft', rate: 48.4, vs: 'vs the same draft without counter-picks', games: 10240,
     text: 'Our draft model learned which champions beat which, and re-ranked its team after each enemy pick. It changed our team on only about 1 map in 9, all near ties, and re-ranking spent fuel the draft needed elsewhere.',
   },
+  // research/CHANGES.md, 321 ("54.6% (53.9-55.3) of 20,480", with the ostrich's turn-order rule); EXPERIMENTS.md, "The
+  // ostrich and SPSA-tuned constants" (51 constants, 4.02M games; the held-out suites never in the tuning pool).
+  {
+    title: 'Tune 51 Numbers at Once', rate: 54.6, vs: 'vs our bot before the tune, on maps the tuner never saw', games: 20480,
+    text: 'SPSA nudged 51 of our constants a little each way at once, moved each toward whichever side won more, and repeated: 4.02 million games in nine hours. It shipped with one small turn-order rule.',
+  },
+  // research/EXPERIMENTS.md, "Strategy and economy" ("Monolith sieges on any map when their rate beats the team's
+  // (48.3%: started ~r320, never cleared in time)").
+  {
+    title: 'Siege Every Monolith', rate: 48.3, vs: 'vs our bot at the time',
+    text: 'Whenever a Monolith siege would earn faster than the team was earning, on any map, we laid one. The sieges started around round 320 and never cleared it in time.',
+  },
+  // research/EXPERIMENTS.md, "Macro programme" (macro1: "every champion avoids a dominant enemy Prism 45.3"; each arm
+  // 10k+ games against the bot at the time at 2x fuel).
+  {
+    title: 'Avoid Their Prism', rate: 45.3, vs: 'vs our bot at the time, both on double fuel',
+    text: 'Once the enemy\'s Prism grew strong enough to beat any of ours, every one of our champions steered clear of her. Giving her that much room lost.',
+  },
+  // research/EXPERIMENTS.md, "Macro programme" (macro5: "exclusive farm claims 36.7"; 10k+ games at 2x fuel).
+  {
+    title: 'Make Camp Claims Exclusive', rate: 36.7, vs: 'vs our bot at the time, both on double fuel',
+    text: 'Once a champion claimed a camp, no teammate would farm it. It stopped two champions walking to the same camp, and lost badly.',
+  },
+  // research/EXPERIMENTS.md, "Strategy and economy" (ladder-motivated, lost locally: "the top teams' draft with Focus
+  // Ren (42.3%)").
+  {
+    title: 'Copy the Top Teams\' Draft', rate: 42.3, vs: 'vs our bot on its own draft',
+    text: 'We tried the team the top ladder teams were drafting, with Ren built for Focus, in place of our own draft. Our own draft beat it.',
+  },
 ];
 
 /** Whether a change counts as a success: strictly over 50%. */

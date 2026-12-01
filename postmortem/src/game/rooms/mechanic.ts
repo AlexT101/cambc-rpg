@@ -63,7 +63,8 @@ const TEAM = ['alext', 'osteo', 'skyenxt', 'herbertthebird'];
 /**
  * What each piece says, read with E. Sources: research/notes/RUNNER.md (the runner's speed and its parity counts),
  * tools/README.md (the box's slots, the A/B time, the disk; the gate's batch), research/notes/ladder-scrims-2026-11-06
- * and data/games.jsonl (the scrims' quota and counts), research/EXPERIMENTS.md (the replay studies, the stand-ins'
+ * and data/games.jsonl (the scrims' quota and counts), research/EXPERIMENTS.md (the replay studies, the ladder
+ * archive and its counter-pick pairs in "Counter-picking from ladder data", the stand-ins'
  * correlation, the bots' head-to-heads), research/CHANGES.md and git history (each bot's dates and changes).
  */
 const ENGINE_LINES = [
@@ -81,6 +82,7 @@ const RADIO_LINES = [
   'Our line to the ladder. We booked unranked scrims against the teams we chose, on maps and sides we chose, with each opponent\'s bot held at one version: by the end, up to 100 groups of 5 games an hour, shared by the team.',
   'From 6 to 13 November we played 39,330 of them: 16,175 against Mite, 13,835 against Intercontinental Fish and 2,320 against BattleCats. Re-running 10 live games reproduced all 10 exactly.',
   'We downloaded the replays, and the ladder\'s ranked games between the top teams. Mite\'s retreat rules came out of 495 ranked replays and 375 scrims; BattleCats\' fixed drafts, out of 3,564 replays.',
+  'We kept the whole ladder too: 762,746 games between 808 teams from 4 to 7 November. That is how we knew counter-picks don\'t matter: of 66 pairs of champions, none beat the other by more than chance.',
   'From those we built local stand-ins that play each rival\'s live drafts map by map. With them, how well our local results matched live ones, map by map, rose from a correlation of 0.06 to 0.34.',
 ];
 /** Each head's version, read off the shelf: our main bots in the order they came. */
