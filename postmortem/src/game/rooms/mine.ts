@@ -1,0 +1,271 @@
+import { Container, Graphics, Sprite } from 'pixi.js';
+import { B } from '../foliage';
+import { buildWalls, buildWallShadows } from '../terrain';
+import { Tile, World } from '../world';
+import type { Point, RoomContext, RoomScene } from './index';
+
+/**
+ * The Deep Mine (an MVP for playtesting): a dungeon gone down floor by floor. Each floor is a small generated room of
+ * floor, a wall round it, and a few pillars and holes, every floor tile reachable, holding packs of the game's camps,
+ * which here wake when the player comes near (or hits them) and walk after it (Game.updateMine). Clearing every
+ * monster raises the ladder down; every ALTAR_EVERY floors an altar as well, where E banks the run's score (the gems
+ * its camps paid) into the session's best and goes back to the top. Death loses the run. Placeholder looks: flat
+ * tiles, the outdoor walls, a drawn ladder and the islands' altar.
+ */
+const W = 24, H = 18;
+/** The floors' play area, inside a wall ring: about 20 by 14. */
+const X0 = 2, Y0 = 2, X1 = 21, Y1 = 15;
+/** The top (floor 0): a small room, the door out on its west side, the first ladder east. */
+const TOP = { x0: 7, y0: 5, x1: 16, y1: 11 }, TOP_ENTRY = { x: 8, y: 8 }, TOP_EXIT = { x: 6, y: 8 }, TOP_LADDER = { x: 14, y: 8 };
+
+/** The tuning, in one place. */
+export const MINE = {
+  /** An altar rises with the ladder on every floor this divides. */
+  altarEvery: 5,
+  /** The share of max health the ladder gives back; nothing else heals in the mine. */
+  ladderHeal: 0.3,
+  /** Monsters wake with the player this near (Chebyshev tiles), or on being hit. */
+  wake: 5,
+  /** Seconds a monster takes over a step (the player's is 0.2). */
+  step: { wolf: 0.42, elk: 0.55, 'golem-sprite': 0.8 } as Record<string, number>,
+  /** Monster health and damage, over the camps' own, on floor n. */
+  hp: (n: number) => 0.4 + 0.05 * (n - 1),
+  dmg: (n: number) => 0.42 + 0.05 * (n - 1),
+  /** The points a floor's monsters cost in all. */
+  budget: (n: number) => Math.round(3 + 1.6 * n),
+  cost: { wolf: 2, elk: 4, 'golem-sprite': 7 } as Record<string, number>,
+  /** The first floor each monster comes on, and how often it's picked once it does. */
+  from: { wolf: 1, elk: 4, 'golem-sprite': 7 } as Record<string, number>,
+  weight: { wolf: 3, elk: 2, 'golem-sprite': 1.5 } as Record<string, number>,
+  /** Chance of a gem or gold cluster or two, as extras. */
+  cluster: 0.5,
+};
+
+export interface MinePack { sprite: string; tiles: Point[]; hp: number; dmg: number }
+
+const rand = (n: number) => Math.floor(Math.random() * n);
+const cheb = (a: Point, b: Point) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+
+/** The monsters of floor n: packs by type, the deeper the more and tougher. */
+export function floorMonsters(n: number): { sprite: string; size: number }[] {
+  const out: { sprite: string; size: number }[] = [];
+  let budget = MINE.budget(n);
+  for (;;) {
+    const kinds = Object.keys(MINE.cost).filter(k => n >= MINE.from[k] && MINE.cost[k] <= budget);
+    if (!kinds.length) break;
+    let r = Math.random() * kinds.reduce((s, k) => s + MINE.weight[k], 0), kind = kinds[0];
+    for (const k of kinds) if ((r -= MINE.weight[k]) < 0) { kind = k; break; }
+    const size = 1 + rand(Math.min(3, Math.floor(budget / MINE.cost[kind])));
+    out.push({ sprite: kind, size });
+    budget -= size * MINE.cost[kind];
+  }
+  return out;
+}
+
+export function mineWorld(): World {
+  const w = new World(W, H);
+  w.start = { ...TOP_ENTRY };
+  return w;
+}
+
+export function buildMine(ctx: RoomContext): RoomScene {
+  const { world } = ctx;
+  const g = new Graphics(), props = new Container();
+  props.sortableChildren = true;
+  ctx.ground.addChild(g);
+  ctx.sorted.addChild(props);
+  let walls: Container[] = [], shadow: Container | null = null;
+  let floor = 0, run = 0, best = 0, message = '', messageUntil = 0, now = 0;
+  const say = (text: string, seconds = 4) => { message = text; messageUntil = now + seconds; };
+
+  const clearWorld = () => {
+    world.tiles.fill(Tile.Void);
+    world.occupied.fill(-1);
+    world.entities.length = 0;
+    world.exits.length = 0;
+  };
+  const ground = (x: number, y: number) => world.at(x, y) === Tile.Ground;
+  /** Whether every ground tile is reachable from `from`. */
+  const connected = (from: Point) => {
+    let total = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (ground(x, y)) total++;
+    const seen = new Uint8Array(W * H), stack = [from];
+    seen[from.y * W + from.x] = 1;
+    let n = 0;
+    while (stack.length) {
+      const p = stack.pop()!;
+      n++;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const x = p.x + dx, y = p.y + dy;
+        if (ground(x, y) && !seen[y * W + x]) { seen[y * W + x] = 1; stack.push({ x, y }); }
+      }
+    }
+    return n === total;
+  };
+  const ring = (x0: number, y0: number, x1: number, y1: number) => {
+    for (let y = y0 - 1; y <= y1 + 1; y++) for (let x = x0 - 1; x <= x1 + 1; x++)
+      world.set(x, y, x < x0 || x > x1 || y < y0 || y > y1 ? Tile.Wall : Tile.Ground);
+  };
+
+  const draw = () => {
+    g.clear();
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (!ground(x, y) && !world.isWall(x, y)) continue;
+      g.rect(x * B, y * B, B, B).fill((x + y) % 2 ? 0x4b4651 : 0x534d5a);
+      if (!world.isLand(x, y + 1)) g.rect(x * B, (y + 1) * B, B, 0.4 * B).fill(0x2a2430);
+    }
+    for (const c of walls) c.destroy({ children: true });
+    walls = [];
+    shadow?.destroy({ children: true });
+    shadow = buildWallShadows(world);
+    ctx.ground.addChild(shadow);
+    buildWalls(world, ctx.atlases, c => { walls.push(c); ctx.sorted.addChild(c); });
+    props.removeChildren().forEach(c => c.destroy({ children: true }));
+    for (const e of world.entities) {
+      if (e.sprite === 'mine-ladder') {
+        // A shaft with a ladder's top over it.
+        const p = new Graphics(), x = e.x * B, y = e.y * B;
+        p.rect(x + 0.08 * B, y + 0.12 * B, 0.84 * B, 0.8 * B).fill(0x120e16);
+        p.rect(x + 0.24 * B, y - 0.25 * B, 0.08 * B, 1.05 * B).fill(0x9a6a3a);
+        p.rect(x + 0.68 * B, y - 0.25 * B, 0.08 * B, 1.05 * B).fill(0x9a6a3a);
+        for (let k = 0; k < 4; k++) p.rect(x + 0.24 * B, y + (-0.12 + k * 0.24) * B, 0.52 * B, 0.06 * B).fill(0xc08a50);
+        p.zIndex = (e.y + 0.1) * B;
+        props.addChild(p);
+      } else if (e.sprite === 'mine-altar') {
+        for (const k of [1, 0]) {
+          const f = ctx.atlases.sprite('characters', 'altar', k), s = new Sprite(f.texture);
+          s.anchor.set(f.anchorX / f.width, f.anchorY / f.height);
+          s.scale.set(B / 40);
+          s.position.set((e.x + 0.5) * B, (e.y + 0.72) * B - (k ? 0 : 0.1 * B));
+          s.zIndex = (e.y + 0.72) * B - (k ? 0.5 : 0);
+          props.addChild(s);
+        }
+      }
+    }
+  };
+
+  /** A free ground tile, as near `near` as can be, away from `avoid`. */
+  const freeTile = (near: Point, avoid: Point[], gap: number): Point | null => {
+    let best: Point | null = null, far = Infinity;
+    for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) {
+      if (!world.walkable(x, y) || avoid.some(a => cheb(a, { x, y }) < gap)) continue;
+      const d = Math.hypot(x - near.x, y - near.y) + Math.random() * 0.5;
+      if (d < far) { far = d; best = { x, y }; }
+    }
+    return best;
+  };
+
+  const layTop = () => {
+    clearWorld();
+    ring(TOP.x0, TOP.y0, TOP.x1, TOP.y1);
+    world.set(TOP_EXIT.x, TOP_EXIT.y, Tile.Ground);
+    world.exits.push({ x0: TOP_EXIT.x, y0: TOP_EXIT.y, width: 1, height: 1 });
+    world.add({ sprite: 'mine-ladder', x: TOP_LADDER.x, y: TOP_LADDER.y, label: 'Ladder down' });
+  };
+
+  const layFloor = (n: number): { entry: Point; packs: MinePack[] } => {
+    clearWorld();
+    ring(X0, Y0, X1, Y1);
+    const entry = { x: X0 + rand(2), y: Y0 + 3 + rand(Y1 - Y0 - 5) };
+    // Pillars (walls) and holes (void), each kept only if every floor tile stays reachable and the entry stays clear.
+    const pieces = 4 + rand(4) + Math.min(4, Math.floor(n / 3));
+    for (let k = 0; k < pieces * 3 && pieces > 0; k++) {
+      const hole = Math.random() < 0.4, w = 1 + rand(hole ? 3 : 2), h = 1 + rand(2);
+      const x = X0 + 2 + rand(X1 - X0 - 2 - w), y = Y0 + 1 + rand(Y1 - Y0 - 1 - h);
+      if (Math.abs(x - entry.x) < 3 && Math.abs(y - entry.y) < 3) continue;
+      const before: number[] = [];
+      for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) { before.push(world.at(x + dx, y + dy)); world.set(x + dx, y + dy, hole ? Tile.Void : Tile.Wall); }
+      if (!connected(entry)) { let i = 0; for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) world.set(x + dx, y + dy, before[i++] as Tile); }
+    }
+    // The packs, far from the entry, each on tiles joined side to side so it wakes as one.
+    const packs: MinePack[] = [], taken: Point[] = [entry];
+    const hp = MINE.hp(n), dmg = MINE.dmg(n);
+    const place = (sprite: string, size: number) => {
+      for (let tries = 0; tries < 60; tries++) {
+        const a = { x: X0 + rand(X1 - X0 + 1), y: Y0 + rand(Y1 - Y0 + 1) };
+        if (!world.walkable(a.x, a.y) || cheb(a, entry) < 8 || taken.some(t => cheb(t, a) < 1)) continue;
+        const tiles = [a];
+        for (let i = 0; tiles.length < size && i < 20; i++) {
+          const from = tiles[rand(tiles.length)], [dx, dy] = [[1, 0], [-1, 0], [0, 1], [0, -1]][rand(4)];
+          const t = { x: from.x + dx, y: from.y + dy };
+          if (world.walkable(t.x, t.y) && cheb(t, entry) >= 7 && !tiles.concat(taken).some(o => o.x === t.x && o.y === t.y)) tiles.push(t);
+        }
+        taken.push(...tiles);
+        packs.push({ sprite, tiles, hp, dmg });
+        return;
+      }
+    };
+    for (const p of floorMonsters(n)) place(p.sprite, p.size);
+    if (Math.random() < MINE.cluster) for (let k = 1 + rand(2); k > 0; k--) place(Math.random() < 0.6 ? 'gem-cluster' : 'gold-cluster', 1);
+    return { entry, packs };
+  };
+
+  const hud = document.createElement('div');
+  Object.assign(hud.style, {
+    position: 'fixed', top: '12px', left: '50%', transform: 'translateX(-50%)', zIndex: '50', pointerEvents: 'none',
+    font: '16px var(--pixel, monospace)', color: '#fff', background: 'rgba(10,12,18,0.78)', padding: '8px 14px',
+    border: '2px solid #444a58', whiteSpace: 'pre', textAlign: 'center', display: 'none', letterSpacing: '0.06em',
+  } as Partial<CSSStyleDeclaration>);
+  document.body.appendChild(hud);
+  let shown = '';
+  const nextAltar = () => Math.max(MINE.altarEvery, Math.ceil(floor / MINE.altarEvery) * MINE.altarEvery);
+  const drawHud = () => {
+    const where = floor === 0 ? 'THE TOP' : `FLOOR ${floor}`;
+    const line1 = `${where}   RUN ${run}   BEST ${best}`;
+    const line2 = `<span style="color:#8a90a0">SCORE = GEMS   ALTAR AT ${nextAltar()}</span>`;
+    const line3 = now < messageUntil ? `\n<span style="color:#f2c94c">${message}</span>` : '';
+    const html = `${line1}\n${line2}${line3}`;
+    if (html !== shown) { hud.innerHTML = html; shown = html; }
+  };
+
+  return {
+    entry: { ...TOP_ENTRY, facing: 1 },
+    camera: { hold: { x0: 0, y0: 0, x1: W * B, y1: H * B }, margin: 3 * B, bounds: { x0: -B, y0: -B, x1: (W + 1) * B, y1: (H + 1) * B } },
+    view: p => ({ x: (W * B) / 2 + (p.x - (W * B) / 2) * 0.35, y: (H * B) / 2 + (p.y - (H * B) / 2) * 0.35, zoom: 0.72 }),
+    enter(on) { hud.style.display = on ? 'block' : 'none'; drawHud(); },
+    mine: {
+      get floor() { return floor; },
+      get running() { return floor > 0; },
+      get status() { return { floor, run, best, message: now < messageUntil ? message : '' }; },
+      lay(n) {
+        floor = n;
+        if (n === 0) { run = 0; layTop(); draw(); return { entry: { ...TOP_ENTRY }, packs: [] }; }
+        const plan = layFloor(n);
+        draw();
+        say(`FLOOR ${n}`, 1.5);
+        return plan;
+      },
+      clear(player) {
+        if (floor === 0) return;
+        const centre = { x: (X0 + X1) / 2, y: (Y0 + Y1) / 2 };
+        const ladder = freeTile(centre, [player], 2);
+        if (!ladder) return;
+        world.add({ sprite: 'mine-ladder', x: ladder.x, y: ladder.y, label: 'Ladder down' });
+        let altar = false;
+        if (floor % MINE.altarEvery === 0) {
+          const at = freeTile({ x: ladder.x + 3, y: ladder.y }, [player, ladder], 2);
+          if (at) { world.add({ sprite: 'mine-altar', x: at.x, y: at.y, label: `Altar: bank ${run} gems` }); altar = true; }
+        }
+        draw();
+        say(altar ? `CLEARED: BANK ${run} AT THE ALTAR, OR GO DEEPER` : 'CLEARED: THE LADDER IS OPEN', altar ? 8 : 3);
+      },
+      loot(gems) {
+        run += gems;
+        for (const e of world.entities) if (e.sprite === 'mine-altar') e.label = `Altar: bank ${run} gems`;
+      },
+      bank() {
+        const banked = run;
+        best = Math.max(best, run);
+        say(`BANKED ${banked} FROM FLOOR ${floor}`, 6);
+        return banked;
+      },
+      died() {
+        if (floor > 0) say(`DIED ON FLOOR ${floor}: ${run} GEMS LOST`, 6);
+      },
+    },
+    update({ time }) {
+      now = time;
+      drawHud();
+    },
+  };
+}

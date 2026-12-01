@@ -18,6 +18,7 @@ import { buildWarRoom, warRoomBuilding, warRoomWorld } from './warroom';
 import { buildWorkshop, workshopBuilding, workshopWorld } from './workshop';
 import { buildMechanic, mechanicBuilding, mechanicWorld } from './mechanic';
 import { koiPond } from './pond';
+import { buildMine, type MinePack, mineWorld } from './mine';
 
 export interface Point { x: number; y: number }
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -125,6 +126,28 @@ export interface RoomScene {
   talked?(e: Entity): void;
   /** At the minigame: a choice made in its panel over the game (a side backed, the next fight, leaving). */
   act?(action: string): void;
+  /** The player came into the room (true) or left it (false). */
+  enter?(on: boolean): void;
+  /**
+   * A descent (the Deep Mine): floors laid out one at a time in the room's own world, whose monsters Game puts in,
+   * wakes by nearness and walks after the player. Clearing a floor's monsters calls `clear`; its ladder and altar are
+   * the world's entities `mine-ladder` and `mine-altar`, which Game takes on E (the ladder also by walking into it).
+   */
+  mine?: {
+    readonly floor: number;
+    /** Past the top: the champion is locked. */
+    readonly running: boolean;
+    readonly status: { floor: number; run: number; best: number; message: string };
+    /** Floor n laid out, the world's tiles, entities and exits replaced: where the player stands, and the packs to put in. */
+    lay(n: number): { entry: Point; packs: MinePack[] };
+    /** Every monster on the floor is dead: the ladder, and on an altar floor the altar, rise away from the player. */
+    clear(player: Point): void;
+    /** Gems a cleared pack paid: the run's score. */
+    loot(gems: number): void;
+    /** The run's score banked into the session's best; returns it. */
+    bank(): number;
+    died(): void;
+  };
 }
 
 /** A minigame's framing, world pixels: what must show, and what a screen large enough frames instead. */
@@ -144,6 +167,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   arena: { world: arenaWorld, build: buildArena },
   workshop: { world: workshopWorld, build: buildWorkshop },
   mechanic: { world: mechanicWorld, build: buildMechanic },
+  mine: { world: mineWorld, build: buildMine },
 };
 
 /**
