@@ -127,7 +127,7 @@ export function buildDash(ctx: RoomContext): RoomScene & { gauntlet: unknown } {
       if (state === 'ready' && !pad(x, y, 'S')) { state = 'running'; t0 = time; }
       if (state === 'running') {
         last = time - t0;
-        if (pad(x, y, 'G')) { state = 'done'; best = Math.min(best, last); ctx.arcade.win(1); }
+        if (pad(x, y, 'G')) { state = 'done'; best = Math.min(best, last); ctx.arcade.win(); }
       }
       draw();
     },

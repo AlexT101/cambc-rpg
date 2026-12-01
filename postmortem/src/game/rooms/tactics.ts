@@ -271,7 +271,7 @@ export function buildTactics(ctx: RoomContext): RoomScene {
     banner.set(s.over === 'win' ? 'VICTORY' : null);
     if (s.over && !reported) {
       reported = true;
-      if (s.over === 'win') ctx.arcade.win(1);
+      if (s.over === 'win') ctx.arcade.win();
       else ctx.arcade.fail('Defeat', turnText.text);
     }
   }

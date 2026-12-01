@@ -306,7 +306,7 @@ export function buildHedge(ctx: RoomContext): RoomScene {
         taken = true; gem.visible = false; setGate(true);
         for (const gd of guards) if (gd.def.after) { gd.route = gd.def.after; if (gd.state === 'patrol') gd.state = 'return'; rejoin(gd); }
       }
-      if (phase === 'running' && taken && isStart(p.x, p.y)) { phase = 'won'; best = Math.min(best, clock); ctx.arcade.win(1); }
+      if (phase === 'running' && taken && isStart(p.x, p.y)) { phase = 'won'; best = Math.min(best, clock); ctx.arcade.win(); }
 
       const live = phase === 'running' || phase === 'ready';
       for (const gd of guards) {

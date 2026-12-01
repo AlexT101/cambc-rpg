@@ -29,6 +29,11 @@ export interface MinigameInfo {
   intro: string[];
   /** What the scoreboard counts: "levels" unless the game says otherwise (the Deep Mine's "floors"). */
   unit?: string;
+  /**
+   * How many levels it has (1 if unset). With more than one, the card lists them, each unlocked once the one before
+   * is won this session, and a win offers the next. A game reads the level to lay out from `ArcadeApi.level()`.
+   */
+  levels?: number;
 }
 
 /** Where the player stands at a level's start: a tile, its facing, and a partner's own tile (Issac's), if placed. */
@@ -54,6 +59,8 @@ export interface Minigame {
   key?(k: string, repeat: boolean): boolean;
   /** The player can't step now (a caught player waiting for the overlay). */
   held?(): boolean;
+  /** Whether leaving now would lose anything, so "Exit minigame?" asks first (true if unset; the Deep Mine's top floor isn't). */
+  atStake?(): boolean;
 
   // ------------------------------------------------ room-wide mechanics, run by Game
 
@@ -100,9 +107,14 @@ export interface MinePack { sprite: string; tiles: Point[]; hp: number; dmg: num
 export interface ArcadeApi {
   /** The game is lost: the game-over overlay, `text` in red with `detail` under it, and Restart. Once until a restart. */
   fail(text: string, detail?: string): void;
-  /** The game is won, `levels` completed: leaving needs no confirmation until the next restart. */
-  win(levels: number): void;
-  /** `levels` completed so far in this run, still playing (the Deep Mine's floors cleared). */
+  /** The level being played, from 0: set by the card's level buttons and Next Level, 0 when entered by URL. */
+  level(): number;
+  /**
+   * The current level is won: it counts as completed, leaving needs no confirmation until the next restart, and after
+   * a beat the win overlay shows `lines` with Next Level (if there is one), Replay and Exit.
+   */
+  win(lines?: string[]): void;
+  /** A game without levels (the Deep Mine): its score this run, `levels` (floors banked). */
   progress(levels: number): void;
   /** Starts the level again, as the game-over overlay's Restart does. */
   restart(): void;
@@ -112,6 +124,6 @@ export interface ArcadeApi {
   cabinet(id: string): void;
   /** In the arcade: the scoreboard. */
   scoreboard(): void;
-  /** Each game and its best levels completed this session (0 where none). */
+  /** Each game and its levels completed this session (the Deep Mine's best floors banked; 0 where none). */
   scores(): { info: MinigameInfo; levels: number }[];
 }

@@ -47,7 +47,8 @@ export class Banner {
   }
 }
 
-export interface OverlayButton { label: string; run(): void }
+/** A `disabled` button shows dimmed and can't be focused or pressed (a locked level). */
+export interface OverlayButton { label: string; run(): void; disabled?: boolean }
 export interface OverlaySpec {
   title: string;
   /** The title in red: a failure. */
@@ -56,8 +57,9 @@ export interface OverlaySpec {
   lines?: string[];
   /** A two-column table under them: a name and its number (the scoreboard). */
   rows?: [string, string][];
-  /** The first is focused, and taken by E, Enter or Space. */
+  /** The first enabled one (or `focus`) is focused, and taken by E, Enter or Space. */
   buttons: OverlayButton[];
+  focus?: number;
   /** Escape (and a click outside the panel). */
   cancel?(): void;
 }
@@ -97,9 +99,10 @@ export function overlay(spec: OverlaySpec): { close(): void } {
   let focus = 0, open = true;
   const buttons = spec.buttons.map((b, i) => {
     const el = document.createElement('button');
-    el.className = 'mg-btn';
+    el.className = b.disabled ? 'mg-btn disabled' : 'mg-btn';
     el.textContent = b.label;
-    el.onmouseenter = () => setFocus(i);
+    el.disabled = !!b.disabled;
+    el.onmouseenter = () => { if (!b.disabled) setFocus(i); };
     el.onclick = e => { e.stopPropagation(); press(i); };
     row.appendChild(el);
     return el;
@@ -107,7 +110,13 @@ export function overlay(spec: OverlaySpec): { close(): void } {
   box.appendChild(row);
   back.appendChild(box);
   const setFocus = (i: number) => { focus = i; buttons.forEach((el, k) => el.classList.toggle('focused', k === i)); };
-  setFocus(0);
+  const enabled = spec.buttons.map((b, i) => b.disabled ? -1 : i).filter(i => i >= 0);
+  setFocus(spec.focus !== undefined && !spec.buttons[spec.focus]?.disabled ? spec.focus : enabled[0] ?? 0);
+  /** The next enabled button `d` steps away (wrapping). */
+  const step = (d: number) => {
+    const k = enabled.indexOf(focus);
+    if (enabled.length) setFocus(enabled[(k + d + enabled.length) % enabled.length]);
+  };
 
   const close = () => {
     if (!open) return;
@@ -115,7 +124,7 @@ export function overlay(spec: OverlaySpec): { close(): void } {
     window.removeEventListener('keydown', onKey, true);
     back.remove();
   };
-  const press = (i: number) => { if (!open) return; close(); spec.buttons[i].run(); };
+  const press = (i: number) => { if (!open || spec.buttons[i].disabled) return; close(); spec.buttons[i].run(); };
   const cancel = () => { if (!open || !spec.cancel) return; close(); spec.cancel(); };
   const onKey = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -124,9 +133,8 @@ export function overlay(spec: OverlaySpec): { close(): void } {
     const k = e.key.toLowerCase();
     if (['tab', ' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k)) e.preventDefault();
     if (e.repeat) return;
-    const n = buttons.length;
-    if (['arrowleft', 'arrowup', 'a', 'w'].includes(k)) setFocus((focus + n - 1) % n);
-    else if (['arrowright', 'arrowdown', 'd', 's', 'tab'].includes(k)) setFocus((focus + 1) % n);
+    if (['arrowleft', 'arrowup', 'a', 'w'].includes(k)) step(-1);
+    else if (['arrowright', 'arrowdown', 'd', 's', 'tab'].includes(k)) step(1);
     else if (['e', 'enter', ' '].includes(k)) press(focus);
     else if (k === 'escape') cancel();
   };

@@ -25,18 +25,16 @@ Worktree paths are relative to the repo root. Every MVP branch was cut from `pos
 - **An arcade room** holds five old-school arcade cabinets, one per game. Inspecting a cabinet shows the game's name and instructions up front, then plays it. The room and its cabinets should feel alive and fun; the garage's PCs and server are a reference for screens.
 - **Where it goes:** the arcade's agent picks the spot on the map.
 - **A scoreboard** somewhere in the arcade shows each game and its best score. The cabinets' screens therefore needn't show scores: they can relate to their game or simply look good.
-- **What the scoreboard ranks:** levels completed, for now (the games will have several levels). For the Deep Mine, whose floors are generated, that is floors cleared.
+- **What the scoreboard ranks:** levels completed, for now (the games will have several levels). For the Deep Mine, whose floors are generated, it is the deepest floor banked at an altar.
+- **Moving between levels:** a win offers Next Level. The cabinet's card lists the levels, and each is unlocked once the one before is won, so any level reached can be replayed.
 - **Dying in a game** shows a game-over overlay with red text and a button to restart. It also keeps an Exit button.
-- **Leaving mid-game** shows an "Exit minigame?" overlay with a confirm button, so nobody leaves by accident.
+- **Leaving mid-game** shows an "Exit minigame?" overlay with a confirm button, so nobody leaves by accident. Where nothing is at stake (the Deep Mine's top floor), it leaves without asking.
+- **T in a game** means "leave to the arcade" (asking mid-game) and never opens the teleport menu.
 - **For testing,** the arcade is in the T menu.
 - **Look:** every game keeps a flat, simple arcade look rather than the site's painted style (this was first decided for the Hedge Garden).
 - **Levels:** one new level for each game for now (the Deep Mine's floors are generated). More levels come after all the games are finished.
 
-**Open questions** (the scaffold took the simplest placeholder for each; ask the user before settling one):
-- **The Deep Mine's score:** "floors cleared" is now the deepest floor cleared in the session, counted even when that run then dies. The alternative is floors banked at an altar.
-- **Leaving the Deep Mine's top floor:** it asks for the exit confirmation even when nothing is at stake (the mine never "wins").
-- **The cards' text:** each card has intro and instruction lines the scaffold wrote. They go against the README's "no instruction text" principle, which needs an exception written for the cards, and the lines need a pass.
-- **T in a game** always means "leave to the arcade" (asking mid-game) and never opens the teleport menu, even after a win.
+**Still to do:** the cards' intro and instruction lines were written by the scaffold and need a pass (each game's own `info`). The README's "no instruction text" principle needs the cards written in as an exception.
 
 ## The scaffold (`pm-arcade`)
 
@@ -45,14 +43,15 @@ Worktree paths are relative to the repo root. Every MVP branch was cut from `pos
 - **C and combat:** `combat` turns attacks, spells and the ability bar on. C works only where `canChoose()` says; by default, only in a game that forces no champion.
 - **Start and restart:** `start(again)` lays the level from its beginning and shows the game's HUD. Game calls it on entry and on every restart, after making the bodies whole and the abilities ready. It may return where the player (and Issac) stand.
 - **Failure:** the game calls `ctx.arcade.fail(text, detail)`. Dying in a fight calls it for the game (the mine adds its own words in `died()`). The game-over overlay shows the text in red, with Restart and Exit. The world's death screen and the respawn at the spawn are never used in a game.
-- **Leaving:** Escape, an exit tile or T mid-game shows "Exit minigame?" with Exit and Keep Playing. After `ctx.arcade.win(levels)`, or from the game-over overlay, the player leaves at once. Leaving lands in the arcade, on the tile in front of the game's cabinet, also when the game was entered by URL.
-- **Results:** `ctx.arcade.win(levels)` and `ctx.arcade.progress(levels)` report levels completed. The scoreboard keeps each game's best for the session, in memory.
+- **Leaving:** Escape, an exit tile or T mid-game shows "Exit minigame?" with Exit and Keep Playing, unless the game's `atStake()` says nothing would be lost. After `ctx.arcade.win()`, or from the game-over overlay, the player leaves at once. Leaving lands in the arcade, on the tile in front of the game's cabinet, also when the game was entered by URL.
+- **Levels:** `info.levels` says how many levels a game has (1 if unset). `ctx.arcade.level()` is the level to lay out (from 0), read in `start()`. The card lists the levels, locked ones dimmed. Level n unlocks once level n − 1 is won this session.
+- **Results:** `ctx.arcade.win(lines)` marks the current level won. After 1.2 s the win overlay shows the lines, with Next Level (if there is one), Replay and Exit. The scoreboard counts each game's levels won this session, in memory. A game without levels (the Deep Mine) reports its own count with `ctx.arcade.progress(n)`.
 - **Clock:** while play is held (an overlay, a menu, dialogue), a game's room isn't updated, and the `time` it gets stops too.
 - **Keys:** `key(k, repeat)` takes a game's own keys first (R restarts through `ctx.arcade.restart()`; the Mirror Hall's Z undoes).
 - **Room-wide mechanics:** three optional fields run in Game, each used by one game: `step`/`landed` (the Mirror Hall's mirrored walking), `breakables` (the Dash Gauntlet's one-hit clusters and spent dash) and `descent` (the Deep Mine's floors and chasing monsters).
-- **The card:** each game's room file exports `info` (id, title, intro lines, and the scoreboard's unit). `minigame/games.ts` lists them in the cabinets' order.
+- **The card:** each game's room file exports `info` (id, title, intro lines, the scoreboard's unit and the number of levels). `minigame/games.ts` lists them in the cabinets' order.
 
-**The HUD kit** (`src/game/minigame/hud.ts`, `hud.css`): one flat style for every game. One font (Silkscreen), one palette (`INK`), one panel (a dark fill, a light border, a hard shadow). It has the status strip (`Strip`), the result banner (`Banner`) and the overlays (`overlay`), which the arcade uses for the game over, the exit, the cards and the scoreboard. The overlays take every key while up: arrows or WASD move between buttons, E, Enter or Space presses one, Escape cancels. Each game's HTML strip and banners are ported onto it with the same content. The Mirror Hall's step counter and banner, and the Tactics Table's VICTORY banner, were Pixi text and are now the kit's.
+**The HUD kit** (`src/game/minigame/hud.ts`, `hud.css`): one flat style for every game. One font (Silkscreen), one palette (`INK`), one panel (a dark fill, a light border, a hard shadow). It has the status strip (`Strip`), the result banner (`Banner`) and the overlays (`overlay`), which the arcade uses for the game over, the win, the exit, the cards and the scoreboard. A disabled button (a locked level) is dimmed and skipped. The overlays take every key while up: arrows or WASD move between buttons, E, Enter or Space presses one, Escape cancels. Each game's HTML strip and banners are ported onto it with the same content. The win overlay now comes 1.2 s after each game's own win banner and covers it; each game should move its result (time, steps) into `win(lines)` and drop its banner's "R to play again". The Mirror Hall's step counter and banner, and the Tactics Table's VICTORY banner, were Pixi text and are now the kit's.
 
 **The arcade stub:** `?room=arcade`, and "Arcade" in the T menu under Explore. The games' own T-menu entries are gone.
 - It is a plain hall with five cabinets and a scoreboard a row off the north wall, each with the tile south of it to stand on. E at a cabinet opens the game's card (title, instructions, Play, Back). Play goes into the game. E at the scoreboard lists each game and its best levels completed.
@@ -114,12 +113,13 @@ A dungeon you go down floor by floor. Each floor has more and tougher monsters t
 | Score | Gems at the camps' real payouts. |
 | Death | Loses the run since the last altar. The game-over overlay reads "Died on Floor N"; Restart goes back to the top, the banked best kept. |
 | HUD | The kit's strip, showing floor, run, best and the next altar's floor. |
-| Scoreboard | Floors cleared: the deepest floor cleared in the session. |
+| Scoreboard | Floors: the deepest floor banked at an altar in the session. |
+| Leaving | From the top floor at once; below it, after the exit confirmation. |
 
 **Known rough edges:**
 - Monster attacks ignore line of sight, so pillars give no cover.
 - Mine gems also go into the champion's normal gem count, so they power Prism and can be tributed outdoors.
-- Leaving mid-run drops the run (after the exit confirmation).
+- Leaving mid-run drops the run.
 - A melee champion against a golem can drag: dodging every rock while the golem heals back.
 
 **Scripts** (`scripts/minigames/`, need the dev server): `mine-bot.mjs [runs] [champion] [bankAt]` runs a test bot (it needs adapting to the scaffold first), and `mine-check.mjs` checks the rules.
@@ -147,7 +147,7 @@ A stealth game. Sneak through a walled garden past patrolling guards, take a gem
 | Losing a chase | Out of sight, the guard searches where it last saw the player, then goes back to its route. |
 | Catching | A chasing guard that gets adjacent catches the player. After a beat, the game-over overlay reads "Caught!"; Restart resets the whole level. |
 | The cache | Taking it opens a gate by the start and moves one guard onto the way you came in, so the way out differs. |
-| Win | Back on the start pad with the cache. A banner shows the time and times spotted; R restarts. One level completed. |
+| Win | Back on the start pad with the cache. A banner shows the time and times spotted, then the win overlay. One level completed. |
 
 **Known rough edges:**
 - A guard that hasn't noticed the player doesn't catch them, even when adjacent.
@@ -225,7 +225,7 @@ Puzzles should put us at a disadvantage, for example outnumbered, and need a pla
 | Getting there | The arcade's cabinet or `?room=tactics`, then two steps north and E at the table. |
 | Board | Clicking a piece shows its reach. Green tiles walk, red-ringed foes can be attacked, and ground spells preview their 3×3. |
 | Buttons | End Turn, Undo (within the turn), Restart (the arcade's restart), Leave Table. |
-| Result | A win shows the kit's VICTORY banner and is one level completed. A loss shows the game-over overlay, "Defeat". |
+| Result | A win shows the kit's VICTORY banner, then the win overlay, and is one level completed. A loss shows the game-over overlay, "Defeat". |
 | Information | Hovering a piece or an ability shows its stats, health and passive. Health is shown as numbers, which the rest of the site avoids, because a tactics puzzle needs them to plan. |
 | Enemy turns | Play out one action at a time, with floating damage and a log. |
 | Enemy AI | Deterministic and one turn deep: it scores every way its turn can end and takes the best. |

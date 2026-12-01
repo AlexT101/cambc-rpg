@@ -53,4 +53,5 @@
   color: var(--mg-text); background: var(--mg-bg); border: calc(2 * var(--px)) solid var(--mg-dim);
   padding: calc(6 * var(--px)) calc(16 * var(--px));
 }
+.mg-btn.disabled { opacity: 0.35; cursor: default; }
 .mg-btn.focused { color: var(--mg-bg); background: var(--mg-gold); border-color: var(--mg-gold); }

@@ -284,6 +284,7 @@ export class Game {
     restart: () => this.restartMinigame(),
     exit: to => this.exitMinigame(to),
     play: id => this.travelTo(this.roomEntry(id)),
+    atStake: () => this.minigame?.atStake?.() ?? true,
   });
   /** The champion before a minigame that forces its own, given back on leaving it. */
   private minigameFrom: string | null = null;

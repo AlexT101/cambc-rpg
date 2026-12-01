@@ -136,7 +136,7 @@ export function buildMirror(ctx: RoomContext): RoomScene {
         if (isHole(L, a) || isHole(L, b)) {
           phase = 'fell'; at = ctx.time();
           ctx.shake(0.15);
-        } else if (won(L, a, b)) { phase = 'won'; at = ctx.time(); ctx.arcade.win(1); }
+        } else if (won(L, a, b)) { phase = 'won'; at = ctx.time(); ctx.arcade.win(); }
         show();
       },
       key(k, repeat) {

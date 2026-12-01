@@ -232,6 +232,8 @@ export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
     minigame: {
       combat: true,
       canChoose: () => floor === 0,
+      // At the top nothing is at stake: the run since the last altar is lost only below it.
+      atStake: () => floor > 0,
       start() { messageUntil = 0; hud.show(true); drawHud(); },
       stop() { hud.show(false); },
       died() { if (floor > 0) ctx.arcade.fail(`Died on Floor ${floor}`, `${run} gems lost. Your best stays banked.`); },
@@ -260,7 +262,6 @@ export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
             if (at) { world.add({ sprite: 'mine-altar', x: at.x, y: at.y, label: `Altar: bank ${run} gems` }); altar = true; }
           }
           draw();
-          ctx.arcade.progress(floor);
           say(altar ? `CLEARED: BANK ${run} AT THE ALTAR, OR GO DEEPER` : 'CLEARED: THE LADDER IS OPEN', altar ? 8 : 3);
         },
         loot(gems) {
@@ -269,6 +270,8 @@ export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
         },
         bank() {
           best = Math.max(best, run);
+          // The scoreboard's floors: the deepest floor banked at an altar.
+          ctx.arcade.progress(floor);
           say(`BANKED ${run} FROM FLOOR ${floor}`, 6);
         },
       },
