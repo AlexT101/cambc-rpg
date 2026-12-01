@@ -1,12 +1,12 @@
-// The Tactics Table's solver: `node scripts/tactics-solve.ts [puzzle.json]` checks the room's puzzle (or one in a
-// file): whether it can be won, in how few rounds, how many first moves and first rounds win, one winning line, and
+// The Tactics Table's solver: `node scripts/tactics-solve.ts [level | puzzle.json]` checks a level's puzzle (from 0;
+// the first by default) or one in a file: whether it can be won, in how few rounds, how many first moves and first rounds win, one winning line, and
 // how the natural lines (hit the nearest, hit the weakest, play our side with the enemy's AI) fare.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { actor, aiTurn, dist, endTurn, key, makeBoard, runEnemies, spec, start, turns, worth, SPECS, ABILITY_RANGE, type Action, type Board, type Puzzle, type State } from '../src/game/tactics/rules.ts';
-import { PUZZLE } from '../src/game/tactics/puzzle.ts';
+import { PUZZLES } from '../src/game/tactics/puzzle.ts';
 
-const file = process.argv[2];
-const P: Puzzle = file ? JSON.parse(readFileSync(file, 'utf8')) : PUZZLE;
+const arg = process.argv[2];
+const P: Puzzle = arg === undefined ? PUZZLES[0] : /^\d+$/.test(arg) ? PUZZLES[+arg] : JSON.parse(readFileSync(arg, 'utf8'));
 let nodes = 0;
 
 /** After our turn's end state: the turn ends and the enemy plays until our next turn. */
@@ -154,7 +154,10 @@ export function analyze(P: Puzzle, print: boolean): Stats {
   const greedy: Action[][] = [];
   log('hit the nearest:'); const nearestR = play(b, hitting(b, nearest), print, greedy);
   log('hit the weakest:'); const weakestR = play(b, hitting(b, weakest), print);
-  log('rush the twins (Cassi, else the nearest):'); const twinsR = play(b, hitting(b, (s, me) => { const c = s.units.findIndex(u => u.k === 'cassi' && !u.dead); return c >= 0 ? c : nearest(s, me); }), print);
+  // A puzzle with Cassi: rush her, else the nearest (Issac dies with her).
+  const cassi = P.units.some(u => u.k === 'cassi' && u.team === 1);
+  if (cassi) log('rush the twins (Cassi, else the nearest):');
+  const twinsR = cassi ? play(b, hitting(b, (s, me) => { const c = s.units.findIndex(u => u.k === 'cassi' && !u.dead); return c >= 0 ? c : nearest(s, me); }), print) : '';
   log('our side as the AI:'); const aiR = play(b, s => aiTurn(b, s), print);
   const ms = Math.round(performance.now() - t0);
   log(`${ms} ms`);

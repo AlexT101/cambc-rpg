@@ -1,0 +1,92 @@
+/*
+ * The Tactics Table's HUD (tactics/hud.ts), on the minigames' kit (minigame/hud.css): its panel, font and palette.
+ * Top middle, the puzzle's name, the turns left and the turn order; bottom middle, the acting champion and its actions; at the sides,
+ * the card of the piece under the pointer and the log.
+ */
+
+.tt-top {
+  position: fixed; top: calc(10 * var(--px)); left: 50%; transform: translateX(-50%); z-index: 50; pointer-events: none;
+  padding: calc(6 * var(--px)) calc(14 * var(--px)) calc(8 * var(--px)); font-size: calc(14 * var(--px));
+}
+.tt-title { font-size: calc(11 * var(--px)); color: var(--mg-dim); letter-spacing: 0.08em; text-transform: uppercase; }
+.tt-turns { color: var(--mg-gold); }
+.tt-turns.tt-last { color: var(--mg-red); }
+.tt-order { display: flex; align-items: flex-end; justify-content: center; gap: calc(6 * var(--px)); margin-top: calc(6 * var(--px)); }
+.tt-sep { width: calc(2 * var(--px)); align-self: stretch; margin: 0 calc(4 * var(--px)); background: var(--mg-dim); opacity: 0.6; }
+
+/* A champion in the turn order: its face over a bar of its team's colour. */
+.tt-chip {
+  position: relative; width: calc(34 * var(--px)); height: calc(34 * var(--px));
+  background: var(--mg-bg) center / cover no-repeat; image-rendering: pixelated;
+  border: calc(2 * var(--px)) solid var(--mg-dim); border-bottom-width: calc(5 * var(--px));
+}
+.tt-chip.tt-ours { border-bottom-color: var(--mg-cyan); }
+.tt-chip.tt-theirs { border-bottom-color: var(--mg-red); }
+.tt-chip.tt-now { width: calc(46 * var(--px)); height: calc(46 * var(--px)); border-color: var(--mg-gold); }
+.tt-chip.tt-now.tt-ours { border-bottom-color: var(--mg-cyan); }
+.tt-chip.tt-now.tt-theirs { border-bottom-color: var(--mg-red); }
+.tt-chip.tt-done { opacity: 0.4; }
+.tt-chip.tt-later { opacity: 0.55; width: calc(26 * var(--px)); height: calc(26 * var(--px)); }
+.tt-chip.tt-dead { opacity: 0.18; filter: grayscale(1); }
+/* A stun, on the turn it costs. */
+.tt-chip .tt-mark {
+  position: absolute; left: 50%; top: calc(-7 * var(--px)); transform: translateX(-50%); font-size: calc(8 * var(--px));
+  color: var(--mg-bg); background: var(--mg-gold); padding: 0 calc(2 * var(--px)); line-height: 1.3; text-transform: uppercase;
+}
+
+/* The bar: who acts, its actions, End Turn and Reset. */
+.tt-bar {
+  position: fixed; bottom: calc(14 * var(--px)); left: 50%; transform: translateX(-50%); z-index: 50;
+  display: flex; align-items: stretch; gap: calc(10 * var(--px)); padding: calc(8 * var(--px)); text-align: left;
+  font-size: calc(13 * var(--px));
+}
+.tt-who { display: flex; align-items: center; gap: calc(8 * var(--px)); min-width: calc(150 * var(--px)); padding-right: calc(6 * var(--px)); }
+.tt-who .tt-face {
+  width: calc(40 * var(--px)); height: calc(40 * var(--px)); background: var(--mg-bg) center / cover no-repeat;
+  image-rendering: pixelated; border: calc(2 * var(--px)) solid var(--mg-dim);
+}
+.tt-who .tt-name { font-size: calc(14 * var(--px)); }
+.tt-who .tt-hp { color: var(--mg-dim); }
+.tt-who.tt-theirs .tt-name { color: var(--mg-red); }
+.tt-who.tt-ours .tt-name { color: var(--mg-cyan); }
+
+.tt-acts { display: flex; gap: calc(8 * var(--px)); }
+.tt-act, .tt-btn {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: calc(4 * var(--px)); min-width: calc(72 * var(--px)); padding: calc(6 * var(--px)) calc(8 * var(--px));
+  font: inherit; font-size: calc(11 * var(--px)); letter-spacing: 0.06em; color: var(--mg-text); cursor: pointer;
+  background: var(--mg-bg); border: calc(2 * var(--px)) solid var(--mg-dim);
+}
+.tt-act:hover:not(.tt-off), .tt-btn:hover:not(.tt-off) { border-color: var(--mg-line); }
+.tt-act.tt-armed { border-color: var(--mg-gold); box-shadow: inset 0 0 0 calc(2 * var(--px)) var(--mg-gold); }
+.tt-act.tt-off, .tt-btn.tt-off { opacity: 0.35; cursor: default; }
+.tt-act.tt-used .tt-icon { filter: grayscale(1) brightness(0.6); }
+.tt-icon { width: calc(32 * var(--px)); height: calc(32 * var(--px)); image-rendering: pixelated; background-repeat: no-repeat; }
+.tt-key {
+  position: absolute; left: calc(3 * var(--px)); top: calc(2 * var(--px)); font-size: calc(10 * var(--px)); color: var(--mg-gold);
+}
+.tt-btn { min-width: calc(84 * var(--px)); font-size: calc(13 * var(--px)); padding-top: calc(16 * var(--px)); }
+.tt-btn.tt-end:not(.tt-off) .tt-key { color: var(--mg-bg); }
+.tt-btn.tt-end:not(.tt-off) { color: var(--mg-bg); background: var(--mg-gold); border-color: var(--mg-gold); }
+.tt-btn.tt-end:hover:not(.tt-off) { border-color: var(--mg-line); }
+
+/* The card of the piece under the pointer, and the log. */
+.tt-card, .tt-log {
+  position: fixed; z-index: 50; pointer-events: none; text-align: left; white-space: normal;
+  font-size: calc(12 * var(--px)); padding: calc(10 * var(--px)) calc(12 * var(--px));
+}
+.tt-card { right: calc(14 * var(--px)); top: 50%; transform: translateY(-50%); width: calc(250 * var(--px)); }
+.tt-log { left: calc(14 * var(--px)); top: 50%; transform: translateY(-50%); width: calc(230 * var(--px)); color: var(--mg-dim); }
+.tt-log p { margin: calc(3 * var(--px)) 0; }
+.tt-log p:last-child { color: var(--mg-text); }
+.tt-card .tt-head { display: flex; align-items: center; gap: calc(8 * var(--px)); margin-bottom: calc(6 * var(--px)); }
+.tt-card .tt-head .tt-face { width: calc(36 * var(--px)); height: calc(36 * var(--px)); background: var(--mg-bg) center / cover no-repeat; image-rendering: pixelated; }
+.tt-card .tt-name { font-size: calc(14 * var(--px)); }
+.tt-card.tt-ours .tt-name { color: var(--mg-cyan); }
+.tt-card.tt-theirs .tt-name { color: var(--mg-red); }
+.tt-card .tt-stat { color: var(--mg-dim); }
+.tt-card .tt-row { display: flex; align-items: center; gap: calc(8 * var(--px)); margin-top: calc(6 * var(--px)); }
+.tt-card .tt-row .tt-icon { flex: none; width: calc(24 * var(--px)); height: calc(24 * var(--px)); }
+.tt-card .tt-row.tt-used { opacity: 0.45; }
+.tt-card .tt-passive { margin-top: calc(8 * var(--px)); color: var(--mg-pink); }
+.tt-card .tt-status { margin-top: calc(6 * var(--px)); color: var(--mg-gold); }

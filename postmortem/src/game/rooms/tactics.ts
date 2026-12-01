@@ -1,22 +1,26 @@
 import { Container, Graphics, Sprite, Text } from 'pixi.js';
+import { ROW } from '../abilities';
 import { B } from '../foliage';
 import { Banner } from '../minigame/hud';
 import type { MinigameInfo } from '../minigame/types';
-import { Tile, World, type Entity } from '../world';
-import type { MinigameFrame, RoomContext, RoomScene } from './index';
-import { PUZZLE } from '../tactics/puzzle';
+import { PUZZLES } from '../tactics/puzzle';
 import {
-  abilityText, actor, aiTurn, apply, describe, dist, endTurn, legal, makeBoard, range, spec, start, SPECS,
-  ABILITY_RANGE, type Action, type Ev, type State,
+  abilityText, actor, aiTurn, apply, dist, endTurn, legal, makeBoard, orderOf, range, spec, start, SPECS,
+  ABILITY_RANGE, type Action, type Board, type Ev, type State,
 } from '../tactics/rules';
+import { TacticsHud, type Act, type Card, type Chip, type View } from '../tactics/hud';
+import { Tile, World } from '../world';
+import type { MinigameFrame, RoomContext, RoomScene } from './index';
 
 /**
- * The Tactics Table (an MVP, placeholder art): a turn-based puzzle on a tabletop board under the game's rules
- * (`tactics/rules.ts`), the one puzzle in `tactics/puzzle.ts`. E at the table steps up to it; then the board takes the
- * pointer. Click one of ours to see its reach; on its turn, click a green tile to walk, a red foe to attack, an
- * ability's button (then its target), and End Turn. Undo takes back this turn's actions; Restart starts again.
- * Hovering a piece names its stats. The enemy's turns play out one action at a time. A win shows the arcade's
- * banner; a loss, its game-over overlay. Restart (the button, or the overlay's) is the arcade's restart.
+ * The Tactics Table: a turn-based puzzle under the game's rules (`tactics/rules.ts`), one puzzle a level
+ * (`tactics/puzzle.ts`). The room is the board: the player is at it from the start, its body hidden under it, and the
+ * board takes the pointer. The HUD (`tactics/hud.ts`) shows the turns left, the turn order, the acting champion's
+ * actions, the card of the piece under the pointer and a log.
+ *
+ * On one of our turns, a click on a green tile walks and a click on a ringed foe attacks; an action's button (or its
+ * key) picks walk, attack or a spell, then its target. Hovering a target shows the health it would leave. Reset is
+ * the arcade's restart. The enemy's turns play out one action a beat, chosen by `aiTurn`.
  */
 
 /** The cabinet's card. */
@@ -24,380 +28,399 @@ export const info: MinigameInfo = {
   id: 'tactics',
   title: 'Tactics Table',
   intro: [
-    "A turn-based puzzle under the game's rules. Step up to the table and press E.",
-    'Click one of ours to see its reach, then walk, attack or cast, and end the turn.',
-    'Beat all of theirs within the rounds you have.',
+    'Our champions against theirs, turn by turn, with the game\'s stats and spells. Defeat every foe before the turns run out.',
+    'Click a green tile to walk or a ringed foe to attack. Spells are on the bar below the board, then a click on the target.',
+    'Hover a piece to read its card. Space ends the turn, R restarts.',
   ],
+  levels: PUZZLES.length,
 };
 
-const b = makeBoard(PUZZLE);
-/** The room, in tiles. */
-const W = 19, H = 14;
-/** The board's cell, in world pixels, and its top-left corner. */
+/** The room, in tiles: every board is centred on one point, the hidden body's tile under its middle. */
+const W = 27, H = 21;
+const MID = { x: 13, y: 10 };
 const C = B;
-const OX = 3 * B, OY = 2.5 * B;
-/** The side panel, right of the board. */
-const PX0 = OX + b.w * C + 0.5 * B, PW = 5.5 * B;
-const TABLE = { x0: OX - 0.6 * B, y0: OY - 0.8 * B, x1: PX0 + PW + 0.4 * B, y1: OY + b.h * C + 0.6 * B };
-const FRAME: MinigameFrame = {
-  show: { x0: TABLE.x0 - 0.3 * B, y0: TABLE.y0 - 0.3 * B, x1: TABLE.x1 + 0.3 * B, y1: TABLE.y1 + 0.5 * B },
-  fill: { x0: TABLE.x0 - 0.8 * B, y0: TABLE.y0 - 0.8 * B, x1: TABLE.x1 + 0.8 * B, y1: TABLE.y1 + 1.2 * B },
-};
 /** Seconds between the enemy's actions as they play out. */
-const BEAT = 0.5;
-const OURS = 0x4aa3ff, THEIRS = 0xff5a4a;
+const BEAT = 0.55;
+const OURS = 0x5fd8ff, THEIRS = 0xff4d5e, GOLD = 0xffd23f, GREEN = 0x6dff8e, ORANGE = 0xffa040;
+/** The kit's dark: the floor round the board. */
+const BACK = 0x0d0f17;
 
 export function tacticsWorld(): World {
   const w = new World(W, H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) w.set(x, y, x === 0 || y === 0 || x === W - 1 || y === H - 1 ? Tile.Wall : Tile.Ground);
-  for (let x = 8; x < 11; x++) w.set(x, H - 1, Tile.Ground);
-  w.exits.push({ x0: 8, y0: H - 1, width: 3, height: 1 });
-  // The table's footprint: whole tiles under it.
-  const tx0 = Math.floor(TABLE.x0 / B), ty0 = Math.floor(TABLE.y0 / B), tx1 = Math.ceil(TABLE.x1 / B), ty1 = Math.ceil(TABLE.y1 / B);
-  w.add({ sprite: 'tactics-table', x: tx0, y: ty0, w: tx1 - tx0, h: ty1 - ty0, label: 'Tactics Table', lines: ['A board, set for a fight.'] });
-  w.start = { x: 9, y: H - 2 };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) w.set(x, y, Tile.Wall);
+  w.set(MID.x, MID.y, Tile.Ground);
+  w.start = { ...MID };
   return w;
 }
 
-const label = (size: number, fill = 0xf2eefc) => new Text({ text: '', resolution: 3, style: { fontFamily: 'Silkscreen', fontSize: size, fill, stroke: { color: 0x14101c, width: 3 } } });
+const label = (size: number, fill = 0xf4f5fa) => new Text({ text: '', resolution: 3, style: { fontFamily: 'Silkscreen', fontSize: size, fill, stroke: { color: 0x0d0f17, width: 4 } } });
 
-interface Button { id: string; x: number; y: number; w: number; h: number; g: Graphics; t: Text; on: boolean }
-interface Piece { c: Container; s: Sprite; hp: Text; badge: Text; x: number; y: number; flash: number; alpha: number }
+interface Piece { c: Container; s: Sprite; ring: Graphics; hp: Text; x: number; y: number; flash: number; alpha: number }
+type Mode = null | 'walk' | 'atk' | 0 | 1;
 
 export function buildTactics(ctx: RoomContext): RoomScene {
-  // ------------------------------------------------ the room and the table
-  const floor = new Graphics();
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const wall = ctx.world.isWall(x, y);
-    floor.rect(x * B, y * B, B, B).fill(wall ? 0x2c2836 : (x + y) % 2 ? 0x4a4458 : 0x443e52);
-  }
-  floor.rect(TABLE.x0 + 6, TABLE.y0 + 10, TABLE.x1 - TABLE.x0, TABLE.y1 - TABLE.y0).fill({ color: 0x000000, alpha: 0.3 });
-  floor.rect(TABLE.x0, TABLE.y0, TABLE.x1 - TABLE.x0, TABLE.y1 - TABLE.y0).fill(0x6b4a2e);
-  floor.rect(TABLE.x0 + 6, TABLE.y0 + 6, TABLE.x1 - TABLE.x0 - 12, TABLE.y1 - TABLE.y0 - 12).fill(0x7d5835);
-  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
-    const c = b.rows[y][x], px = OX + x * C, py = OY + y * C;
-    if (c === '#') { floor.rect(px, py, C, C).fill(0x3a3448); floor.rect(px, py, C, C * 0.3).fill(0x5a5270); }
-    else if (c === 'O') { floor.rect(px, py, C, C).fill(0x9a95a8); floor.rect(px + 3, py + 3, C - 6, C - 6).fill(0x07050c); }
-    else floor.rect(px, py, C, C).fill((x + y) % 2 ? 0xb9b4c6 : 0xaea9bc);
-  }
-  floor.rect(PX0, OY, PW, b.h * C).fill({ color: 0x1c1826, alpha: 0.85 });
-  ctx.ground.addChild(floor);
-
-  const marks = new Graphics(), pieces = new Container(), fx = new Container(), panel = new Container();
-  ctx.over.addChild(marks, pieces, fx, panel);
-
-  // ------------------------------------------------ the pieces
-  const scale = (C / 40) * 0.95;
-  const centre = (x: number, y: number) => ({ x: OX + (x + 0.5) * C, y: OY + (y + 0.5) * C });
-  const bodies: Piece[] = b.puzzle.units.map(u => {
-    const sp = SPECS[u.k], f = ctx.atlases.sprite('characters', sp.sprite, 0), c = new Container(), s = new Sprite(f.texture);
-    s.anchor.set(f.anchorX / f.width, f.anchorY / f.height);
-    // The big ones (Varg) down to about a cell and a half tall.
-    const k = Math.min(scale, (1.5 * C) / f.anchorY);
-    s.scale.set(u.team ? -k : k, k);
-    s.y = 0.28 * C;
-    const ring = new Graphics().ellipse(0, 0.28 * C, 0.36 * C, 0.14 * C).fill({ color: u.team ? THEIRS : OURS, alpha: 0.55 });
-    const hp = label(11), badge = label(10, 0xffe27a);
-    hp.anchor.set(0.5, 0); hp.y = 0.3 * C;
-    badge.anchor.set(0.5, 1); badge.y = -0.42 * C;
-    c.addChild(ring, s, hp, badge);
-    pieces.addChild(c);
-    const p = centre(u.x, u.y);
-    return { c, s, hp, badge, x: p.x, y: p.y, flash: 0, alpha: 1 };
-  });
-
-  // ------------------------------------------------ the panel
-  const title = label(15), turnText = label(12, 0xffe27a), logText = label(9, 0xd8d2e8);
-  title.position.set(PX0 + 12, OY + 10);
-  turnText.position.set(PX0 + 12, OY + 32);
-  logText.position.set(PX0 + 12, OY + 4 * C - 6);
-  logText.style.wordWrap = true;
-  logText.style.wordWrapWidth = PW - 24;
-  logText.style.lineHeight = 13;
-  panel.addChild(title, turnText, logText);
-  const buttons: Button[] = [];
-  const button = (id: string, x: number, y: number, w: number, h: number) => {
-    const g = new Graphics(), t = label(11);
-    t.anchor.set(0.5);
-    t.position.set(x + w / 2, y + h / 2);
-    panel.addChild(g, t);
-    const bt: Button = { id, x, y, w, h, g, t, on: false };
-    buttons.push(bt);
-    return bt;
-  };
-  const bw = (PW - 36) / 2, row = (k: number) => OY + 58 + k * 40;
-  const ab0 = button('ab0', PX0 + 12, row(0), bw, 30), ab1 = button('ab1', PX0 + 24 + bw, row(0), bw, 30);
-  const endB = button('end', PX0 + 12, row(1), PW - 24, 30);
-  const undoB = button('undo', PX0 + 12, row(2), bw, 30), restartB = button('restart', PX0 + 24 + bw, row(2), bw, 30);
-  undoB.t.text = 'Undo'; restartB.t.text = 'Restart'; endB.t.text = 'End Turn';
+  const backdrop = new Graphics().rect(-4 * B, -4 * B, (W + 8) * B, (H + 8) * B).fill(BACK);
+  ctx.ground.addChild(backdrop);
+  // Over the sprites, so the board hides the player's body under it.
+  const boardG = new Graphics(), marks = new Graphics(), pieces = new Container(), labels = new Container(), fx = new Container();
+  pieces.sortableChildren = true;
+  ctx.over.addChild(boardG, marks, pieces, labels, fx);
+  const hud = new TacticsHud(ctx.atlases, id => press(id), id => { hoverAct = id; show(); });
   const banner = new Banner();
-  /** The result has gone to the arcade (once a run). */
-  let reported = false;
+
+  // ------------------------------------------------ the level
+  let b: Board = makeBoard(PUZZLES[0]), OX = 0, OY = 0, frame: MinigameFrame | null = null, bodies: Piece[] = [];
+  let s: State = start(b), mode: Mode = null, hoverTile: { x: number; y: number } | null = null, hoverAct: string | null = null;
+  let log: string[] = [], playing: { acts: Action[]; at: number } | null = null, reported = false, touched = false;
+  let active = false, engaged = false;
+  const mine = () => !s.over && !playing && s.units[actor(b, s)].team === 0;
+  const centre = (x: number, y: number) => ({ x: OX + (x + 0.5) * C, y: OY + (y + 0.5) * C });
+
+  function layout(n: number) {
+    b = makeBoard(PUZZLES[Math.min(n, PUZZLES.length - 1)]);
+    OX = (MID.x + 0.5) * B - (b.w * C) / 2;
+    OY = (MID.y + 0.5) * B - (b.h * C) / 2;
+    // The board, the HUD's strips above and below it, and room at the sides for the card and the log.
+    const x0 = OX - 3.6 * C, x1 = OX + b.w * C + 3.6 * C, y0 = OY - 1.5 * C, y1 = OY + b.h * C + 1.6 * C;
+    frame = { show: { x0, y0, x1, y1 }, fill: { x0: x0 - 0.5 * C, y0: y0 - 0.5 * C, x1: x1 + 0.5 * C, y1: y1 + 0.5 * C } };
+
+    boardG.clear();
+    boardG.rect(OX - 8, OY - 8, b.w * C + 16, b.h * C + 16).fill(0xe9ecf5);
+    boardG.rect(OX + b.w * C + 8, OY + 4, 8, b.h * C + 12).fill(0x000000);
+    boardG.rect(OX + 4, OY + b.h * C + 8, b.w * C + 12, 8).fill(0x000000);
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
+      const t = b.rows[y][x], px = OX + x * C, py = OY + y * C;
+      // A wall: a raised block, its lit top over a darker front, standing out from the floor.
+      if (t === '#') {
+        boardG.rect(px, py, C, C).fill(0x14171f);
+        boardG.rect(px + 3, py + 3, C - 6, C * 0.62).fill(0x8a93ad);
+        boardG.rect(px + 3, py + 3 + C * 0.62, C - 6, C * 0.38 - 6).fill(0x4a5169);
+      }
+      else if (t === 'O') { boardG.rect(px, py, C, C).fill(0x161a26); boardG.rect(px + 4, py + 4, C - 8, C - 8).fill(0x05060a); }
+      else boardG.rect(px, py, C, C).fill((x + y) % 2 ? 0x3a4157 : 0x343a4f);
+    }
+
+    for (const p of bodies) { p.c.destroy({ children: true }); p.hp.destroy(); }
+    const base = (C / 40) * 0.95;
+    bodies = b.puzzle.units.map(u => {
+      const sp = SPECS[u.k], f = ctx.atlases.sprite('characters', sp.sprite, 0), c = new Container(), sprite = new Sprite(f.texture);
+      sprite.anchor.set(f.anchorX / f.width, f.anchorY / f.height);
+      // The big ones (Varg) down to about a cell: no wider than one, and no taller than a cell and a third.
+      const k = Math.min(base, (1.3 * C) / f.anchorY, (1.05 * C) / f.width);
+      sprite.scale.set(u.team ? -k : k, k);
+      sprite.y = 0.3 * C;
+      const ring = new Graphics().ellipse(0, 0.3 * C, 0.34 * C, 0.12 * C).fill({ color: u.team ? THEIRS : OURS, alpha: 0.6 });
+      const hp = label(13);
+      hp.anchor.set(0.5, 0);
+      c.addChild(ring, sprite);
+      labels.addChild(hp);
+      pieces.addChild(c);
+      const p = centre(u.x, u.y);
+      return { c, s: sprite, ring, hp, x: p.x, y: p.y, flash: 0, alpha: 1 };
+    });
+  }
 
   // ------------------------------------------------ play
-  let s: State = start(b), undo: State[] = [], sel = -1, aim: 0 | 1 | null = null, hoverTile: { x: number; y: number } | null = null;
-  let log: string[] = [];
-  /** The enemy's turn playing out: its actions left, and when the next lands. */
-  let playing: { acts: Action[]; at: number; from: State } | null = null, engaged = false, hoverBtn = '';
-  const mine = () => !s.over && !playing && s.units[actor(b, s)].team === 0;
-
-  const say = (line: string) => { log.push(line); if (log.length > 7) log = log.slice(-7); };
-  const events = (ev: Ev[]) => {
-    for (const e of ev) {
-      if (e.t === 'hit') { bodies[e.u].flash = 1; float(e.u, `-${Math.round(e.dmg + e.absorbed)}`, e.absorbed && !e.dmg ? 0x8fd0ff : 0xff6a5a); }
-      else if (e.t === 'stun') float(e.u, 'STUN', 0xffe27a);
-      else if (e.t === 'lost') { float(e.u, 'STUNNED', 0xffe27a); say(`${SPECS[s.units[e.u].k].name} loses a turn`); }
-      else if (e.t === 'shield') float(e.u, `+${Math.round(e.amt)} SHIELD`, 0x8fd0ff);
-      else if (e.t === 'heal') float(e.u, `+${Math.round(e.amt)}`, 0x7dff9a);
-      else if (e.t === 'die') say(`${SPECS[s.units[e.u].k].name} dies`);
-    }
-  };
+  const name = (i: number) => SPECS[s.units[i].k].name;
+  const say = (line: string) => { log.push(line); if (log.length > 8) log = log.slice(-8); };
   const floats: { t: Text; age: number }[] = [];
   const float = (u: number, text: string, color: number) => {
-    const t = label(13, color), p = bodies[u];
+    const t = label(15, color), p = bodies[u];
     t.text = text;
     t.anchor.set(0.5, 1);
-    t.position.set(p.x, p.y - 0.5 * C - floats.filter(f => f.age < 0.3).length * 12);
+    t.position.set(p.x, p.y - 0.55 * C - floats.filter(f => f.age < 0.3).length * 15);
     fx.addChild(t);
     floats.push({ t, age: 0 });
   };
+  /** What an action did, in a line for the log, and the floats over the pieces. */
+  const narrate = (from: State, a: Action | null, ev: Ev[]) => {
+    const me = actor(b, from), u = from.units[me];
+    let dealt = 0;
+    for (const e of ev) {
+      if (e.t === 'hit') { bodies[e.u].flash = 1; dealt += e.dmg + e.absorbed; float(e.u, `-${Math.round(e.dmg + e.absorbed)}`, e.absorbed && !e.dmg ? 0x8fd0ff : 0xff6a5a); }
+      else if (e.t === 'stun') float(e.u, 'STUN', GOLD);
+      else if (e.t === 'shield') float(e.u, `+${Math.round(e.amt)} SHIELD`, 0x8fd0ff);
+      else if (e.t === 'heal') float(e.u, `+${Math.round(e.amt)}`, GREEN);
+    }
+    const falls = ev.filter(e => e.t === 'die').map(e => name(e.u));
+    const tail = (dealt ? ` for ${Math.round(dealt)}` : '') + (falls.length ? `. ${falls.join(' and ')} ${falls.length > 1 ? 'fall' : 'falls'}` : '');
+    if (!a) return;
+    if (a.t === 'walk') say(`${SPECS[u.k].name} walks`);
+    else if (a.t === 'atk') say(`${SPECS[u.k].name} hits ${SPECS[from.units[a.u].k].name}${tail}`);
+    else {
+      const ab = SPECS[u.k].labels[a.slot], on = a.u !== undefined ? ` on ${SPECS[from.units[a.u].k].name}` : '';
+      say(`${SPECS[u.k].name}: ${ab}${on}${tail}`);
+    }
+  };
+  /** A turn starts: one lost to a stun is told. */
+  const begun = (ev: Ev[]) => { for (const e of ev) if (e.t === 'lost') { float(e.u, 'STUNNED', GOLD); say(`${name(e.u)} is stunned and loses the turn`); } };
 
   /** The turn passes: on to the next champion, and the enemy's turn starts playing out. */
-  const next = (st: State) => {
-    if (!st.over) { s = endTurn(b, st); events(s.ev); }
-    undo = [];
-    aim = null;
+  const next = () => {
+    if (!s.over) { s = endTurn(b, s); begun(s.ev); }
+    mode = null;
     if (!s.over && s.units[actor(b, s)].team === 1) {
       const t = aiTurn(b, s);
-      playing = { acts: [...t.acts], at: ctx.time() + BEAT, from: s };
-      if (!t.acts.length) say(describe(b, s, []));
-    } else if (!s.over) sel = actor(b, s);
+      playing = { acts: [...t.acts], at: ctx.time() + BEAT };
+      if (!t.acts.length) say(`${name(actor(b, s))} waits`);
+    }
     show();
   };
-  const act = (a: Action) => {
+  const act = (a: Action, force = false) => {
     if (!mine()) return false;
-    const ok = legal(b, s).some(l => JSON.stringify(l) === JSON.stringify(a));
-    if (!ok) return false;
-    undo.push(s);
+    if (!force && !legal(b, s).some(l => JSON.stringify(l) === JSON.stringify(a))) return false;
+    const from = s;
     s = apply(b, s, a);
-    events(s.ev);
-    say(describe(b, undo[undo.length - 1], [a]));
-    aim = null;
-    if (s.over) next(s);
+    touched = true;
+    narrate(from, a, s.ev);
+    mode = null;
+    if (s.over) next();
     show();
     return true;
   };
-  const end = () => { if (mine()) { say(`${SPECS[s.units[actor(b, s)].k].name} ends the turn`); next(s); } };
+  const end = () => { if (mine()) { touched = true; next(); } };
   const restart = () => {
-    s = start(b); undo = []; aim = null; playing = null; log = []; reported = false;
+    layout(ctx.arcade.level());
+    s = start(b); begun(s.ev);
+    mode = null; playing = null; log = []; reported = false; touched = false;
     for (const f of floats) f.t.destroy();
     floats.length = 0;
-    sel = actor(b, s);
-    for (const [i, u] of s.units.entries()) { const p = centre(u.x, u.y); bodies[i].x = p.x; bodies[i].y = p.y; bodies[i].alpha = 1; }
-    show();
-  };
-  const takeBack = () => {
-    const prev = undo.pop();
-    if (!prev || !mine()) return;
-    s = prev; aim = null;
-    say('(undone)');
+    for (const [i, u] of s.units.entries()) { const p = centre(u.x, u.y); Object.assign(bodies[i], { x: p.x, y: p.y, alpha: u.dead ? 0 : 1 }); }
+    banner.set(null);
+    // The enemy may move first.
+    if (s.units[actor(b, s)].team === 1) { const t = aiTurn(b, s); playing = { acts: [...t.acts], at: ctx.time() + BEAT }; }
     show();
   };
 
-  // ------------------------------------------------ drawing
+  // ------------------------------------------------ what a click or a key does
   const cellAt = (wx: number, wy: number) => {
     const x = Math.floor((wx - OX) / C), y = Math.floor((wy - OY) / C);
     return x >= 0 && y >= 0 && x < b.w && y < b.h ? { x, y } : null;
   };
   const unitAt = (x: number, y: number) => s.units.findIndex(u => !u.dead && u.x === x && u.y === y);
-  const fillCell = (x: number, y: number, color: number, alpha: number) => marks.rect(OX + x * C + 2, OY + y * C + 2, C - 4, C - 4).fill({ color, alpha });
-  const ringCell = (x: number, y: number, color: number, w = 3) => marks.rect(OX + x * C + 2, OY + y * C + 2, C - 4, C - 4).stroke({ color, width: w });
+  const castable = (slot: 0 | 1) => legal(b, s).some(a => a.t === 'cast' && a.slot === slot);
+
+  /** The action a click on this tile would take now, in the current mode; `force` for a ground spell's free tile. */
+  function intent(c: { x: number; y: number } | null): { a: Action; force: boolean } | null {
+    if (!c || !mine()) return null;
+    const L = legal(b, s), i = unitAt(c.x, c.y), me = actor(b, s);
+    const find = (f: (a: Action) => boolean) => { const a = L.find(f); return a ? { a, force: false } : null; };
+    const walk = () => find(a => a.t === 'walk' && a.x === c.x && a.y === c.y);
+    const atk = () => (i >= 0 ? find(a => a.t === 'atk' && a.u === i) : null);
+    if (mode === null) return atk() ?? walk();
+    if (mode === 'walk') return walk();
+    if (mode === 'atk') return atk();
+    const ab = spec(s.units[me]).abilities[mode], slot = mode;
+    if (ab.t === 'ground') return castable(slot) && dist(c, s.units[me]) <= ABILITY_RANGE ? { a: { t: 'cast', slot, x: c.x, y: c.y }, force: true } : null;
+    if (ab.t === 'dash') return find(a => a.t === 'cast' && a.slot === slot && a.x === c.x && a.y === c.y);
+    return i >= 0 ? find(a => a.t === 'cast' && a.slot === slot && a.u === i) : null;
+  }
+
+  function press(id: string) {
+    if (id === 'reset') return ctx.arcade.restart();
+    if (id === 'end') return end();
+    if (!mine()) return;
+    const want: Mode = id === 'walk' ? 'walk' : id === 'atk' ? 'atk' : id === 'ab0' ? 0 : id === 'ab1' ? 1 : null;
+    if (want === null) return;
+    if (want === 0 || want === 1) {
+      const ab = spec(s.units[actor(b, s)]).abilities[want];
+      if (!castable(want)) return;
+      // Self-cast spells go at once; the rest wait for a target.
+      if (ab.t === 'reset' || ab.t === 'shield') { act({ t: 'cast', slot: want }); return; }
+    }
+    mode = mode === want ? null : want;
+    show();
+  }
+
+  const onKey = (e: KeyboardEvent) => {
+    if (!active || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.mg-overlay')) return;
+    const k = e.key.toLowerCase();
+    if (k === 'escape') {
+      // Escape lets go of an aimed action first; else it asks to leave, as in every game.
+      if (mode !== null) { mode = null; show(); }
+      else if (!e.repeat) ctx.arcade.leave();
+      e.stopPropagation();
+      return;
+    }
+    if (e.repeat) return;
+    const id = ({ '1': 'walk', '2': 'atk', '3': 'ab0', '4': 'ab1', ' ': 'end', r: 'reset' } as Record<string, string>)[k];
+    if (id) { e.preventDefault(); press(id); }
+  };
+
+  // ------------------------------------------------ drawing
+  const fillCell = (x: number, y: number, color: number, alpha: number) => marks.rect(OX + x * C + 3, OY + y * C + 3, C - 6, C - 6).fill({ color, alpha });
+  const ringCell = (x: number, y: number, color: number, w = 4) => marks.rect(OX + x * C + 3, OY + y * C + 3, C - 6, C - 6).stroke({ color, width: w, alignment: 1 });
   const within = (u: { x: number; y: number }, r: number, f: (x: number, y: number) => void) => {
     for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (Math.max(Math.abs(x - u.x), Math.abs(y - u.y)) <= r && b.rows[y][x] !== '#') f(x, y);
   };
 
   function show() {
     marks.clear();
-    const me = s.over ? -1 : actor(b, s), acting = mine();
-    const L = acting ? legal(b, s) : [];
-    // The selected piece's reach: where it can walk and what it can hit.
-    const u = sel >= 0 && !s.units[sel].dead && !s.over ? s.units[sel] : null;
-    if (u && aim === null) {
-      within(u, ABILITY_RANGE, (x, y) => fillCell(x, y, 0xffa040, 0.08));
-      within(u, range(u), (x, y) => fillCell(x, y, 0xff3030, 0.16));
-      if (sel === me && acting) {
-        for (const a of L) if (a.t === 'walk') fillCell(a.x, a.y, 0x30ff70, 0.38);
-        for (const a of L) if (a.t === 'atk') ringCell(s.units[a.u].x, s.units[a.u].y, 0xff3030, 4);
-      } else {
-        // Not its turn (or a foe's): where it could walk, faintly.
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && b.rows[u.y + dy]?.[u.x + dx] === '.' && unitAt(u.x + dx, u.y + dy) < 0) fillCell(u.x + dx, u.y + dy, 0x30ff70, 0.18);
-      }
+    const me = s.over ? -1 : actor(b, s), acting = mine(), L = acting ? legal(b, s) : [];
+    const hovered = hoverTile ? unitAt(hoverTile.x, hoverTile.y) : -1;
+    const want = intent(hoverTile);
+    // The foe under the pointer: the tiles its basic attack reaches, with a step for a melee one.
+    if (hovered >= 0 && s.units[hovered].team === 1 && mode === null) {
+      const u = s.units[hovered];
+      within(u, range(u) + (spec(u).ranged ? 0 : 1), (x, y) => fillCell(x, y, THEIRS, 0.12));
     }
-    // Aiming an ability: its targets.
-    if (acting && aim !== null) {
-      const ab = spec(s.units[me]).abilities[aim];
-      within(s.units[me], ABILITY_RANGE, (x, y) => fillCell(x, y, 0xffa040, 0.12));
-      for (const a of L) if (a.t === 'cast' && a.slot === aim) {
-        if (a.u !== undefined) ringCell(s.units[a.u].x, s.units[a.u].y, 0xffa040, 4);
-        else if (ab.t === 'dash') fillCell(a.x!, a.y!, 0x40a0ff, 0.45);
+    if (acting) {
+      const u = s.units[me];
+      if (mode === null || mode === 'walk') for (const a of L) if (a.t === 'walk') fillCell(a.x, a.y, GREEN, mode === 'walk' ? 0.4 : 0.22);
+      if (mode === 'atk') within(u, range(u), (x, y) => fillCell(x, y, THEIRS, 0.14));
+      if (mode === null || mode === 'atk') for (const a of L) if (a.t === 'atk') ringCell(s.units[a.u].x, s.units[a.u].y, THEIRS);
+      if (mode === 0 || mode === 1) {
+        const ab = spec(u).abilities[mode];
+        within(u, ab.t === 'dash' ? 2 : ABILITY_RANGE, (x, y) => fillCell(x, y, ORANGE, 0.1));
+        for (const a of L) if (a.t === 'cast' && a.slot === mode) {
+          if (a.u !== undefined) ringCell(s.units[a.u].x, s.units[a.u].y, ab.t === 'heal' ? GREEN : ORANGE);
+          else if (ab.t === 'dash') fillCell(a.x!, a.y!, OURS, 0.4);
+        }
+        if (ab.t === 'ground' && want) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const x = hoverTile!.x + dx, y = hoverTile!.y + dy;
+          if (x >= 0 && y >= 0 && x < b.w && y < b.h) fillCell(x, y, ORANGE, 0.42);
+        }
       }
-      if (ab.t === 'ground' && hoverTile && dist(hoverTile, s.units[me]) <= ABILITY_RANGE)
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = hoverTile.x + dx, y = hoverTile.y + dy; if (x >= 0 && y >= 0 && x < b.w && y < b.h) fillCell(x, y, 0xffa040, 0.4); }
+      if (want && hoverTile) ringCell(hoverTile.x, hoverTile.y, 0xffffff, 2);
     }
-    if (me >= 0) ringCell(s.units[me].x, s.units[me].y, 0xffe27a, 3);
-    if (sel >= 0 && sel !== me && !s.units[sel].dead) ringCell(s.units[sel].x, s.units[sel].y, 0xffffff, 2);
+    if (me >= 0) ringCell(s.units[me].x, s.units[me].y, GOLD, 4);
 
-    // Pieces.
+    // Pieces: health, and what the hovered action would leave.
+    const after = want ? apply(b, s, want.a) : null;
     s.units.forEach((v, i) => {
-      const p = bodies[i];
-      p.hp.text = v.dead ? '' : `${Math.ceil(v.hp)}${v.sh > 0 ? `+${Math.round(v.sh)}` : ''}`;
-      p.hp.style.fill = v.team ? 0xffb0a8 : 0xb0d8ff;
-      p.badge.text = v.dead ? '' : v.stun ? 'STUNNED' : '';
-    });
-
-    // Panel.
-    title.text = s.over === 'win' ? 'VICTORY' : s.over === 'lose' ? 'DEFEAT' : `ROUND ${s.round} OF ${b.puzzle.rounds}`;
-    turnText.text = s.over ? (s.over === 'win' ? 'All foes down' : s.round > b.puzzle.rounds ? 'Out of rounds' : 'All of ours down') : `${SPECS[s.units[me].k].name.toUpperCase()}'S TURN${s.units[me].team ? '' : ' (YOURS)'}`;
-    const k = me >= 0 ? s.units[me] : null;
-    [ab0, ab1].forEach((bt, slot) => {
-      const ok = acting && L.some(a => a.t === 'cast' && a.slot === slot);
-      bt.t.text = k && k.team === 0 ? SPECS[k.k].labels[slot] + (k.cd[slot] > 0 ? ' (used)' : '') : '-';
-      paintButton(bt, ok, aim === slot);
-    });
-    paintButton(endB, acting, false);
-    paintButton(undoB, acting && undo.length > 0, false);
-    paintButton(restartB, true, false);
-    logText.text = log.join('\n');
-    banner.set(s.over === 'win' ? 'VICTORY' : null);
-    if (s.over && !reported) {
-      reported = true;
-      if (s.over === 'win') ctx.arcade.win();
-      else ctx.arcade.fail('Defeat', turnText.text);
-    }
-  }
-  function paintButton(bt: Button, on: boolean, lit: boolean) {
-    bt.on = on;
-    bt.g.clear();
-    bt.g.rect(bt.x, bt.y, bt.w, bt.h).fill(lit ? 0xb07a20 : on ? (hoverBtn === bt.id ? 0x4a5a8a : 0x34405f) : 0x2a2632);
-    bt.g.rect(bt.x, bt.y, bt.w, bt.h).stroke({ color: on ? 0x9ab0e8 : 0x4a4458, width: 2 });
-    bt.t.alpha = on ? 1 : 0.45;
-  }
-
-  /** What the pointer is over, named in the corner. */
-  const describeUnit = (i: number) => {
-    const u = s.units[i], sp = SPECS[u.k];
-    const abil = sp.labels.map((l, slot) => `${l}${u.cd[slot] ? ' (used)' : ''}`).join(', ');
-    return `${sp.name}${u.team ? ' (foe)' : ''}: ${Math.ceil(u.hp)}/${u.max} HP${u.sh ? ` +${Math.round(u.sh)} shield` : ''} · Str ${sp.strength} · Focus ${sp.focus} · ${sp.ranged ? 'ranged 3' : 'melee 1'} · ${abil}${sp.passive ? ` · ${sp.passive}` : ''}${u.stun ? ' · STUNNED' : ''}`;
-  };
-  const hover = (wx: number, wy: number) => {
-    hoverTile = cellAt(wx, wy);
-    const bt = buttons.find(bt => wx >= bt.x && wx < bt.x + bt.w && wy >= bt.y && wy < bt.y + bt.h);
-    hoverBtn = bt?.id ?? '';
-    let text: string | null = null;
-    if (bt && (bt.id === 'ab0' || bt.id === 'ab1') && !s.over) {
-      const k = s.units[actor(b, s)], slot = bt.id === 'ab0' ? 0 : 1;
-      if (k.team === 0) text = `${SPECS[k.k].labels[slot]}: ${abilityText(k.k, slot)}`;
-    } else if (hoverTile) {
-      const i = unitAt(hoverTile.x, hoverTile.y);
-      if (i >= 0) text = describeUnit(i);
-      else if (b.rows[hoverTile.y][hoverTile.x] === 'O') text = 'Hole: no walking; a dash may cross it';
-    }
-    ctx.hint(text);
-    show();
-  };
-  const press = (wx: number, wy: number, button: number) => {
-    if (button === 2) { aim = null; show(); return; }
-    const bt = buttons.find(bt => wx >= bt.x && wx < bt.x + bt.w && wy >= bt.y && wy < bt.y + bt.h);
-    if (bt) {
-      if (bt.id === 'restart') return ctx.arcade.restart();
-      if (!bt.on) return;
-      if (bt.id === 'end') return end();
-      if (bt.id === 'undo') return takeBack();
-      const slot = bt.id === 'ab0' ? 0 : 1, me = actor(b, s), ab = spec(s.units[me]).abilities[slot];
-      // Self-cast abilities go at once; the rest wait for a target.
-      if (ab.t === 'reset' || ab.t === 'shield') { act({ t: 'cast', slot }); return; }
-      aim = aim === slot ? null : slot;
-      show();
-      return;
-    }
-    const c = cellAt(wx, wy);
-    if (!c) return;
-    const i = unitAt(c.x, c.y);
-    if (mine()) {
-      const me = actor(b, s), L = legal(b, s);
-      if (aim !== null) {
-        const a = L.find(a => a.t === 'cast' && a.slot === aim && (a.u !== undefined ? a.u === i : spec(s.units[me]).abilities[aim!].t === 'ground' ? false : a.x === c.x && a.y === c.y));
-        const ab = spec(s.units[me]).abilities[aim];
-        if (a) { act(a); return; }
-        if (ab.t === 'ground' && dist(c, s.units[me]) <= ABILITY_RANGE) { act({ t: 'cast', slot: aim, x: c.x, y: c.y }) || groundAny(aim, c); return; }
-        aim = null; show();
+      const p = bodies[i], w = after?.units[i];
+      const now = `${Math.ceil(v.hp)}${v.sh > 0 ? `+${Math.round(v.sh)}` : ''}`;
+      if (v.dead) p.hp.text = '';
+      else if (w && (w.hp !== v.hp || w.sh !== v.sh)) {
+        p.hp.text = w.dead ? `${now} KO` : `${now}>${Math.ceil(w.hp)}${w.sh > 0 ? `+${Math.round(w.sh)}` : ''}`;
+        p.hp.style.fill = w.dead ? THEIRS : GOLD;
+        p.hp.scale.set(1);
         return;
-      }
-      if (sel === me) {
-        if (i >= 0 && s.units[i].team === 1 && L.some(a => a.t === 'atk' && a.u === i)) { act({ t: 'atk', u: i }); return; }
-        if (i < 0 && L.some(a => a.t === 'walk' && a.x === c.x && a.y === c.y)) { act({ t: 'walk', x: c.x, y: c.y }); return; }
-      }
-    }
-    sel = i >= 0 ? i : mine() ? actor(b, s) : -1;
-    show();
-  };
-  /** A ground spell may go on any tile in range: the engine offers one tile per set of foes hit, so apply it directly. */
-  const groundAny = (slot: 0 | 1, c: { x: number; y: number }) => {
-    if (!mine()) return;
-    undo.push(s);
-    s = apply(b, s, { t: 'cast', slot, x: c.x, y: c.y });
-    events(s.ev);
-    say(describe(b, undo[undo.length - 1], [{ t: 'cast', slot, x: c.x, y: c.y }]));
-    aim = null;
-    if (s.over) next(s);
-    show();
-  };
-  restart();
+      } else p.hp.text = now;
+      p.hp.style.fill = v.team ? 0xffb0b8 : 0xb8ecff;
+      // Health with a shield can run wider than its cell: shrunk to fit, so neighbours' labels don't run together.
+      p.hp.scale.set(1);
+      p.hp.scale.set(Math.min(1, (0.96 * C) / p.hp.width));
+    });
 
+    hud.set(view(hovered));
+    banner.set(s.over === 'win' ? 'VICTORY' : null);
+    if (s.over && !reported && !playing) {
+      reported = true;
+      const left = b.puzzle.rounds - s.round;
+      if (s.over === 'win') ctx.arcade.win([left > 0 ? `Won with ${left} ${left === 1 ? 'turn' : 'turns'} to spare.` : 'Won on the last turn.']);
+      else ctx.arcade.fail('Defeat', s.round > b.puzzle.rounds ? 'Out of turns.' : 'All of ours fell.');
+    }
+  }
+
+  function view(hovered: number): View {
+    const me = s.over ? -1 : actor(b, s), round = Math.min(s.round, b.puzzle.rounds), left = b.puzzle.rounds - round + 1;
+    // A stun costs the champion's next turn: this round's if it is still to come, else the next round's.
+    const cur = orderOf(b, s.round), stunAt = (i: number) => (cur.indexOf(i) > s.slot ? 'todo' : 'next');
+    const chip = (i: number, state: Chip['state']): Chip =>
+      ({ sprite: SPECS[s.units[i].k].sprite, team: s.units[i].team, state, dead: s.units[i].dead, stunned: s.units[i].stun && stunAt(i) === state });
+    const order = s.over ? [] : cur.map((i, k) => chip(i, k < s.slot ? 'done' : k === s.slot ? 'now' : 'todo'));
+    const next = s.over || s.round >= b.puzzle.rounds ? [] : orderOf(b, s.round + 1).map(i => chip(i, 'next'));
+    const u = me >= 0 ? s.units[me] : null, sp = u && spec(u), acting = mine();
+    const acts: Act[] = [];
+    if (u && sp && u.team === 0) {
+      const L = acting ? legal(b, s) : [];
+      const state = (id: Mode, ok: boolean, used = false): Act['state'] => (used ? 'used' : !ok ? 'off' : mode === id ? 'armed' : 'on');
+      acts.push({ id: 'walk', icon: { row: 0, column: 2 }, label: 'Walk', key: '1', state: state('walk', L.some(a => a.t === 'walk')) });
+      acts.push({ id: 'atk', icon: { row: 0, column: 3 }, label: 'Attack', key: '2', state: state('atk', L.some(a => a.t === 'atk')) });
+      ([0, 1] as const).forEach(slot => acts.push({
+        id: `ab${slot}`, icon: { row: ROW[sp.sprite] ?? 0, column: slot + 1 }, label: sp.labels[slot], key: String(slot + 3),
+        state: state(slot, L.some(a => a.t === 'cast' && a.slot === slot), u.cd[slot] > 0),
+      }));
+    }
+    return {
+      title: b.puzzle.name,
+      turns: s.over ? (s.over === 'win' ? 'Victory' : 'Defeat') : left === 1 ? 'Last turn' : `${left} turns left`,
+      last: s.over === 'lose' || (!s.over && left === 1),
+      order, next,
+      who: u && sp ? { sprite: sp.sprite, name: sp.name, team: u.team, hp: u.hp, max: u.max, sh: u.sh } : null,
+      acts,
+      end: acting,
+      card: hovered >= 0 ? card(hovered) : hoverAct && me >= 0 ? card(me) : null,
+      log,
+    };
+  }
+
+  function card(i: number): Card {
+    const u = s.units[i], sp = SPECS[u.k];
+    return {
+      sprite: sp.sprite, name: sp.name, team: u.team, hp: u.hp, max: u.max, sh: u.sh,
+      stats: `Str ${sp.strength}  Focus ${sp.focus}  ${sp.ranged ? 'Ranged 3' : 'Melee 1'}`,
+      abilities: ([0, 1] as const).map(slot => ({
+        icon: { row: ROW[sp.sprite] ?? 0, column: slot + 1 }, label: sp.labels[slot] + (u.cd[slot] > 0 ? ' (used)' : ''),
+        text: abilityText(u.k, slot), used: u.cd[slot] > 0,
+      })),
+      passive: sp.passive,
+      status: u.stun ? 'Stunned: loses its next turn' : undefined,
+    };
+  }
+
+  // ------------------------------------------------ the scene
+  layout(0);
   const scene: RoomScene & { tactics: unknown } = {
-    entry: { x: 9, y: H - 2, facing: 1 },
+    entry: { x: MID.x, y: MID.y, facing: 1 },
     camera: {
-      hold: { x0: (W / 2) * B, y0: (H / 2) * B, x1: (W / 2) * B, y1: (H / 2) * B },
+      hold: { x0: (MID.x + 0.5) * B, y0: (MID.y + 0.5) * B, x1: (MID.x + 0.5) * B, y1: (MID.y + 0.5) * B },
       margin: 2 * B,
-      bounds: { x0: -B, y0: -B, x1: (W + 1) * B, y1: (H + 1) * B },
+      bounds: { x0: -4 * B, y0: -4 * B, x1: (W + 4) * B, y1: (H + 4) * B },
     },
     minigame: {
       combat: false,
-      start() { restart(); },
-      stop() { banner.set(null); },
-    },
-    use(e: Entity) {
-      if (e.sprite !== 'tactics-table') return false;
-      engaged = true;
-      ctx.engage(true);
-      show();
-      return true;
+      start() {
+        active = true;
+        window.addEventListener('keydown', onKey, true);
+        hud.show(true);
+        restart();
+        return { x: MID.x, y: MID.y, facing: 1 };
+      },
+      stop() {
+        active = false;
+        window.removeEventListener('keydown', onKey, true);
+        hud.show(false);
+        banner.set(null);
+        ctx.hint(null);
+      },
+      held: () => true,
+      atStake: () => touched && !s.over,
     },
     pointer(kind, x, y, button) {
-      if (!engaged) return;
-      if (kind === 'down') { press(x, y, button); hover(x, y); }
-      else if (kind === 'move') hover(x, y);
+      if (kind === 'move' || kind === 'down') hoverTile = cellAt(x, y);
+      if (kind === 'down') {
+        if (button === 2) mode = null;
+        else if (button === 0) {
+          const w = intent(hoverTile);
+          if (w) act(w.a, w.force);
+          // A click on nothing it can act on lets go of an aimed action.
+          else if (mode !== null) mode = null;
+        }
+      }
+      show();
     },
+    // E, Enter or a walking key at the board: Game steps back from it, and the board takes the player again next frame.
     leave() {
       if (!engaged) return;
       engaged = false;
       ctx.engage(false);
     },
-    leaveLabel: 'Leave Table',
-    frame: () => (engaged ? FRAME : null),
+    frame: () => frame,
     update({ dt }) {
+      if (active && !engaged) { engaged = true; ctx.engage(true); }
       // The enemy's turn: an action a beat.
       if (playing && ctx.time() >= playing.at) {
         const a = playing.acts.shift();
         if (a) {
           const from = s;
           s = apply(b, s, a);
-          say(describe(b, from, [a]));
-          events(s.ev);
+          narrate(from, a, s.ev);
           playing.at = ctx.time() + BEAT;
-          show();
         }
-        if (!a || s.over) { playing = null; next(s); }
+        if (!a || s.over) { playing = null; next(); }
+        else show();
       }
       for (const [i, u] of s.units.entries()) {
         const p = bodies[i], to = centre(u.x, u.y), k = 1 - Math.exp(-dt * 12);
@@ -405,7 +428,9 @@ export function buildTactics(ctx: RoomContext): RoomScene {
         p.alpha += ((u.dead ? 0 : 1) - p.alpha) * (1 - Math.exp(-dt * 5));
         p.flash = Math.max(0, p.flash - dt * 3);
         p.c.position.set(p.x, p.y);
+        p.c.zIndex = p.y;
         p.c.alpha = p.alpha;
+        p.hp.position.set(p.x, p.y + 0.3 * C);
         p.s.tint = p.flash > 0.5 ? 0xff7070 : 0xffffff;
       }
       for (const f of floats) { f.age += dt; f.t.y -= dt * 30; f.t.alpha = Math.max(0, 1 - f.age / 1.2); }
@@ -413,14 +438,14 @@ export function buildTactics(ctx: RoomContext): RoomScene {
     },
     /** Dev hooks: act, end the turn, restart, and read the game. */
     tactics: {
-      act: (a: Action) => act(a),
+      act: (a: Action) => act(a, a.t === 'cast' && a.x !== undefined),
+      press,
       end,
-      restart,
+      restart: () => ctx.arcade.restart(),
       engaged: () => engaged,
-      status: () => ({ over: s.over, round: s.round, actor: s.over ? null : SPECS[s.units[actor(b, s)].k].name, mine: mine(), busy: !!playing, hp: s.units.map(u => (u.dead ? 0 : Math.ceil(u.hp))), pos: s.units.map(u => ({ x: u.x, y: u.y })) }),
-      /** A piece's screen-independent centre, in world pixels: for clicking it in a test. */
+      status: () => ({ over: s.over, round: s.round, actor: s.over ? null : name(actor(b, s)), mine: mine(), busy: !!playing, hp: s.units.map(u => (u.dead ? 0 : Math.ceil(u.hp))), pos: s.units.map(u => ({ x: u.x, y: u.y })) }),
+      /** A cell's centre, in world pixels: for clicking it in a test. */
       cell: (x: number, y: number) => centre(x, y),
-      button: (id: string) => { const bt = buttons.find(bt => bt.id === id)!; return { x: bt.x + bt.w / 2, y: bt.y + bt.h / 2 }; },
     },
   };
   return scene;

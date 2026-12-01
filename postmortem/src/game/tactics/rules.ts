@@ -4,7 +4,8 @@
  *
  * - Chebyshev distance; a walk is one king step. Melee walks and attacks independently; for ranged, a walk or a basic
  *   attack spends both. Melee range 1, ranged 3, abilities 4.
- * - One cast a turn; a slot cast in round t is ready in round t + 8. Exclusive spells: no walking before or after.
+ * - One cast a turn; a slot cast in round t is ready in round t + 8. Exclusive spells: no walking before or after, but a
+ *   ranged champion may attack and cast one in the same turn (tools/probes/probe-exclusive-attack, cambc 5.0.1).
  * - Stun removes the target's next turn; stuns don't stack. Dash: at most 2 king steps, crossing holes and allies,
  *   not walls or enemies. Ground spells hit the 3x3 round their tile. Attack Reset restores a spent attack only.
  * - Rounds: team A starts odd rounds, team B even ones; teams alternate one champion at a time, dead ones keeping
@@ -436,12 +437,11 @@ export function worth(b: Board, a: State, z: State, team: 0 | 1, me: number): nu
   if (m.dead) return v - 1000;
   const foes = z.units.filter(u => u.team !== team && !u.dead);
   if (!foes.length) return v + 10000;
-  // Approach: the nearest foe, by walking distance.
+  // Approach: the nearest foe, by walking distance; nothing in the last round, when no turn of its own follows.
   const d = Math.min(...foes.map(f => dist(m, f)));
-  v -= 6 * Math.max(0, d - range(m));
+  if (z.round < b.puzzle.rounds) v -= 6 * Math.max(0, d - range(m));
   // Danger: foes that could hit it next turn, each by its threat (lightly: a fight is won by hitting).
   for (const f of foes) if (!f.stun && dist(m, f) <= reach(f)) v -= 0.15 * threat(f);
-  void b;
   return v;
 }
 

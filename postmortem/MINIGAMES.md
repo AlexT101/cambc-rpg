@@ -291,9 +291,9 @@ A mirror puzzle with Cassi and Issac, after the maps' symmetry and "one pick, tw
 
 ## Tactics Table
 
-A turn-based tactics puzzle on a tabletop. Our champions are against theirs on a small board, under the game's real rules: turn order, ranges, stuns, dashes over holes, area spells and passives. The enemy plays a fixed AI.
+A turn-based tactics puzzle. Our champions are against theirs on a small board, under the game's real rules: turn order, ranges, stuns, dashes over holes, area spells and passives. The enemy plays a fixed AI.
 
-Puzzles should put us at a disadvantage, for example outnumbered, and need a plan over several turns. They don't need a unique solution, but the solution shouldn't be trivial to find, and the obvious line should lose. One way to tune a puzzle is to lower our health until it's only just winnable. The engine should support any team sizes (2v3, 3v3 and so on).
+Puzzles should put us at a disadvantage, for example wounded or outnumbered, and need a plan over several turns. They don't need a unique solution, but the solution shouldn't be trivial to find, and the obvious line should lose. One way to tune a puzzle is to lower our health until it's only just winnable. The engine takes any team sizes (2v3, 3v3 and so on).
 
 **Direction (user):**
 - **A room like the other games,** not a table inside a room. The actions sit in the HUD, which should look good.
@@ -301,21 +301,23 @@ Puzzles should put us at a disadvantage, for example outnumbered, and need a pla
 - **The turn count as a budget:** "3 turns left" or similar, not "turn 1 / 3".
 - **Action icons,** as in the ability bar.
 - **A turn-order indicator,** so the player knows who moves in what order.
-- **The enemy is our bot:** our final bot's fight code (`bots/finals/src/combat/`) compiled to WASM, as the war room's `draft.wasm` is, not the whole bot. Turn priorities are off: the order is fixed.
+- **The enemy stays the TypeScript AI.** The first plan was our final bot's fight code compiled to WASM. The user dropped it as too hard to port: the fight code is about 22k lines across `combat/` and `model/`, and it calls the SDK's host functions 79 ways (22 of them bitboards and distance fields), plus 41 economy calls that would need stubs.
 
-**The MVP** (`tactics/rules.ts` is the rules engine, pure and separate from drawing; `tactics/puzzle.ts` holds the puzzle; `rooms/tactics.ts` is the room):
+**Where it is** (`tactics/rules.ts` is the rules engine, pure and separate from drawing; `tactics/puzzle.ts` holds the puzzles, one a level; `tactics/hud.ts` and `hud.css` are the HUD; `rooms/tactics.ts` is the room):
 
 | Part | What it does now |
 | --- | --- |
-| Getting there | The arcade's cabinet or `?room=tactics`, then two steps north and E at the table. |
-| Board | Clicking a piece shows its reach. Green tiles walk, red-ringed foes can be attacked, and ground spells preview their 3×3. |
-| Buttons | End Turn, Undo (within the turn), Restart (the arcade's restart), Leave Table. |
-| Result | A win shows the kit's VICTORY banner, then the win overlay, and is one level completed. A loss shows the game-over overlay, "Defeat". |
-| Information | Hovering a piece or an ability shows its stats, health and passive. Health is shown as numbers, which the rest of the site avoids, because a tactics puzzle needs them to plan. |
-| Enemy turns | Play out one action at a time, with floating damage and a log. |
-| Enemy AI | Deterministic and one turn deep: it scores every way its turn can end and takes the best. |
+| Getting there | The arcade's cabinet (a level from its card) or `?room=tactics`. Play puts the player straight at the board: the room is the board, drawn over the player's hidden body. |
+| HUD, top | The puzzle's name, the turns left ("3 turns left", "Last turn" in red), and the turn order: this round's champions as faces in acting order, the one acting larger and ringed gold, those done dimmed, then the next round's smaller after a bar. A team-coloured bar under each face; a gold STUN tag on the turn a stun costs. |
+| HUD, bottom | The acting champion's face, name and health, then its actions with the ability bar's icons and keys: Walk (1), Attack (2), its two spells (3, 4), End Turn (Space), Reset (R, the arcade's restart). Spent or unusable actions are dimmed. |
+| HUD, sides | The card of the piece under the pointer on the right (stats, spells with their text, passive, stun). The log of what happened on the left. |
+| Board | On our turn, a click on a green tile walks and a click on a red-ringed foe attacks, with no mode needed. An action's button or key arms it and then takes a target; Escape disarms it, and Escape with nothing armed leaves. Spell range is tinted, dash tiles are cyan, and a ground spell shows its 3×3 under the pointer. Hovering a target previews the health it would be left with ("500>410", or "KO"). Hovering a foe shows its reach. |
+| Result | A win shows the kit's VICTORY banner, then the win overlay ("Won with N turns to spare." or "Won on the last turn."), with Next Level after level 1. A loss shows the game-over overlay, "Defeat", with "Out of turns." or "All of ours fell.". |
+| Information | Health is shown as numbers, which the rest of the site avoids, because a tactics puzzle needs them to plan. |
+| Enemy turns | Play out one action a beat (0.55 s), with floating damage and the log. |
+| Enemy AI | Deterministic and one turn deep: it scores every way its turn can end and takes the best. In the last round it no longer scores closing the distance, since no turn of its own follows. |
 
-**The puzzle, "The Twins":** 2v3 over 3 rounds, and we start.
+**Level 1, "The Twins":** 2v3 over 3 rounds, and we start.
 
 ```
   . . . c . . .      upper case: ours (V Vendetta, P Prism)
@@ -339,27 +341,106 @@ The intended idea is three things together:
 - ignore Issac, who dies with Cassi;
 - dash Vendetta over the hole to Cassi, and keep Prism's stun bolt to finish her.
 
-**Solver:** `node scripts/tactics-solve.ts` (about 3 s; committed) searches our options against the AI.
-- **Results:**
-  - The puzzle is winnable in 3 rounds at fewest.
-  - 7 of 105 distinct first moves can still win, and 10 of 3,081 first-round plans win.
-  - Hit-nearest, hit-weakest, rush-Cassi, and our side played by the enemy's AI all lose.
-- **Difficulty dial:** Vendetta's health. At 300, 2 of 105 first moves win; at 350, 14 do.
-- **Browser replay:** `LINE=.tmp/line.json node scripts/tactics-solve.ts && PORT=5185 node scripts/tactics-replay.mjs .tmp/line.json` replays a line through the real board.
+**Level 2, "The Quake":** 3v3 over 3 rounds, all three of ours ranged, and they start.
 
-**Rules simplified or open:**
+```
+  . . . y . . .      upper case: ours (T Tavi, S Stellar, W Willow)
+  . . m . r . .      lower case: theirs (m Marcella, r Ren, y Ryth)
+  O O . O . O O      O: hole
+  . . . . . . .
+  . T . . . W .
+  . . . S . . .
+```
+
+| Side | Champion | Health |
+| --- | --- | --- |
+| Ours | Tavi | 300/900 |
+| Ours | Stellar | 250/650 |
+| Ours | Willow | 250/700 |
+| Theirs | Marcella | 350/1200 |
+| Theirs | Ren | 250/900 |
+| Theirs | Ryth | 400/1200 |
+
+The intended idea:
+- stun Ryth with Tavi's first shot, before its quake lands on two of ours (both winning first moves do);
+- Stellar's burst catches all three foes while they stand together;
+- Ren, the weakest, is the wrong first target, and Marcella can't be stunned.
+
+**Level 3, "The Hunt":** 1v3 over 3 rounds, among pillars, and we start.
+
+```
+  . . . . . . p      upper case: ours (V Vendetta)
+  w . . # . . .      lower case: theirs (v Varg, w Willow, p Prism)
+  v # . . . # .      #: wall
+  V . . # . . .
+  . . . . . . .
+```
+
+Vendetta 250/900 against Varg 65/1000, Willow 130/700 and Prism 65/700. A kill readies Vendetta's Reset and Dash, and the turn allows one cast:
+- kill Varg first, and use the Dash that readies to land next to Willow before she can heal Prism (she heals Prism for 420 otherwise);
+- kill Willow with attack and Reset, which readies the Dash again;
+- dash to Prism in round 3.
+
+**Level 4, "The Cleave":** 2v4 over 3 rounds, and we start.
+
+```
+  # . . e r . #      upper case: ours (V Varg, W Willow)
+  s . . t . . .      lower case: theirs (s Stellar, t Tavi, e Vesper Vale, r Ryth)
+  O O . . . O O
+  . . . . . . .
+  . V . . W . .
+```
+
+Varg 300/1000 and Willow 200/700 against Stellar 50, Tavi 100, Vesper Vale 50 and Ryth 50. Varg's attacks also hit every foe next to the target:
+- Varg shields in round 1 and holds back (hit-the-nearest and hit-the-weakest both lose him by round 2);
+- Willow takes Stellar with her Reset;
+- in round 3 Varg steps next to Tavi: two attacks kill Tavi, and the first one's cleave kills Vesper Vale and Ryth beside him.
+
+**Level 5, "Ruin":** 3v3 over 3 rounds, and they start.
+
+```
+  . . . . v t r      upper case: ours (P Prism, H Heart of Ruin, M Marcella)
+  O O . O . O O      lower case: theirs (v Varg, t Tavi, r Ren)
+  . . . . . . .
+  O O . O . O O
+  P H . . . M .
+```
+
+Heart of Ruin 150/1000, Marcella 200/1200 and Prism 150/700 against Varg 300/1000, Tavi 150/900 and Ren 150/900. Heart of Ruin hits harder the more it is hurt:
+- its only winning first move is Shield: slamming in at once, the obvious play, gets it killed;
+- Marcella's Strike takes Tavi, with Prism's Nova;
+- in round 3, nearly dead and so hitting about half as hard again, Heart of Ruin slams down between Ren and Varg, killing Ren and stunning Varg, and Marcella finishes Varg.
+
+**Solver:** `node scripts/tactics-solve.ts [level | puzzle.json]` (committed) searches our options against the AI, for a level (from 0) or a puzzle in a file.
+
+| | The Twins | The Quake | The Hunt | The Cleave | Ruin |
+| --- | --- | --- | --- | --- | --- |
+| Sides, rounds, first | 2v3, 3, us | 3v3, 3, them | 1v3, 3, us | 2v4, 3, us | 3v3, 3, them |
+| Winnable, fewest rounds | yes, 3 | yes, 3 | yes, 3 | yes, 3 | yes, 3 |
+| First moves that can still win | 7 of 105 | 2 of 44 | 3 of 46 | 2 of 12 | 1 of 30 |
+| Our first two turns that win | 10 of 3,081 (0.32%) | 16 of 802 (2.0%) | 12 of 678 (1.8%) | 7 of 408 (1.7%) | 5 of 210 (2.4%) |
+| Hit the nearest, hit the weakest, our side as the AI | all lose | all lose | all lose | all lose | all lose |
+| Rush Cassi (The Twins only) | loses | | | | |
+| Time | about 4 s | about 16 s | under 1 s | under 1 s | under 1 s |
+
+- **Difficulty dials:** The Twins, Vendetta's health: at 300, 2 of 105 first moves win; at 350, 14 do. The Quake, Ryth's and Marcella's health: at Marcella 300 and Ryth 400, 4 of 44 win; at 300 and 300, 6 do and our side as the AI wins; Ryth at 450 is unwinnable.
+  The Hunt, Vendetta's health: 200 is unwinnable; from 250 up the counts don't change, since the plan, not the margin, decides it. The Cleave, Willow's health: at 300, 3 of 12 first moves win; Varg's barely matters between 250 and 400. Ruin, Marcella's health: 150 is unwinnable, and at 300, 7 of 30 first moves win.
+- **Finding layouts:** levels 3 to 5 came from `node scripts/tactics-gen.ts spec.json [tries] [seed]`. It places a spec's champions at random (a board from its list, each champion in its allowed rows, a health from its list), solves each layout, and keeps those that can be won while the obvious lines lose, writing each as a puzzle file to `OUT` (`.tmp/gen` by default). `scripts/tactics-gen.example.json` is the spec The Cleave came from. Pick one by hand for a clear idea (`node scripts/tactics-solve.ts .tmp/gen/N.json` prints its winning line), then tune it.
+- **Tuning:** `node scripts/tactics-sweep.ts [level | puzzle.json] '{"0":[200,250,300]}'` re-solves a puzzle for each combination of health values, keyed by unit index, as the difficulty dials above were measured.
+- **Browser replay:** `LINE=.tmp/line.json node scripts/tactics-solve.ts [level] && PORT=5185 node scripts/tactics-replay.mjs .tmp/line.json [level]` plays the winning line and the hit-the-nearest line through the real board and HUD, clicking the buttons and cells as a player would. Every level's lines end as the solver says.
+
+**Rules simplified or settled:**
 - **No vision:** everything is visible, and walls block only movement.
 - **Turn order:** within a team, champions act in the puzzle's fixed order. There are no priorities, and the player can't choose the order.
-- **Exclusive spells (open question):** "excludes walking" is read as forbidding only walking, so a ranged champion may basic-attack and also cast an exclusive spell in one turn. The winning line uses this: Prism attacks, then casts. It hasn't been checked against the engine, whose ranged rule says an attack spends the walk too. Settle it (with a probe under `tools/probes/` if needed) before building more puzzles.
+- **Exclusive spells (settled):** a ranged champion may basic-attack and also cast a spell that excludes walking, in the same turn, in either order; only the walk is refused afterwards. Checked on cambc 5.0.1 with `tools/probes/probe-exclusive-attack` (Prism, Stellar, Tavi and Cassi, unit and ground spells). `rules.ts` already played it this way, and both levels' winning lines use it.
 - **Cooldowns:** 8 rounds, so in a 3-round puzzle each ability is used once, except Vendetta's, which a kill readies.
 - **Left out:** spawns, gold, items, camps and kill rewards.
-- **Untested passives:** Ren's, Heart of Ruin's and Marcella's are implemented but not used by this puzzle.
+- **Passives:** every one in the engine is used by some level: Vendetta's kill readying (The Twins, The Hunt), Cassi & Issac's shared death (The Twins), Varg's cleave (The Cleave), Heart of Ruin's rising damage (Ruin), Ren's thorns (The Quake, Ruin), and Marcella's stun immunity (The Quake, Ruin).
+- **The solver's bound** (`hopeless`) counts only the damage our side deals on its own turns. A puzzle with Ren on our side would need it to count thorns as well.
 
 **Known rough edges:**
-- The art is placeholder, and Varg's sprite overflows its cell.
-- The AI doesn't know the round limit, so in the last round Cassi sometimes walks when she could act. The winning line doesn't depend on that.
-- The first E has no intro lines.
-- Walking out of the room's exit asks to leave, then lands at the arcade.
+- The art is placeholder: the champions' sprites on flat tiles.
+- In The Quake the AI's Marcella often waits at the gap rather than crossing. The levels are tuned against the AI as it plays, so a change to `aiTurn` or `worth` means re-solving both.
 
 ## Monster Pit (scrapped)
 
