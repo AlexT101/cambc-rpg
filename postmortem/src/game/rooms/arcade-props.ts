@@ -1,16 +1,16 @@
-import { hash } from '../noise';
 import { Raster } from '../pixelart';
 import { DARK } from './amphitheatre';
-import { CHROME, PANEL, PINK, RED, TEAL, YELLOW } from './arcade-art';
+import { CHROME, CYAN, PANEL, YELLOW } from './arcade-art';
 import { EAST, LIP, render, shade, WEST, type Piece } from './studio-props';
 
 /**
- * The arcade's machines and furniture. The cabinets are modelled as solids and drawn in the room's projection
+ * The arcade's machines and its desk. The cabinets are modelled as solids and drawn in the room's projection
  * (`render`), so each keeps where its pixels are for the light: the marquee box overhanging at the top, the screen
  * sunk in its bezel under it, the control panel jutting out at the waist with its stick and buttons, the coin door
- * below with its slots lit red, the side panels' T-moulding framing the whole silhouette. Each game's cabinet is its
- * own colour and marquee; the cocktail table for the Tactics Table is a low box with its screen in the top. Their
- * screens are left dark here: the room paints them (`arcade-screens.ts`).
+ * below with its slot lit red, the side panels' T-moulding framing the whole silhouette. Each game's cabinet is its
+ * own colour and marquee, all five the same make. Their screens are left dark here: the room paints them
+ * (`arcade-screens.ts`). The desk is the attendant's: a black top with a chrome edge, a cyan tube under its lip, and a
+ * lit case of gems in its front.
  */
 
 type Ramp = readonly number[];
@@ -21,11 +21,10 @@ export const MINE_BODY = [0x9a8ab8, 0x7a6a9a, 0x5d4f7c, 0x45395f, 0x312846, 0x22
 export const HEDGE_BODY = [0xa9d48a, 0x7fb366, 0x5a8f4c, 0x3f6d3b, 0x2c4f2d, 0x1d3420];
 export const DASH_BODY = [0xf49a8a, 0xdc5e52, 0xb23b3c, 0x87283a, 0x5e1d2f, 0x3c1522];
 export const MIRROR_BODY = [0xd6e2f2, 0xaebfd8, 0x8698bb, 0x63759a, 0x46557a, 0x2f3a58];
-/** Wood-grain laminate: the cocktail table's sides, the counter's top. */
-export const LAMINATE = [0xe0b383, 0xc4925f, 0xa47447, 0x825836, 0x5f3f28, 0x3f2a1c];
+export const TACTICS_BODY = [0xffd590, 0xf2ad55, 0xcc8236, 0x9c5d27, 0x6d3f1f, 0x462816];
 /** A screen's glass when its picture is off: almost black, a hint of the tube's green. */
 export const GLASS = 0x0c1412;
-/** The gem's violet: the Deep Mine's marquee, the flyer. */
+/** The gem's violet: the Deep Mine's marquee, the desk's case. */
 export const GEM = [0xffd9ff, 0xfc86ff, 0xc063c3, 0x9d4b9f, 0x6e3373, 0x4a2152];
 
 /** A marked spot in a raster: a screen's glass, a coin slot. */
@@ -44,7 +43,7 @@ export interface CabinetSpec {
   body: Ramp;
   /** The T-moulding round the side panels. */
   trim: Ramp;
-  /** Height; the marquee's art, 19 by 7, painted on a backlit panel. */
+  /** Height; the marquee's art, 19 by 7, painted on a backlit panel and centred on it. */
   h: number;
   marquee: Raster;
   /** The stick's ball and the buttons' colours. */
@@ -56,33 +55,36 @@ export interface CabinetSpec {
 const GLASS_KEY = 0x010203, MARQUEE_KEY = 0x020304;
 
 /**
- * An upright cabinet, 23 wide and 11 deep. In profile from the front: the marquee box to y 9 over the top ten rows,
- * the screen's bezel at y 6 under it with the glass a row behind, side panels hooding the screen out to y 9, the
- * control panel out to y 10 at the waist, the lower body at y 8 and the kick plate at y 7.
+ * An upright cabinet, 29 wide (odd, so it centres on a pixel) and 11 deep. In profile from the front: the marquee box
+ * to y 9 over the top ten rows, the screen's bezel at y 6 under it with the glass a row behind, side panels hooding
+ * the screen out to y 9, the control panel out to y 10 at the waist, the lower body at y 8 and the kick plate at y 7.
  */
-const UPRIGHT = { w: 23, d: 11, panelTop: 29 };
+export const UPRIGHT = { w: 29, d: 11, panelTop: 29 };
+/** The stick's column; the buttons' columns east of it; the coin door's west edge (it is 9 wide). */
+const STICK = 8, BUTTONS = [UPRIGHT.w - 12, UPRIGHT.w - 9, UPRIGHT.w - 6], DOOR = (UPRIGHT.w - 9) / 2;
 /** An upright's parts at a point (its front to the south), -1 for air. */
 function upright(h: number) {
   const { w, panelTop } = UPRIGHT, top = h - 1, mq = h - 10;
+  const glassAt = (x: number, z: number) => x >= 3 && x <= w - 4 && z >= 32 && z <= mq - 3;
   const front = (x: number, z: number): number => {
     const side = x === 0 || x === w - 1;
     if (z >= mq) return 9;
-    if (z > panelTop) return side ? 9 : x >= 3 && x <= 19 && z >= 32 && z <= mq - 3 ? 5 : 6;
+    if (z > panelTop) return side ? 9 : glassAt(x, z) ? 5 : 6;
     if (z >= 24) return 10;
     if (z >= 3) return 8;
     return side ? 8 : 7;
   };
   return (x: number, y: number, z: number): number => {
     // The stick: a shaft and a ball over the panel's west side.
-    if (x === 6 && y === 9 && z > panelTop && z <= panelTop + 2) return 9;
-    if (x >= 5 && x <= 7 && y >= 8 && y <= 9 && z === panelTop + 3) return 10;
+    if (x === STICK && y === 9 && z > panelTop && z <= panelTop + 2) return 9;
+    if (x >= STICK - 1 && x <= STICK + 1 && y >= 8 && y <= 9 && z === panelTop + 3) return 10;
     if (y > front(x, z)) return -1;
     const side = x === 0 || x === w - 1;
     if (side) return 0;
     if (z >= mq) return z === top ? 8 : 4;
-    if (z > panelTop) return x >= 3 && x <= 19 && z >= 32 && z <= mq - 3 ? 3 : 2;
+    if (z > panelTop) return glassAt(x, z) ? 3 : 2;
     if (z >= 24) return 5;
-    if (z >= 3) return x >= 7 && x <= 15 && z >= 6 && z <= 19 ? 6 : 1;
+    if (z >= 3) return x >= DOOR && x <= DOOR + 8 && z >= 6 && z <= 19 ? 6 : 1;
     return 7;
   };
 }
@@ -107,28 +109,28 @@ export function cabinet(spec: CabinetSpec): Cabinet {
       if (m === 2) {
         // The bezel: black, a line of the game's colour round the glass, the hood's shadow down its sides.
         if (isTop) return PANEL[3];
-        const ring = (x === 2 || x === 20) && z >= 31 && z <= mq - 2 || (z === 31 || z === mq - 2) && x >= 2 && x <= 20;
+        const ring = (x === 2 || x === w - 3) && z >= 31 && z <= mq - 2 || (z === 31 || z === mq - 2) && x >= 2 && x <= w - 3;
         if (ring) return body[1];
-        return x <= 1 || x >= 21 ? PANEL[5] : PANEL[4];
+        return x <= 1 || x >= w - 2 ? PANEL[5] : PANEL[4];
       }
       if (m === 5) {
         if (isTop) {
           // The panel's top: the game's colour, the buttons in a row east of the stick, the stick's base plate.
-          const bx = [11, 14, 17].indexOf(x);
+          const bx = BUTTONS.indexOf(x);
           if (bx >= 0 && y === 8) return spec.buttons[bx];
           if (bx >= 0 && y === 9) return DARK[1];
-          if (x >= 5 && x <= 7 && y >= 8 && y <= 9) return PANEL[2];
+          if (x >= STICK - 1 && x <= STICK + 1 && y >= 8 && y <= 9) return PANEL[2];
           return e & LIP ? body[0] : body[1];
         }
         return z === panelTop - 1 ? trim[1] : shade(body, 2, false, e);
       }
       if (m === 6) {
-        // The coin door: steel, a slot over each return, a lock.
-        const u = x - 7, v = z - 6;
+        // The coin door: steel, a slot over the return, a lock.
+        const u = x - DOOR, v = z - 6;
         if (u === 0 || v === 13) return CHROME[2];
         if (u === 8 || v === 0) return CHROME[5];
-        if (u === 3 && v >= 9 && v <= 11) return 0xff3a2a;
-        if (v === 5 && u >= 2 && u <= 4) return PANEL[4];
+        if (u === 4 && v >= 9 && v <= 11) return 0xff3a2a;
+        if (v === 5 && u >= 3 && u <= 5) return PANEL[4];
         if (v === 3 && u === 4) return CHROME[1];
         return CHROME[4];
       }
@@ -146,12 +148,15 @@ export function cabinet(spec: CabinetSpec): Cabinet {
     return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
   };
   const screen = find(GLASS_KEY), marquee = find(MARQUEE_KEY);
+  // The art centred in the frame, its panel's colour out to the frame's edges.
+  const art = spec.marquee, off = Math.floor((marquee.w - 2 - art.w) / 2), ground = art.get(0, 0);
   for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
     if (r.get(x, y) === GLASS_KEY) r.set(x, y, GLASS);
     if (r.get(x, y) === MARQUEE_KEY) {
       // The marquee: a chrome frame round the backlit art.
       const u = x - marquee.x, v = y - marquee.y, edge = u === 0 || v === 0 || u === marquee.w - 1 || v === marquee.h - 1;
-      r.set(x, y, edge ? (v === 0 ? CHROME[1] : CHROME[4]) : spec.marquee.get(u - 1, v - 1) >= 0 ? spec.marquee.get(u - 1, v - 1) : 0xf4efe4);
+      const a = art.get(u - 1 - off, v - 1);
+      r.set(x, y, edge ? (v === 0 ? CHROME[1] : CHROME[4]) : a >= 0 ? a : ground);
     }
   }
   // The marquee's frame isn't lit from inside: only its art.
@@ -217,120 +222,96 @@ export const MIRROR_MARQUEE = () => art([
   '.........|.........',
 ], { b: 0x6fc3ff, a: 0xffb35a, '>': 0x6fc3ff, '<': 0xffb35a, '|': 0xf4efe4 }, 0x1c2540);
 
-// ---------------------------------------------------------------- the cocktail table
+/** The Tactics Table: a blue piece and a red one either side of a strip of checkered board, on gold's dark. */
+export const TACTICS_MARQUEE = () => art([
+  '...................',
+  '..bb...........rr..',
+  '.bbbb..#.#.#..rrrr.',
+  '..bb..#.#.#.#..rr..',
+  '.bbbb..#.#.#..rrrr.',
+  '.b..b.#.#.#.#.r..r.',
+  '...................',
+], { b: 0x6fc3ff, r: 0xff6a5a, '#': YELLOW[1] }, 0x3a2414);
 
-export interface Cocktail { piece: Piece; screen: Rect; coins: { x: number; y: number }[] }
+// ---------------------------------------------------------------- the desk
+
+/** The attendant's desk: 71 wide, 8 deep, 17 high. */
+export const DESK = { w: 71, d: 8, h: 17 };
+/** Its lacquer, a deep violet, palest first. */
+const LACQUER = [0x8a68b4, 0x71549c, 0x5c4384, 0x48346b, 0x372853, 0x271c3c];
+/** The case's glass, lit from inside: a cool white at its top going to blue at its foot. */
+const CASE = [0xeef4ff, 0xd2e0fa, 0xb3c6ee, 0x97abe0];
 
 /**
- * The Tactics Table's cocktail cabinet: a low box 21 wide and 25 deep you sit at, the screen in its glass top facing
- * up, a stick and two buttons at the end toward the player, laminate sides, a coin slot in its front.
+ * The desk, a prize counter: a glossy black top in a chrome edge, a cyan tube along its front under the lip, and below
+ * it a case of glass lit from inside, in three panes between chrome posts, five of the game's gems on its shelf (two, one, two); violet
+ * lacquer at either end, rounded where they turn, and a black kick set back at the foot.
  */
-export function cocktail(): Cocktail {
-  const w = 21, d = 25, h = 22, top = h - 1;
-  const piece = render({
+export function desk(): Piece {
+  const { w, d, h } = DESK, top = h - 1, mid = (w - 1) / 2;
+  /** The case's columns and rows on the front; its posts. */
+  const cx0 = 6, cx1 = w - 7, cz0 = 3, cz1 = 12, posts = [cx0, mid - 6, mid + 6, cx1];
+  const gemAt = (x: number, z: number): number => {
+    // Five cut gems on the shelf, each 7 wide by 6 high: a table, crown and pavilion, lit on their west facets.
+    for (const gx of [mid - 24, mid - 12, mid, mid + 12, mid + 24]) {
+      const u = x - gx, v = z - (cz0 + 2);
+      if (v < 0 || v > 5 || Math.abs(u) > 3) continue;
+      const reach = v === 5 ? 2 : v === 4 ? 3 : v;
+      if (Math.abs(u) > reach) continue;
+      if (v === 5) return u < 0 ? GEM[0] : GEM[1];
+      if (v === 4) return u < 0 ? GEM[1] : u === 0 ? GEM[2] : GEM[3];
+      return u < 0 ? GEM[2] : u === 0 ? GEM[3] : GEM[4];
+    }
+    return -1;
+  };
+  return render({
     w, d, h,
     at: (x, y, z) => {
-      if (x === 5 && y === 21 && z > top && z <= top + 2) return 9;
-      if (x >= 4 && x <= 6 && y >= 20 && y <= 21 && z === top + 3) return 10;
-      if (z > top) return -1;
-      // The base set in under the box.
-      if (z < 3) return x >= 2 && x < w - 2 && y >= 2 && y < d - 2 ? 7 : -1;
-      return z === top ? (x >= 4 && x <= 16 && y >= 5 && y <= 17 ? 3 : 8) : 1;
+      if (z >= top - 2) return 0;
+      if (z < 2) return x >= 2 && x < w - 2 && y < d - 2 ? 7 : -1;
+      // The ends round off where the front turns: a pixel cut from each lower corner.
+      if (x < 1 || x > w - 2 || ((x === 1 || x === w - 2) && z < 4)) return -1;
+      // The tube under the top's front edge, the front a row back from it with the case let in.
+      if (y === d - 1) return z === top - 3 ? 2 : -1;
+      if (y === d - 2 && x >= cx0 && x <= cx1 && z >= cz0 && z <= cz1) return 3;
+      return 1;
     },
-    colour: (m, x, y, z, isTop, e) => {
-      if (m === 9) return CHROME[3];
-      if (m === 10) return isTop ? 0x4fa8ff : DARK[1];
-      if (m === 7) return PANEL[5];
-      if (m === 3) return GLASS_KEY;
-      if (m === 8) {
-        // The top's frame: black, the end panel's buttons, its edge lit.
-        if (y >= 20 && y <= 22 && (x === 10 || x === 13)) return y === 21 ? [0xff5a4a, 0xffd35a][x === 10 ? 0 : 1] : PANEL[4];
-        if (y >= 20 && y <= 22 && x >= 4 && x <= 6) return PANEL[2];
-        return e & LIP ? PANEL[0] : e & (EAST | WEST) ? PANEL[2] : PANEL[3];
-      }
-      // The sides: laminate, a black band at the top, the coin slot in the front.
-      if (z >= top - 2) return z === top - 1 ? CHROME[3] : PANEL[4];
-      if (y === d - 1 && z >= 9 && z <= 10 && x >= 9 && x <= 11) return z === 10 ? 0xff3a2a : PANEL[5];
-      if (y === d - 1 && z >= 7 && z <= 12 && x >= 7 && x <= 13) return x === 7 || z === 12 ? CHROME[2] : CHROME[4];
-      return shade(LAMINATE, 2, false, e);
-    },
-    glow: m => m === 3,
-  });
-  const r = piece.r;
-  let x0 = r.w, y0 = r.h, x1 = -1, y1 = -1;
-  for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (r.get(x, y) === GLASS_KEY) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); r.set(x, y, GLASS); }
-  const coins: Cocktail['coins'] = [];
-  for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (r.get(x, y) === 0xff3a2a) coins.push({ x, y });
-  return { piece, screen: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }, coins };
-}
-
-// ---------------------------------------------------------------- furniture
-
-/** A bar stool: a round red vinyl seat on a chrome post and a ring foot, 13 wide, its post on the middle pixel. */
-export function stool(): Raster {
-  const w = 13, h = 21, r = new Raster(w, h), cx = 6;
-  // The seat: an ellipse's top over a short padded side.
-  for (let y = 0; y < 6; y++) for (let x = 0; x < w; x++) {
-    const top = Math.hypot((x - cx) / 6.4, (y - 2) / 2.4) <= 1, side = y >= 2 && y <= 5 && Math.abs(x - cx) <= 6 - (y === 5 ? 1 : 0);
-    if (top && y <= 3) r.set(x, y, y === 0 || x < 4 ? RED[0] : RED[1]);
-    else if (side) r.set(x, y, y === 5 ? RED[4] : x > cx + 3 ? RED[3] : RED[2]);
-  }
-  // The post, the foot ring.
-  for (let y = 6; y < h - 3; y++) r.set(cx, y, CHROME[1]);
-  for (let x = 2; x <= 10; x++) r.set(x, h - 8, x < 4 || x > 8 ? CHROME[4] : CHROME[2]);
-  for (let x = 1; x < w - 1; x++) { r.set(x, h - 2, x < 5 ? CHROME[2] : CHROME[3]); r.set(x, h - 1, CHROME[5]); }
-  r.set(1, h - 3, CHROME[3]); r.set(w - 2, h - 3, CHROME[4]);
-  return r;
-}
-
-/** The redemption counter under the scoreboard: a laminate top with a chrome edge over a black front, 75 by 16 by 26. */
-export const COUNTER = { w: 75, d: 16, h: 26 };
-export function counter(): Piece {
-  const { w, d, h } = COUNTER;
-  return render({
-    w, d, h,
-    at: (x, y, z) => (z >= h - 3 ? 0 : y < d - 2 && x >= 1 && x < w - 1 ? 1 : -1),
     colour: (m, x, y, z, isTop, e) => {
       if (m === 0) {
-        if (isTop) return e & LIP ? LAMINATE[2] : (y + Math.floor(x / 11)) % 5 === 0 ? LAMINATE[4] : LAMINATE[3];
-        return z === h - 3 ? CHROME[4] : CHROME[2];
+        // The top: the lacquer, deeper, lit along its back where the sign's light catches it, its front edge chrome.
+        if (isTop) return e & LIP ? CHROME[1] : y === 0 ? LACQUER[2] : y === 1 ? LACQUER[3] : LACQUER[4];
+        return z === top ? CHROME[2] : z === top - 1 ? CHROME[4] : CHROME[5];
       }
-      // The front: black board between chrome ends, a stripe of the carpet's confetti inks along it, a kick at its foot.
-      if (x <= 2 || x >= w - 3) return x === 1 ? CHROME[2] : CHROME[4];
-      if (z < 3) return PANEL[5];
-      if (z === 15 || z === 16) return [TEAL[1], PINK[1], YELLOW[1]][Math.floor((x - 3) / 23) % 3];
-      if (z === 17) return PANEL[1];
-      return x % 9 === 0 ? PANEL[4] : PANEL[2];
+      if (m === 7) return PANEL[5];
+      if (m === 2) return x <= 2 || x >= w - 3 ? CYAN.halo : CYAN.tube;
+      if (m === 3) {
+        // The case: its chrome posts and frame, the shelf, the glass lit from inside, the gems on the shelf.
+        if (posts.includes(x)) return x === cx0 ? CHROME[2] : CHROME[3];
+        if (z === cz1) return CHROME[3];
+        if (z === cz0) return CHROME[4];
+        if (z === cz0 + 1) return CHROME[2];
+        const g = gemAt(x, z);
+        if (g >= 0) return g;
+        return CASE[z >= cz1 - 2 ? 0 : z >= cz1 - 5 ? 1 : z >= cz0 + 3 ? 2 : 3];
+      }
+      if (isTop) return LACQUER[2];
+      // The lacquer: lit at its west end, turned away at its east, a line of the tube's glow under it.
+      if (z === top - 4) return CYAN.halo;
+      if (x <= 2) return LACQUER[x === 1 ? 1 : 2];
+      if (x >= w - 3) return LACQUER[x === w - 2 ? 5 : 4];
+      return z === cz0 - 1 ? LACQUER[4] : LACQUER[3];
     },
+    glow: m => m === 2 || m === 3,
   });
 }
 
-/** A paper cup with a lid and straw, left on the counter: 5 by 9. */
-export function cup(): Raster {
-  const r = new Raster(5, 9);
-  r.set(3, 0, RED[1]); r.set(3, 1, RED[1]);
-  for (let x = 0; x < 5; x++) r.set(x, 2, x === 0 ? 0xffffff : 0xdcd6e6);
-  for (let y = 3; y < 9; y++) for (let x = 0; x < 5; x++) {
-    if ((y === 8 && (x === 0 || x === 4))) continue;
-    r.set(x, y, y === 5 || y === 6 ? (x < 2 ? RED[1] : RED[2]) : x < 2 ? 0xf4efe4 : x === 4 ? 0xb9b2c4 : 0xdcd6e6);
-  }
+/** A service bell on the desk: a chrome dome on a black base, its button on top, 7 by 5. */
+export function bell(): Raster {
+  const rows = ['...b...', '..aac..', '.aaccd.', 'aacccdd', 'eeeeeee'];
+  const ink: Record<string, number> = { a: CHROME[0], b: CHROME[3], c: CHROME[2], d: CHROME[4], e: PANEL[4] };
+  const r = new Raster(7, 5);
+  rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') r.set(x, y, ink[ch]); }));
   return r;
-}
-
-/** A metal bin, a cup and a crumpled flyer over its rim; 12 by 17. */
-export function bin(): Piece {
-  const w = 12, d = 10, h = 16, cx = (w - 1) / 2, cy = (d - 1) / 2;
-  return render({
-    w, d, h,
-    at: (x, y, z) => (Math.hypot((x - cx) / (w / 2), (y - cy) / (d / 2)) <= 1 - (1 - z / h) * 0.12 ? (z === h - 1 ? 1 : 0) : -1),
-    colour: (m, x, y, _z, isTop, e) => {
-      if (m === 1 || isTop) {
-        if (x >= 6 && x <= 7 && y >= 2 && y <= 3) return y === 2 ? RED[1] : RED[3];
-        return hash(x, y, 97) < 0.35 ? 0x8f899c : (x + y) % 3 ? 0xb9b3c4 : 0xa29cae;
-      }
-      return x % 3 === 0 ? CHROME[6] : e & EAST ? CHROME[6] : x < cx ? CHROME[4] : CHROME[5];
-    },
-  });
 }
 
 // ---------------------------------------------------------------- the wall's lights
@@ -413,67 +394,4 @@ export function board(): { r: Raster; bulbs: { x: number; y: number }[]; face: R
   for (let y = 6; y <= h - 7; y += 4) { bulbs.push({ x: 2, y }); bulbs.push({ x: w - 3, y }); }
   for (const b of bulbs) r.set(b.x, b.y, 0x8a7a5a);
   return { r, bulbs, face: { x: 5, y: 5, w: w - 10, h: h - 10 } };
-}
-
-/** A duck, plush, on the counter: a prize nobody has won, 9 by 9. */
-export function duck(): Raster {
-  const rows = ['..yyy....', '.yyyyy...', '.yyeyyoo.', '.yyyyyoo.', '..yyy....', '.yyyyyyy.', 'yyyyyyyyw', 'yyyyyyyy.', '.ddddddd.'];
-  const r = new Raster(9, 9), ink: Record<string, number> = { y: 0xffd85a, e: 0x1a1a21, o: 0xff8a3a, w: 0xfff2b0, d: 0xd8a83a };
-  rows.forEach((row, y) => [...row].forEach((c, x) => { if (c !== '.') r.set(x, y, x >= 5 && c === 'y' && y > 4 ? 0xf2c648 : ink[c]); }));
-  return r;
-}
-
-/** A mop bucket on casters, its wringer, the mop standing in it leaning on the wall; left out at closing time. */
-export function mopBucket(): Raster {
-  const w = 16, h = 40, r = new Raster(w, h);
-  // The handle, up from the bucket to the wall, a pixel over every few rows.
-  for (let y = 0; y < 30; y++) r.set(10 - Math.floor(y / 8), y, y < 2 ? 0x2a2a30 : 0xb9a58a);
-  // The bucket: yellow, its rim lit, the wringer's grey box on its back half.
-  for (let y = 26; y < h - 2; y++) for (let x = 1; x < w - 1; x++) {
-    const v = y - 26, rim = v === 0, wring = v < 5 && x >= 6 && x <= 12;
-    if (wring) r.set(x, y - 4, v === 0 ? CHROME[2] : CHROME[4]);
-    r.set(x, y, rim ? 0xfff0a8 : v === 1 ? 0x6e5a2e : x === 1 ? 0xffd966 : x === w - 2 ? 0x9d7a2b : 0xd9ad3f);
-  }
-  // Grey water at the top, the mop's head in it.
-  for (let x = 2; x < 6; x++) r.set(x, 27, 0x7d8a8f);
-  for (const x of [3, 5, 12]) { r.set(x, h - 2, PANEL[4]); r.set(x, h - 1, PANEL[5]); }
-  return r;
-}
-
-/** The bench against the west wall: a plank seat on two legs, a backrest along the wall, 14 deep by 46 long by 13. */
-export const BENCH = { w: 14, d: 46, h: 13, back: 26 };
-export function bench(): Piece {
-  const { w, d, h, back } = BENCH;
-  return render({
-    w, d, h: back,
-    at: (x, y, z) => {
-      if (x <= 2) return z < back && (z >= 10 || y < 3 || y > d - 4) ? 1 : -1;
-      if (z >= h - 3 && z < h) return 0;
-      return z < h - 3 && (y < 3 || y > d - 4) && x >= 4 && x <= w - 2 ? 2 : -1;
-    },
-    colour: (m, x, _y, z, isTop, e) => {
-      if (m === 2) return PANEL[3];
-      if (m === 1) return isTop ? LAMINATE[2] : shade(LAMINATE, 3, false, e);
-      // The seat's planks run along it, a dark seam between each.
-      if (isTop) return x === 7 || x === 11 ? LAMINATE[4] : e & LIP ? LAMINATE[1] : LAMINATE[2];
-      return z === h - 1 ? LAMINATE[2] : LAMINATE[3];
-    },
-  });
-}
-
-/** A laptop left open on the bench, its screen toward the room and lit: our code on it. 15 by 11. */
-export function laptop(): { r: Raster; screen: Rect } {
-  const r = new Raster(15, 11);
-  for (let y = 0; y < 8; y++) for (let x = 1; x < 14; x++) r.set(x, y, x === 1 || x === 13 || y === 0 || y === 7 ? 0x3a3a46 : 0x0d1622);
-  for (let y = 8; y < 11; y++) for (let x = 0; x < 15; x++) r.set(x, y, y === 8 ? 0xb9b3c4 : y === 10 ? 0x5a5664 : x % 2 ? 0x8f899c : 0x77718a);
-  return { r, screen: { x: 2, y: 1, w: 11, h: 6 } };
-}
-
-/** A backpack slumped on the bench, its strap over the side. 12 by 13. */
-export function backpack(): Raster {
-  const rows = ['...aaaaa....', '..abbbbba...', '.abbbbbbba..', '.abbcccbba..', 'abbbcccbbba.', 'abbbbbbbbba.', 'abbddddbbba.', 'abbddddbbbaa', 'abbbbbbbbba.', '.abbbbbbbae.', '.aaaaaaaaa.e', '..........e.', '...........e'];
-  const ink: Record<string, number> = { a: 0x1f3a40, b: 0x2f6066, c: 0x4f8f8a, d: 0x24474d, e: 0x1a1a21 };
-  const r = new Raster(12, 13);
-  rows.forEach((row, y) => [...row].forEach((c, x) => { if (c !== '.') r.set(x, y, ink[c]); }));
-  return r;
 }

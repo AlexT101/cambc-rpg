@@ -354,24 +354,17 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('can', G.can(BLUE), false);
   for (const h of garageHeads()) prop(`head ${h.name}`, h.r, false);
 
-  // The arcade: the hall (no box, so no mirror check), its house outside, the cabinets, the furniture, the sign and the
+  // The arcade: the hall (no box, so no mirror check), its house outside, the cabinets, the desk, the sign and the
   // board.
   const arcade = image(paintArcadeHall().base), aSpots = orphans(arcade);
   out.push({ name: 'arcade', image: arcade, spots: aSpots, checks: { orphans: aSpots.length } });
   const arcadeHouse = paintArcadeHouse().body.image(), ahSpots = orphans(arcadeHouse);
   out.push({ name: 'arcade house', image: arcadeHouse, spots: ahSpots, checks: { orphans: ahSpots.length } });
   for (const u of UPRIGHTS) prop(`cabinet ${u.id}`, A.cabinet({ body: u.body, trim: u.trim, h: u.h, marquee: u.marquee(), ball: u.ball, buttons: u.buttons }).piece.r, false);
-  prop('cocktail table', A.cocktail().piece.r, false);
-  prop('stool', A.stool());
-  prop('counter', A.counter().r, false);
-  prop('arcade bin', A.bin().r, false);
+  prop('arcade desk', A.desk().r, false);
+  prop('arcade bell', A.bell(), false);
   prop('neon', A.neon().on);
   prop('scoreboard', A.board().r);
-  prop('duck', A.duck(), false);
-  prop('mop bucket', A.mopBucket(), false);
-  prop('bench', A.bench().r, false);
-  prop('laptop', A.laptop().r, false);
-  prop('backpack', A.backpack(), false);
   {
     const board = new Board();
     board.show(['CHOOSING SPEC…', '49×39 ROTATIONAL'], 'amber', 0);

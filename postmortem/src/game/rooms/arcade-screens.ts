@@ -49,6 +49,23 @@ export class Screen {
 
 export type Painter = (s: Screen, time: number) => void;
 
+/**
+ * A painter whose picture is a fixed map, `w` by `h`, shown in the middle of a larger screen: the margin round it in
+ * `edge`, as the game's own wall would run on past the view.
+ */
+function inset(p: Painter, w: number, h: number, edge: number): Painter {
+  return (s, time) => {
+    const ox = (s.w - w) >> 1, oy = (s.h - h) >> 1;
+    const set = (x: number, y: number, c: number) => {
+      x = Math.round(x); y = Math.round(y);
+      if (x >= 0 && y >= 0 && x < w && y < h) s.set(ox + x, oy + y, c);
+    };
+    const view = { w, h, set, fill: (c: number) => { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) set(x, y, c); }, flush: () => s.flush() };
+    s.fill(edge);
+    p(view as unknown as Screen, time);
+  };
+}
+
 // ---------------------------------------------------------------- the Deep Mine
 
 /** Down a shaft: its walls scrolling up, ledges with a ladder through each, a miner always going down. */
@@ -234,17 +251,8 @@ const tactics: Painter = (s, time) => {
 };
 
 /** Each game's attract mode, by `MinigameInfo.id`. */
-export const PAINTERS: Record<string, Painter> = { mine, hedge, dash, mirror, tactics };
-
-/** The laptop left open on the bench: code, indented, a line typed now and then, the cursor blinking at its end. */
-export const paintCode: Painter = (s, time) => {
-  const { w, h } = s, typed = Math.floor(time / 2.6);
-  s.fill(0x0d1622);
-  for (let y = 0; y < h; y++) {
-    const n = typed + y, ind = [0, 2, 2, 4, 2, 0][n % 6], len = 2 + Math.floor(hash(n, 0, 51) * (w - 3 - ind));
-    for (let x = 0; x < len; x++) if (hash(x, n, 52) > 0.2) s.set(ind + x, y, hash(n, 1, 53) < 0.25 ? 0xffc27a : x < 2 ? 0x8ab8ff : 0xb9c8e0);
-    if (y === h - 1 && Math.floor(time * 2) % 2 === 0) s.set(Math.min(w - 1, ind + len), y, 0xffffff);
-  }
-  s.flush();
+export const PAINTERS: Record<string, Painter> = {
+  mine, dash, tactics,
+  hedge: inset(hedge, GARDEN[0].length, GARDEN.length, 0x24552f),
+  mirror: inset(mirror, HALL[0].length * 2 + 1, HALL.length, 0x10142a),
 };
-
