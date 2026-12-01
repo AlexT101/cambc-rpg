@@ -44,6 +44,35 @@ The site is a game you explore, not an article. You walk Prism, the champion at 
 - The tab's icon (`public/icon.svg`) is our website's, from pantheonofducks.com.
 - Our teammate's ultra-secret-pantheon-tech is ours to use, except its `sfx/` files: they're Riot Games', so leave them out, and the site needs no Riot fan-content notice.
 
+## Writing the game's words
+
+Players are other competitors. They know the game well, many of them better than any agent writing the text, and they will notice a number that can't be right or a claim that flatters us. Every plaque, NPC line, lab card and banner should hold up when one of them asks "is that really what happened?" Being credible matters more than sounding good. A December 2026 review of all the text found a dozen claims that were wrong, overstated or out of date, and as many sentences no reader could parse. What follows is what that review taught.
+
+**Start from what the game already says.** [GAME-TEXT.md](GAME-TEXT.md) holds every word the game shows (`node scripts/text.mjs` regenerates it from the running game). Read the rooms near what you're writing. Note what they already call things: a gem deposit is a *tribute*, the fight room is the *Combat Arena*. Note which facts are already told somewhere: each fact should have one home. A lab card can cover the same change as an exhibit, but it should say something different about it, not repeat the same sentence and number.
+
+**The voice.** Plaques and exhibits speak as the team: "we", "our bot", short plain sentences, one point per page, a number where it carries the point. NPCs can have personality (Heart of Ruin's dialogue is the model), but what they say still has to be specific to us; a generic RPG greeting adds nothing. Use American spelling and plain idiom. Title Case for buttons, menus and inspect labels; sentence case for dialogue and results. Write it so it reads as people telling you what they found. Avoid the tics of generated prose: a tidy closing line built on a contrast ("The machines did the typing, and the games did the judging"), sentences in threes, punchy fragments. Where a page wants a closing line, a plain statement of the result is stronger.
+
+**Don't garble.** Research notes are written for us, and compressing them sentence by sentence produces text only their author can read. Signs you've done it:
+- **Jargon from our repo:** "the gate", "macro", "Calibration 2", "a Ladder suite", "points" (say "points of win rate"), "SPSA", "AUC", "p < 0.01". Explain each in plain words, or say what it means instead.
+- **Packed clauses:** several facts joined by semicolons and colons ("the altars' make-ups, the camp groups'"). One fact per sentence.
+- **Idioms that don't travel:** "turned half round" meant "rotational symmetry".
+- **Templates:** generated sentences that call a champion "it", or repeat the same words for every case.
+
+Test: would a strong competitor who has never seen our repo understand every sentence on first reading? If not, rewrite it from what it means, not from the note's wording.
+
+**Check every claim against its source, and record the source.** Each string with a fact gets a comment saying where the fact comes from: the CHANGES entry, EXPERIMENTS section, file or commit, with the number quoted. Facts that are the team's own account (things we know but never wrote down) say so in the comment. Then check:
+- **Is it still true?** Research is a log written over weeks, often by one agent at a time. A later entry may revise, revert, rescope or reinterpret an earlier one: the "stale data" lesson on the Prism Statue was reversed by the next experiment; two "scrapped" lab cards had in fact shipped. Search CHANGES for the feature after the entry you're citing, use `git log -S`, and for anything said in the present tense ("we do X"), confirm the final bot ([bots/finals/src](../bots/finals/src)) does it. If it changed, say it in the past tense or say what replaced it.
+- **What exactly does the number measure?** Against which bot or stand-in, at what fuel, over how many games, on which maps, and for which build? Ocean's 69.0% was a build from five days after it went live. "A fifth of the maps" was 20 of 130, a count, not a percent. The fresh-map gate scores 50 plus a paired difference against the reference, which is not a head-to-head win rate, so don't show it as one.
+- **Scope words** ("only", "every", "always", "never", "all", "the") are where overstatement hides. "Mite used crystals to hop walls" happened on one map. "We only attack a Monolith when..." was one added trigger among several. Check each one against the source.
+- **Causes:** give the source's own explanation, or none. Don't add a plausible reason the source doesn't give.
+- **Things the game can't do:** check rules claims against [cambc-rules.yaml](../cambc-rules.yaml). For example, champions can't hand gems to each other.
+
+**Get an independent check.** Once the text is drafted, have a fresh agent check the claims against the sources, giving it the files and sources but not your conclusions. Spot-check what it reports before you change anything: a checker can be wrong too. Most of the errors the December review found were facts the original writer had sourced, but from an older entry than the one that settled them.
+
+**Generated text.** Some sentences are built by code, not written: the fight summaries (`scripts/arena/summary.mjs`, with per-fight overrides in `scripts/arena/summaries.json`), the draft's reasons (`table/why.ts`), and the painter's sign. Fix the generator or add an override, rebuild (`node scripts/arena/build.mjs --repo ..` for the fights), and confirm only the words changed.
+
+**Finish by reading the whole thing.** Regenerate GAME-TEXT.md, read the diff, then read every changed page as a player meets it. Mistakes show up in context that a line-by-line edit misses: a fact told twice, two names for one room, a sentence that contradicts the one next door.
+
 ## Running it
 
 ```sh

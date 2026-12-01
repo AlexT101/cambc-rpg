@@ -33,7 +33,7 @@ A=Marcella 290/1200, a=Ryth 1200/1200
 - octovibers, International qualifiers, upper bracket round 2; 04hourglass (lavender); game 13-04hourglass.repl26a, rounds 240-253 (14)
 - 2v2, wipe; score 13.9 (crowd 4.0, kills 6.0, pressed 3.9)
 - winner: **blue**
-- Two against two: we took both.
+- Two against two: our Heart of Ruin's dash stunned their Ryth and then their Vesper Vale, each just before the kill.
 
 ```
 o.........".....
@@ -105,7 +105,7 @@ a=Vesper Vale 840/1000, b=Cassi 600/600, A=Marcella 1200/1200
 - new team(4), International qualifiers, upper bracket round 5; 04compass (lavender); game 18-04compass.repl26a, rounds 336-350 (15)
 - 2v2, wipe; score 13.6 (crowd 4.0, kills 6.0, favourite -1.1, pressed 4.3, swing 0.3)
 - winner: **blue**
-- Two against two: we took both.
+- Two against two: our Marcella's spell took their Heart of Ruin, and an Elk finished their Marcella after we left her on 10 health.
 
 ```
 ......###.......
@@ -153,7 +153,7 @@ a=Vendetta (20 gems) 1000/1000, A=Cassi 665/665
 - Mite, International qualifiers, upper bracket final; 04spiral_moat (lavender); game 14-04spiral_moat.repl26a, rounds 1550-1570 (21)
 - 3v2, upset, wipe; score 17.3 (crowd 4.0, kills 6.0, underdog 0.1, pressed 6.0, swing 1.2)
 - winner: **red**
-- Two against two: they took both.
+- Two against two: their Vendetta wore down our Marcella, then took Cassi & Issac, while their Heart of Ruin kept 200 gems safe.
 
 ```
 ##.........#....
@@ -273,7 +273,7 @@ a=Marcella 6624/6700, A=Vesper Vale 1800/1800, B=Issac 1742/1860, C=Marcella (8 
 - Intercontinental Fish, International qualifiers, grand final; 04keyhole (lavender); game 4-04keyhole.repl26a, rounds 777-788 (12)
 - 3v2, wipe; score 13.2 (crowd 6.0, kills 6.0, favourite -0.8, pressed 3.1, offset -1.1)
 - winner: **blue**
-- Three against two: we took both.
+- Three against two: our Marcella hit their Vendetta for 1,903, and our Vesper Vale finished Vendetta and then their Heart of Ruin.
 
 ```
 .###............
@@ -321,7 +321,7 @@ A=Cassi (29 gems) 600/600, B=Prism (537 gems) 1350/1350, a=Marcella 4900/4900
 - VeryGood, Upper bracket round 1; 06bubble_wrap (slate); game 5-06bubble_wrap.repl26a, rounds 721-732 (12)
 - 4v2, wipe; score 12.6 (crowd 8.0, kills 6.0, favourite -3.0, pressed 2.4, swing 0.1, offset -0.9)
 - winner: **blue**
-- Four against two: we took both.
+- Four against two: one spell from our Marcella took their Ryth from full health to 33 for Issac to finish, and a second took their Heart of Ruin.
 
 ```
 .....#...#.....#
@@ -369,7 +369,7 @@ A=Cassi 600/600, B=Prism (972 gems) 5718/6160, C=Willow 750/750, a=Marcella (102
 - VeryGood, Upper bracket round 1; 06frying_pan (slate); game 12-06frying_pan.repl26a, rounds 1965-1975 (11)
 - 4v4, stomp, wipe; score 16.0 (crowd 10.0, kills 9.0, favourite -1.9, pressed 0.9, stomp -2.0, swing 0.0)
 - winner: **blue**
-- Four against three: we took all three without a loss.
+- Four against three: after our Cassi's opening stun, our Vesper Vale took their Ryth and Vesper Vale, and our Vendetta took Cassi & Issac.
 
 ```
 oooooooooo......
@@ -393,7 +393,7 @@ a=Ryth (4 gems) 2440/2700, b=Vesper Vale 1000/1000, c=Cassi 488/665, d=Issac 980
 - VeryGood, Upper bracket round 1; 06flanks (barren); game 15-06flanks.repl26a, rounds 271-287 (17)
 - 2v4, outnumbered, upset, wipe; score 29.2 (crowd 8.0, kills 12.0, outnumbered 4.0, underdog 1.7, pressed 3.5)
 - winner: **blue**
-- Two against four: we took all four without a loss.
+- Two against four: our Prism, carrying 767 gems, took all four with three spells while their Vesper Vale kept hitting our Issac.
 
 ```
 .##o......oooooo
@@ -441,7 +441,7 @@ a=Prism (220 gems) 1480/1480, b=Heart of Ruin (68 gems) 1440/1500, A=Cassi (8 ge
 - test4, Lower bracket quarterfinal; 06market_square (barren); game 3-06market_square.repl26a, rounds 447-455 (9)
 - 3v3, wipe; score 13.3 (crowd 6.0, kills 6.0, favourite -0.4, pressed 1.7)
 - winner: **blue**
-- Three against two: we took both.
+- Three against two: their Cassi's stun broke off our Prism's 755-gem tribute, and her next two spells took Cassi & Issac and their Marcella.
 
 ```
 .##....###......
@@ -489,7 +489,7 @@ a=Cassi 600/600, b=Willow 173/800, A=Heart of Ruin (35 gems) 1353/1500
 - test4, Lower bracket quarterfinal; 06shipwreck (snow); game 20-06shipwreck.repl26a, rounds 361-377 (17)
 - 4v2, wipe; score 12.2 (crowd 6.0, kills 6.0, favourite -2.7, pressed 2.6, swing 0.3)
 - winner: **blue**
-- Three against two: we took both.
+- Three against two: our Cassi stunned their Varg for our Ryth to finish, then stunned and finished their Cassi.
 
 ```
 .....##..#....#.
@@ -513,7 +513,7 @@ A=Ryth (18 gems) 970/1300, B=Vesper Vale (4 gems) 986/1500, C=Cassi (14 gems) 60
 - Claudus Maximus, Lower bracket semifinal; 06pinball (slate); game 10-06pinball.repl26a, rounds 723-734 (12)
 - 3v3, stomp, wipe; score 14.7 (crowd 8.0, kills 9.0, pressed 1.0, stomp -1.6, offset -1.7)
 - winner: **blue**
-- Three against three: we took all three without a loss.
+- Three against three: one spell from our Prism hit all three of theirs at once, and our Marcella and Prism finished them.
 
 ```
 ................
@@ -657,7 +657,7 @@ A=Prism (723 gems) 2371/3235, a=Tavi 900/900, b=Heart of Ruin 1100/1100, c=Cassi
 - Mite, Grand final reset; 06crystal_cave (snow); game 12-06crystal_cave.repl26a, rounds 696-701 (6)
 - 2v1, upset, grand-final; score 15.9 (crowd 2.0, kills 3.0, underdog 2.8, pressed 5.7, final 2.5)
 - winner: **blue**
-- Their Vesper Vale alone against two: we took their Vesper Vale.
+- Their Vesper Vale tributed 123 gems and dashed onto our Prism, but our Cassi's stun held her and two spells from Prism brought her down.
 
 ```
 ................
