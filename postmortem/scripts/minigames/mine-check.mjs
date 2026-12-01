@@ -82,7 +82,7 @@ r = await ev(() => {
   const g = window.game;
   descend(); killAll(); tick(0.5); descend();
   const run = st().run, floor = st().floor;
-  g.player.health = { hp: 0.01, trail: 0.01, shield: 0, hitAt: g.time, shieldUntil: 0 };
+  g.player.health = { hp: 0.01, trail: 0.01, shield: 0, hitAt: g.playClock, shieldUntil: 0 };
   g.die('wolf', 'wolf');
   const died = g.dead, overlay = document.querySelector('.mg-overlay')?.innerText ?? '';
   g.restartMinigame(); tick(0.5);

@@ -108,8 +108,11 @@ void main(void) {
  * flicker (round 1), which stretches the shadows it throws as the flame sinks and shrinks them as it leaps.
  */
 export interface FireLight { gx: number; gy: number; power: number; flick: number }
-/** A body in the room: its sprite, feet in world pixels, how far faded in, which way it faces, and whether it fights. */
-export interface LitBody { frame: Frame; x: number; y: number; alpha: number; flip: number; fighter: boolean }
+/**
+ * A body in the room: its sprite, feet in world pixels, how far faded in, which way it faces, and whether it fights;
+ * `key` is the body's own, the same each frame (its sprite), as two bodies of one champion share a frame.
+ */
+export interface LitBody { frame: Frame; x: number; y: number; alpha: number; flip: number; fighter: boolean; key?: object }
 
 export interface Lamp { pool: Sprite; core: Sprite | null }
 
@@ -134,8 +137,8 @@ export class Night {
   private shadowPool: Sprite[] = [];
   private shadowed = 0;
   private soft = new Map<Frame, { texture: Texture; ax: number; ay: number }>();
-  /** Each fighter's shadow as it eases toward where the light puts it, keyed by its frame. */
-  private cast = new Map<Frame, { dx: number; dy: number; stretch: number; alpha: number }>();
+  /** Each fighter's shadow as it eases toward where the light puts it, keyed by its body (`LitBody.key`, else its frame). */
+  private cast = new Map<object, { dx: number; dy: number; stretch: number; alpha: number }>();
   private readonly spellTexture = glowTexture(24, 24, 6, 1.8);
   private readonly ambientData: Uint8ClampedArray;
   private readonly washData: Uint8ClampedArray | null = null;
@@ -363,8 +366,9 @@ export class Night {
         dx: sx / fore, dy: sy / fore,
         stretch: (SHADOW_STRETCH[0] + (SHADOW_STRETCH[1] - SHADOW_STRETCH[0]) * bias) * fore, alpha: SHADOW * (0.3 + 0.7 * bias),
       };
-      let c = this.cast.get(b.frame);
-      if (!c) this.cast.set(b.frame, (c = want));
+      const key = b.key ?? b.frame;
+      let c = this.cast.get(key);
+      if (!c) this.cast.set(key, (c = want));
       else {
         const e = 1 - Math.exp(-dt / SHADOW_EASE);
         c.dx += (want.dx - c.dx) * e; c.dy += (want.dy - c.dy) * e;
@@ -375,6 +379,11 @@ export class Night {
       this.shadow(b, c.dx / n, c.dy / n, c.stretch * (1 + 0.5 * (1 - flick / total)), c.alpha);
     }
     for (let i = this.shadowed; i < this.shadowPool.length; i++) this.shadowPool[i].visible = false;
+    // A body gone (a champion swapped out, a fighter fallen) takes its shadow's easing with it.
+    if (this.cast.size > bodies.length) {
+      const live = new Set(bodies.map(b => b.key ?? b.frame));
+      for (const k of this.cast.keys()) if (!live.has(k)) this.cast.delete(k);
+    }
 
     // Spells light what is round them, faintly and in their own hue: a light along each sprite's length, as wide as
     // it is tall. Matter drawn with them (smoke, rubble, afterimages) gives none, and is lit as the stone is.

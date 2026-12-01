@@ -63,7 +63,7 @@ History: `pm-arcade` was cut from `postmortem` at `3e1190f8`. It merges the five
 - **Leaving:** Escape, an exit tile, T or the Exit Minigame button mid-game shows "Exit Minigame?" with Exit and Keep Playing, unless the game's `atStake()` says nothing would be lost. After `ctx.arcade.win()`, or from the game-over overlay, the player leaves at once. Leaving lands in the arcade, on the tile in front of the game's cabinet, also when the game was entered by URL.
 - **Levels:** `info.levels` says how many levels a game has (1 if unset). `ctx.arcade.level()` is the level to lay out (from 0), read in `start()`. The card's dropdown lists the levels, locked ones dimmed. Level n unlocks once level n − 1 is won this session.
 - **Results:** `ctx.arcade.win(lines)` marks the current level won. After 1.2 s the win overlay shows the lines, with Next Level (if there is one), Replay and Exit. The scoreboard counts each game's levels won this session, in memory. A game without levels (the Deep Mine) reports its own count with `ctx.arcade.progress(n)`.
-- **Clock:** while play is held (an overlay, a menu, dialogue), a game's room isn't updated, and the `time` it gets stops too.
+- **Clock:** while play is held (an overlay, a menu, dialogue), a game's room isn't updated, and the `time` it gets stops too, as does `ctx.playTime()` (Game's play clock, which the champion's cooldowns, stuns and shields also keep); `ctx.time()` runs on, for what only shows.
 - **Keys:** `key(k, repeat)` takes a game's own keys first (R restarts through `ctx.arcade.restart()`; the Mirror Hall's Z undoes).
 - **Room-wide mechanics:** three optional fields run in Game, each used by one game: `step`/`landed` (the Mirror Hall's mirrored walking), `breakables` (the Dash Gauntlet's one-hit clusters and spent dash) and `descent` (the Deep Mine's floors and chasing monsters).
 - **The card:** each game's room file exports `info` (id, title, its one-sentence blurb, its rules, the scoreboard's unit and the number of levels). `minigame/games.ts` lists them in the cabinets' order.
@@ -161,7 +161,6 @@ For most champions, pushing on from floor 5 is a fair bet and from floor 10 a re
 - The bot fights in the open: it doesn't use pillars for cover, which a player can now do, so its numbers are a floor on how far a player gets.
 - Prism gains much more from the mine than anyone else: the run's gems keep adding Focus as she goes deeper (often over 1,000 gems, +1,500 Focus, by floor 20).
 - Willow clears 10 to 15 nearly every time in the bot's runs. Why isn't checked yet.
-- Dying in any minigame clears the gems the champion carried in from outdoors (`Game.die`, shared). Not changed here.
 
 **Scripts** (`scripts/minigames/`, need the dev server, `PORT`, default 5186): `mine-bot.mjs [runs] [champion] [bankAt]` plays runs with a test bot and prints each floor's survivors and, from each altar, the share of runs that pushed on and cleared the next five floors (`TUNE='{...}'` tries other `MINE` values for the session). `mine-check.mjs` checks the rules: the ladder, the shard per floor, the gems kept out of the champion's own, banking bare, death, the shards' stats and blows, the Monster emblem, line of sight, and no healing back.
 
@@ -360,7 +359,7 @@ A mirror puzzle with Cassi and Issac, after the maps' symmetry and "one pick, tw
 | How the new levels were made | Levels 3 and 4 came from a search over structured layouts (a ring of holes, mirrored pillars and holes, the twins out of step), level 5 from carved mazes copied to both halves; each was picked by eye, and preferred where few par-length wins exist and the par line's bumps are straight stops rather than slides. |
 | Moves | Diagonals mirror too. A blocked diagonal slides along the wall, as walking does outdoors. If the two bodies would land on the same tile or swap, neither moves. |
 | Bump | A body a wall stops leans into it and springs back, on whole sprite pixels (6 straight, 4 a side on a diagonal), eased in over the step's first 40% and eased out over the rest, while the other body hops. A slide doesn't bump. A step neither body takes (both stopped, or a collision) shows nothing. |
-| Keys | R restarts and Z undoes, only during play: a fall or a win stands. |
+| Keys | R restarts and Z undoes, only during play and between steps: a fall or a win stands, a step under way included. |
 | Falling | A hole drops both: the room flashes red, and the hole's dark closes over the body that fell (drawn by the room, as Game eases champions' alpha back to 1 while play is held). After a beat, the game-over overlay reads "Fell!". |
 | Result | The strip shows the level and the steps. A win makes both glow gold, then the win overlay reads "Both home in N steps", "On par (P)" in gold or "K over par (P)", and the session's best for the level when this win wasn't it. Par is the solver's fewest steps, found on the level's first win. |
 | Rules | Three lines: which pad is whose (purple for Cassi, orange for Issac: nothing else on screen says so), what a wall does, and Z. |

@@ -165,22 +165,23 @@ export function buildMirror(ctx: RoomContext): RoomScene {
         moving = false;
         if (phase !== 'play') return;
         if (isHole(L, a) || isHole(L, b)) {
-          phase = 'fell'; at = ctx.time();
+          phase = 'fell'; at = ctx.playTime();
           ctx.shake(0.15);
           for (const p of [a, b]) if (isHole(L, p)) hole(swallow, p.x, p.y);
           swallow.alpha = 0;
-        } else if (won(L, a, b)) { phase = 'won'; at = ctx.time(); ctx.arcade.win(result()); }
+        } else if (won(L, a, b)) { phase = 'won'; at = ctx.playTime(); ctx.arcade.win(result()); }
         show();
       },
       key(k, repeat) {
         if (k === 'r') { if (!repeat) ctx.arcade.restart(); return true; }
-        // A fall or a win stands: Z takes back only steps in play.
-        if (k === 'z') { if (phase === 'play') undo(); return true; }
+        // A fall or a win stands: Z takes back only steps in play, and not one under way, which may be a fall.
+        if (k === 'z') { if (phase === 'play' && !moving) undo(); return true; }
         return false;
       },
     },
     update() {
-      const t = ctx.time() - at;
+      // On the play clock, so a fall held under a menu still plays out before its overlay.
+      const t = ctx.playTime() - at;
       if (phase === 'fell') {
         const k = Math.min(1, t / 0.5);
         flash.alpha = 0.35 * (1 - k);

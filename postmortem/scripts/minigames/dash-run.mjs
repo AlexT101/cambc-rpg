@@ -46,7 +46,7 @@ const out = await page.evaluate(async ({ route, LEVEL, DELAY }) => { const log =
     await idle(); await wait(DELAY);
     const c = cluster(x, y);
     while (c.dead) await wait(10); // a cluster broken again waits out its regrowth
-    if (g.time < (g.readyAt.get('attack') ?? 0) && !g.cast(reset, g.tile)) while (g.time < g.readyAt.get('attack')) await wait(2);
+    if (g.playClock < (g.readyAt.get('attack') ?? 0) && !g.cast(reset, g.tile)) while (g.playClock < g.readyAt.get('attack')) await wait(2);
     if (!g.cast(attack, T(x, y))) throw new Error(`hit ${x},${y} failed`);
     while (!c.dead) await wait(2);
   };
@@ -76,9 +76,9 @@ const out = await page.evaluate(async ({ route, LEVEL, DELAY }) => { const log =
     check('wall blocks the straight dash', !g.cast(dash, T(14, 3)) && here().x === 12, JSON.stringify(here()));
     await idle(); await step(12, 4); await idle();
     check('keyed dash round the wall', g.cast(dash, T(14, 4)) && here().x === 14, JSON.stringify(here()));
-    const broke = g.time;
+    const broke = g.playClock;
     while (c0.dead) await wait(20);
-    check('cluster regrows', !!c1, `after about ${(g.time - broke).toFixed(2)} s more`);
+    check('cluster regrows', !!c1, `after about ${(g.playClock - broke).toFixed(2)} s more`);
     await press('r');
     check('R: back on the pad, clock reset', here().x === 2 && here().y === 4 && status().state === 'ready' && status().time === 0);
     check('R: clusters whole, dash spent', g.level.units.every(u => !u.dead) && g.readyAt.get('dash') === Infinity);

@@ -182,7 +182,8 @@ function kill(s: State, i: number) {
   }
 }
 
-function damage(s: State, by: number, i: number, raw: number, spell: boolean) {
+/** `reflected`: thorns' own damage, which no Ren's thorns answer (two Rens would trade them without end). */
+function damage(s: State, by: number, i: number, raw: number, spell: boolean, reflected = false) {
   const t = s.units[i], src = s.units[by];
   if (t.dead || raw <= 0) return;
   const amt = raw * scale(src);
@@ -196,7 +197,7 @@ function damage(s: State, by: number, i: number, raw: number, spell: boolean) {
     if (src.k === 'vendetta' && !src.dead) src.cd = [0, 0];
   }
   // Ren's thorns, even while dying.
-  if (t.k === 'ren' && !src.dead) damage(s, i, by, THORNS * SPECS.ren.focus, true);
+  if (t.k === 'ren' && !src.dead && !reflected) damage(s, i, by, THORNS * SPECS.ren.focus, true, true);
 }
 
 function stun(s: State, i: number) {
@@ -235,10 +236,11 @@ export function dashTiles(b: Board, s: State, i: number): { x: number; y: number
 
 const enemiesOf = (s: State, i: number) => s.units.map((_, j) => j).filter(j => !s.units[j].dead && s.units[j].team !== s.units[i].team);
 
-/** Every action the acting champion may take now (ending the turn aside). */
+/** Every action the acting champion may take now (ending the turn aside): none once it is dead (Ren's thorns can kill it on its own turn). */
 export function legal(b: Board, s: State): Action[] {
   if (s.over || !s.f) return [];
   const i = actor(b, s), u = s.units[i], f = s.f, sp = spec(u), out: Action[] = [];
+  if (u.dead) return [];
   if (f.walk && !f.noWalk) for (const [dx, dy] of DIRS) if (free(b, s, u.x + dx, u.y + dy)) out.push({ t: 'walk', x: u.x + dx, y: u.y + dy });
   if (f.atk) for (const j of enemiesOf(s, i)) if (dist(u, s.units[j]) <= range(u)) out.push({ t: 'atk', u: j });
   if (!f.cast) for (const slot of [0, 1] as const) {

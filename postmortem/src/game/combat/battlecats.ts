@@ -13,7 +13,8 @@ import { DANGER, lineTiles, squareTiles } from './telegraph';
  *   nearest body: a Barrage on its square, and a beam that stuns it, which needs a clear line, so pillars and rubble
  *   are cover. She has no dash: hurt, she walks back to her escort;
  * - Heart of Ruin keeps by her and slams down on whoever comes near, and each slam shakes rock loose from the roof,
- *   which falls on anyone below, its own side too: a falling rock stuns as it lands;
+ *   which falls on anyone below, its own side too: a falling rock hurts the player's bodies, and hurts its own side
+ *   and stuns Prism (Marcella is immune);
  * - Marcella keeps by their altar, and comes for whoever has been mining or hitting Prism a few rounds, as their
  *   altar locks fell on tributes a few rounds in. Her kit is the game's: she walks (she has no dash), her
  *   slash is one body's (twice her Focus, range 4, her feet planted for it), and her attack reset makes her next
@@ -381,7 +382,8 @@ export class BattleCats implements Boss {
     arena.telegraphs.add({
       tiles: [tile], from: time, at: time + seconds, color: DANGER, owner: this.roof,
       onStrike: () => {
-        arena.strike([tile], ROCK, this.ruin);
+        // No one struck it: Ren's passive has no one to answer.
+        arena.strike([tile], ROCK, this.ruin, 0, false);
         for (const f of [this.prism, this.marcella]) if (!f.dead && cheb(f.tile, tile) === 0) arena.hitFoe(f, ROCK_FOE, true);
       },
     });

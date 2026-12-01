@@ -91,8 +91,11 @@ export interface Arena {
   move(foe: Foe, to: Point, seconds: number, dash?: boolean): void;
   /** Puts a foe on a tile with no slide: a leap's landing, a recall's arrival. */
   place(foe: Foe, to: Point): void;
-  /** Strikes the player's bodies on `tiles`, unless dashing: `damage` of a 1000-health champion; returns whether any was hit. */
-  strike(tiles: Point[], damage: number, by: Foe, stun?: number): boolean;
+  /**
+   * Strikes the player's bodies on `tiles`, unless dashing: `damage` of a 1000-health champion; returns whether any was
+   * hit. `thorns` false for a blow `by` didn't strike itself (a falling rock), which Ren's passive doesn't answer.
+   */
+  strike(tiles: Point[], damage: number, by: Foe, stun?: number, thorns?: boolean): boolean;
   /** Hits a body with no chance to dodge. */
   hurt(target: Target, damage: number, by: Foe): void;
   play(effect: Effect, onImpact?: () => void): void;
@@ -122,8 +125,6 @@ export interface Arena {
   loot(from: Point, gems: number, gold: number, to?: Foe | Point): void;
   /** A blow on a foe from its own side's surroundings (falling rock): as the player's would land, stun and all. */
   hitFoe(foe: Foe, damage: number, stun: boolean): void;
-  /** The player loses without a killing blow (a race lost): the death screen, `verb` saying how. */
-  defeat(by: Foe, verb: string): void;
 }
 
 export interface Boss {
@@ -134,8 +135,6 @@ export interface Boss {
   started: boolean;
   /** Won by the player. */
   defeated: boolean;
-  /** Won by the boss, its defeat of the player about to land: the fight can't be left to reset it. */
-  lost?: boolean;
   foes: Foe[];
   /** Whether the player has come close enough to wake it. */
   wakes(player: Point): boolean;

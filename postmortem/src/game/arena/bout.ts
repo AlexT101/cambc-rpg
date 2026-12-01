@@ -58,6 +58,11 @@ interface Actor {
 }
 interface Fig extends Actor {
   f: Fighter; sprite: string; side: Side; tile: Point | null; maxHp: number; want: RoundFrame['end'][string] | null;
+  /**
+   * `want` is a round behind: its fighter has moved in the next round while a blow from the last was still in flight,
+   * so only its health, shield and bag still hold, never its tile or stun, and never health back up.
+   */
+  late: boolean;
   /** Gems carried, as of the last round settled. */
   bag: number;
   /** Its frame's drawn bounds, once looked up. */
@@ -117,7 +122,7 @@ export class Bout {
       const tile = stage.tile(start);
       const fig: Fig = {
         ...this.actor(sprite, frame, TEAM_COLOR[f.side], HEALTH_BAR.championDamageColor, f.hp / f.maxHp),
-        f, sprite, side: f.side, tile, maxHp: f.maxHp, want: null, bag: f.gems, channel: null,
+        f, sprite, side: f.side, tile, maxHp: f.maxHp, want: null, late: false, bag: f.gems, channel: null,
       };
       if (tile) { fig.x = (tile.x + 0.5) * B; fig.y = (tile.y + 0.72) * B; } else fig.shown = fig.show = 0;
       if (host.lift) fig.body.filters = [host.lift];
@@ -281,6 +286,9 @@ export class Bout {
     };
   }
 
+  /** A fighter moves: a round's end still waiting on a blow in flight is a round behind (`late`). */
+  private movesOn(f: Fig) { if (f.want) f.late = true; }
+
   private stunned(f: Fig, on: boolean) {
     if (on && !f.stun && f.alive) f.stun = new StunOrbit(this.fx);
     if (!on && f.stun) { f.stun.destroy(); f.stun = null; }
@@ -293,7 +301,7 @@ export class Bout {
     switch (e.k) {
       case 'move': {
         const f = this.fig(e.a);
-        if (f && f.alive) this.moveTo(f, e.to, STEP);
+        if (f && f.alive) { this.movesOn(f); this.moveTo(f, e.to, STEP); }
         return;
       }
       case 'attack': {
@@ -353,6 +361,7 @@ export class Bout {
         // Beamed home: up and gone.
         const f = this.fig(e.a);
         if (!f) return;
+        this.movesOn(f);
         this.channel(f, null);
         f.show = 0;
         f.tile = null;
@@ -370,6 +379,7 @@ export class Bout {
       case 'teleport_end': {
         const f = this.fig(e.a);
         if (!f || !e.at) return;
+        this.movesOn(f);
         this.channel(f, null);
         const tile = this.stage.tile(e.at);
         f.tile = tile;
@@ -389,6 +399,7 @@ export class Bout {
     const land = this.aim(e);
     // Dashes: a slide leaving afterimages; Heart of Ruin's ends in a slam round where it lands.
     if (e.moved || /dash/i.test(e.ab)) {
+      this.movesOn(f);
       const to = this.stage.tile(e.moved ?? e.to), from = this.feet(f);
       if (to) {
         this.play(dashTrail(fx, f.frame, (to.x + 0.5) * B >= f.x ? 1 : -1, from, { x: to.x, y: to.y + 0.22 }));
@@ -536,14 +547,23 @@ export class Bout {
     for (const f of this.figs) {
       const s = r.end[f.f.id];
       if (!s) continue;
-      if (f.pending > 0) { f.want = s; continue; }
+      if (f.pending > 0) { f.want = s; f.late = false; continue; }
       this.settleFig(f, s);
     }
   }
   private settleFig(f: Fig, s: RoundFrame['end'][string]) {
+    const late = f.late;
     f.want = null;
+    f.late = false;
     if (!f.alive) return;
     if (!s.alive) { if (!f.dying) { f.dying = true; this.deaths.push({ f, gems: 0 }); } return; }
+    if (late) {
+      // Settled after the next round's events began: blows landed since aren't undone, nor the moves made since.
+      f.health.hp = Math.min(f.health.hp, clamp(s.hp / f.maxHp, 0, 1));
+      f.health.shield = Math.min(f.health.shield, Math.max(0, s.shield / f.maxHp));
+      f.bag = s.gems;
+      return;
+    }
     f.health.hp = clamp(s.hp / f.maxHp, 0, 1);
     f.health.shield = Math.max(0, s.shield / f.maxHp);
     f.bag = s.gems;
@@ -667,7 +687,7 @@ export class Bout {
 
   /** The fighters on the set, for the light map's shadows. */
   bodies(): LitBody[] {
-    return this.figs.filter(f => f.shown > 0.05).map(f => ({ frame: f.frame, x: f.x + f.nudge.x, y: f.y + f.nudge.y, alpha: f.shown, flip: f.flip, fighter: true }));
+    return this.figs.filter(f => f.shown > 0.05).map(f => ({ frame: f.frame, x: f.x + f.nudge.x, y: f.y + f.nudge.y, alpha: f.shown, flip: f.flip, fighter: true, key: f.body }));
   }
 
   destroy() {

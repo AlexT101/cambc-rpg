@@ -165,14 +165,12 @@ export class Fish implements Boss {
     const time = arena.time, c = this.cassi;
     if (!this.free(c, time)) return;
     const t = this.nearest(arena, c);
-    // No body in her sight: she moves up on where the crew last saw one.
-    if (!t) { if (this.lastSeen && !this.hideout) this.cassiApproach(arena, this.lastSeen); return; }
-    const d = cheb(c.tile, t.tile);
     // Found: she slips away to another patch.
-    if (!c.hidden && time >= this.ready.relocate && d <= 2) {
+    if (t && !c.hidden && time >= this.ready.relocate && cheb(c.tile, t.tile) <= 2) {
       this.ready.relocate = time + 6;
-      this.hideout = farBush(arena, c.tile, t.tile);
+      this.hideout = farBush(arena, c.tile, t.tile, this.home);
     }
+    // On her way there, whether or not she still sees anyone.
     if (this.hideout && !c.motion && time >= (this.nextStep.get(c) ?? 0)) {
       if (cheb(c.tile, this.hideout) === 0 || !arena.free(this.hideout.x, this.hideout.y)) this.hideout = null;
       else {
@@ -181,6 +179,9 @@ export class Fish implements Boss {
         this.hideout = null;
       }
     }
+    // No body in her sight: she moves up on where the crew last saw one.
+    if (!t) { if (this.lastSeen && !this.hideout) this.cassiApproach(arena, this.lastSeen); return; }
+    const d = cheb(c.tile, t.tile);
     // Both her spells take a body in sight within 4, as the game's unit spells do.
     if (time >= this.ready.wave && d <= SPELL_RANGE && fairStun(t, 0.9)) { this.stunWave(arena, t); return; }
     if (time >= this.ready.blast && d <= SPELL_RANGE) { this.blueBlast(arena, t); return; }
@@ -302,8 +303,8 @@ export class Fish implements Boss {
     if (path.length) arena.telegraphs.add({ tiles: path, from: time, at: time + tell, color: TELL_COLOR, owner: s, tell: true, onStrike: () => {} });
     this.later(s, tell, () => {
       const now = arena.time, n = arena.targets(s).find(b => b.partner === t.partner) ?? this.nearest(arena, s);
-      // The near side of the target, as a dash can't pass through a champion in sight.
-      const land = n && freeAround(arena, n.tile, 1).filter(p => dashable(arena, s.tile, p)).sort((a, b) => cheb(b, s.tile) - cheb(a, s.tile)).pop();
+      // The near side of the target, as a dash can't pass through a champion in sight; none past the tether.
+      const land = n && freeAround(arena, n.tile, 1).filter(p => dashable(arena, s.tile, p) && cheb(p, this.home) <= TETHER).sort((a, b) => cheb(b, s.tile) - cheb(a, s.tile)).pop();
       if (!n || !land) { this.busy.set(s, now + 0.2); return; }
       const tile = { ...n.tile };
       arena.move(s, land, 0.09, true);
@@ -356,8 +357,8 @@ export class Fish implements Boss {
   /** The dash slam: lands beside the target's tile, striking and stunning the square around the landing. */
   private slam(arena: Arena, tile: Point): boolean {
     const time = arena.time, r = this.ruin, windup = 0.95;
-    // The near side of the target, the shortest dash.
-    const land = freeAround(arena, tile, 1).filter(p => dashable(arena, r.tile, p)).sort((a, b) => cheb(b, r.tile) - cheb(a, r.tile)).pop()
+    // The near side of the target, the shortest dash; none past the tether.
+    const land = freeAround(arena, tile, 1).filter(p => dashable(arena, r.tile, p) && cheb(p, this.home) <= TETHER).sort((a, b) => cheb(b, r.tile) - cheb(a, r.tile)).pop()
       ?? (cheb(r.tile, tile) === 1 ? r.tile : null);
     if (!land) return false;
     this.ready.slam = this.slamBack = time + 6.5;
@@ -464,10 +465,10 @@ function nearestBush(arena: Arena, p: Point): Point | null {
   return null;
 }
 
-/** A free bush tile in another cluster, 4 to 8 tiles off, away from the player. */
-function farBush(arena: Arena, from: Point, player: Point): Point | null {
+/** A free bush tile in another cluster, 4 to 8 tiles off, away from the player, and within the crew's tether of home. */
+function farBush(arena: Arena, from: Point, player: Point, home: Point): Point | null {
   const mine = bushCluster(arena.world, from);
-  const options = freeAround(arena, from, 8).filter(q => arena.world.isBush(q.x, q.y) && bushCluster(arena.world, q) !== mine && cheb(q, from) >= 4 && cheb(q, player) > cheb(from, player));
+  const options = freeAround(arena, from, 8).filter(q => arena.world.isBush(q.x, q.y) && bushCluster(arena.world, q) !== mine && cheb(q, from) >= 4 && cheb(q, player) > cheb(from, player) && cheb(q, home) <= TETHER);
   return pickOne(options) ?? null;
 }
 

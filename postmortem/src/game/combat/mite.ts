@@ -110,7 +110,7 @@ export class Mite implements Boss {
       case 'retreat': return;
       case 'capture': {
         const g = this.gold;
-        if (!g || g.dead) { m.channel = null; this.state = 'fight'; return; }
+        if (!g || g.dead) { m.channel = null; this.state = 'fight'; this.busyUntil = time; return; }
         if (time >= m.channel!.until) {
           m.channel = null;
           this.takeGold(arena);
@@ -140,6 +140,8 @@ export class Mite implements Boss {
       if (cheb(m.tile, g) <= 1) {
         this.state = 'capture';
         m.channel = { from: time, until: time + CAPTURE, color: 0xffd56a };
+        // Busy for the hold: no feather laid as it starts.
+        this.busyUntil = m.channel.until;
         return true;
       }
     }
@@ -309,7 +311,13 @@ export class Mite implements Boss {
   private dropGold(arena: Arena, target: Target) {
     const m = this.mite;
     const spots = freeAround(arena, m.tile, 9).filter(p => cheb(p, m.tile) >= 5 && cheb(p, target.tile) >= 3 && freeAround(arena, p, 1).length >= 6);
-    const at = pickOne(spots);
+    // One Mite can walk to, where any is, tried in a random order: one cut off would only lie there.
+    let at: Point | undefined;
+    for (const pool = [...spots]; pool.length && !at;) {
+      const p = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+      if (stepToward(arena, m.tile, p, 1)) at = p;
+    }
+    at ??= pickOne(spots);
     if (at) this.gold = arena.spawn('gold-cluster', at, 1, 'prop');
   }
 
@@ -329,7 +337,7 @@ export class Mite implements Boss {
       if (foe.hp <= 0) {
         arena.remove(foe);
         this.gold = null;
-        if (this.state === 'capture') { this.mite.channel = null; this.state = 'fight'; }
+        if (this.state === 'capture') { this.mite.channel = null; this.state = 'fight'; this.busyUntil = time; }
         arena.heal(0.15);
         arena.crowd('cheer');
       }

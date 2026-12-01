@@ -40,7 +40,8 @@ const swayBit = {
         float wave = sin(uSway.x - p.w);
         float gust = wave > 0.0 ? 1.0 + 2.2 * pow(wave, 4.0) : 1.0;
         float skew = p.y * gust * sin((phase + uSway.y * p.z) * 6.283185307179586) + 0.03 * (gust - 1.0);
-        // As Pixi's skew.x leans a sprite about its anchor: x by sin, y by cos of the skew, times the height above it.
+        // As Pixi's skew.x leans a sprite about its anchor: x by sin, y by cos of the skew, times the height above it
+        // (negative, above the root, so a positive skew leans the tip left, as on the CPU).
         float h = position.y - p.x;
         position = vec2(position.x + sin(skew) * h, p.x + cos(skew) * h);
       }

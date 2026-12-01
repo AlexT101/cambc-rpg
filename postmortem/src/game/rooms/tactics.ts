@@ -166,7 +166,7 @@ export function buildTactics(ctx: RoomContext): RoomScene {
     mode = null;
     if (!s.over && s.units[actor(b, s)].team === 1) {
       const t = aiTurn(b, s);
-      playing = { acts: [...t.acts], at: ctx.time() + BEAT };
+      playing = { acts: [...t.acts], at: ctx.playTime() + BEAT };
       if (!t.acts.length) say(`${name(actor(b, s))} waits`);
     }
     show();
@@ -179,7 +179,8 @@ export function buildTactics(ctx: RoomContext): RoomScene {
     touched = true;
     narrate(from, a, s.ev);
     mode = null;
-    if (s.over) next();
+    // A champion killed on its own turn (by Ren's thorns) can do no more: its turn ends.
+    if (s.over || s.units[actor(b, s)].dead) next();
     show();
     return true;
   };
@@ -193,7 +194,7 @@ export function buildTactics(ctx: RoomContext): RoomScene {
     for (const [i, u] of s.units.entries()) { const p = centre(u.x, u.y); Object.assign(bodies[i], { x: p.x, y: p.y, alpha: u.dead ? 0 : 1 }); }
     banner.set(null);
     // The enemy may move first.
-    if (s.units[actor(b, s)].team === 1) { const t = aiTurn(b, s); playing = { acts: [...t.acts], at: ctx.time() + BEAT }; }
+    if (s.units[actor(b, s)].team === 1) { const t = aiTurn(b, s); playing = { acts: [...t.acts], at: ctx.playTime() + BEAT }; }
     show();
   };
 
@@ -414,15 +415,15 @@ export function buildTactics(ctx: RoomContext): RoomScene {
     update({ dt }) {
       if (active && !engaged) { engaged = true; ctx.engage(true); }
       // The enemy's turn: an action a beat.
-      if (playing && ctx.time() >= playing.at) {
+      if (playing && ctx.playTime() >= playing.at) {
         const a = playing.acts.shift();
         if (a) {
           const from = s;
           s = apply(b, s, a);
           narrate(from, a, s.ev);
-          playing.at = ctx.time() + BEAT;
+          playing.at = ctx.playTime() + BEAT;
         }
-        if (!a || s.over) { playing = null; next(); }
+        if (!a || s.over || s.units[actor(b, s)].dead) { playing = null; next(); }
         else show();
       }
       for (const [i, u] of s.units.entries()) {

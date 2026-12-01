@@ -45,12 +45,14 @@ export interface RoomContext {
   /** Over the sprites, under the health bars: what lights or darkens the whole room. */
   over: Container;
   renderer: Renderer;
-  /** The game's clock, in seconds. */
+  /** The game's clock, in seconds: it runs on while play is held, for what only shows. */
   time(): number;
+  /** The play clock, in seconds: the game's, stopped while play is held (a menu, dialogue, an overlay, death). */
+  playTime(): number;
   /** The fight's clock, in seconds, which a boss's warnings keep: it stops while play is held (a menu, dialogue, death). */
   fightTime(): number;
   /** The level's creatures and props: their sprite, feet in world pixels, how far faded in, facing (±1), and whether it fights. */
-  bodies(): { sprite: string; frame: Frame; x: number; y: number; alpha: number; flip: number; fighter: boolean }[];
+  bodies(): { sprite: string; frame: Frame; x: number; y: number; alpha: number; flip: number; fighter: boolean; key: object }[];
   /** Whether one of the player's bodies stands on a tile. */
   blocked(x: number, y: number): boolean;
   /** Camera kick, in tiles. */

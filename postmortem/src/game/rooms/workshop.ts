@@ -295,9 +295,14 @@ export function buildWorkshop(ctx: RoomContext): RoomScene {
     const me = ++token;
     failed = false;
     run = { token: me, family, painting: null, palette: Math.floor(Math.random() * PALETTES.length), index: 0, phase: 'wait', since: time, speed: 1, canvas: null };
-    painter.commission(family).then(p => { if (run?.token === me) run.painting = p; }, err => {
+    const fail = () => { if (run?.token === me) { run = null; failed = true; board.show(['PAINTER FAILED', ''], 'red', ctx.time()); } };
+    painter.commission(family).then(p => {
+      // A painting with no attempt the easel shows has nothing to put on it: as a failure.
+      if (!p.tries.length) { console.error('workshop: the painter sent no attempts', p.preset, p.seed); fail(); return; }
+      if (run?.token === me) run.painting = p;
+    }, err => {
       console.error('workshop: the painter failed', err);
-      if (run?.token === me) { run = null; failed = true; board.show(['PAINTER FAILED', ''], 'red', ctx.time()); }
+      fail();
     });
   };
 

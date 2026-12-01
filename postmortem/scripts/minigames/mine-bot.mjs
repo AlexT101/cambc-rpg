@@ -99,7 +99,7 @@ const out = await page.evaluate(async ({ runs, champ, bankAt, tune }) => {
       const t = (mons.find(m => reachOf(m.entity)(g.tile) || bfsStep(g.tile, reachOf(m.entity))) ?? mons[0]).entity;
       const d = cheb(t, g.tile);
       for (const a of abilities) {
-        if (g.time < (g.readyAt.get(a.id) ?? 0) || a.kind === 'dash') continue;
+        if (g.playClock < (g.readyAt.get(a.id) ?? 0) || a.kind === 'dash') continue;
         if (a.kind === 'self') { if (hp < 0.7 || a.resets) g.trigger(a, g.tile); continue; }
         if (d <= a.range) g.trigger(a, { x: t.x, y: t.y });
       }

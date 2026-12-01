@@ -391,7 +391,7 @@ export function buildArena(ctx: RoomContext): RoomScene {
   const tally: Tally = { won: 0, placed: 0 };
   drawTally(tally);
   let state: State = 'idle', engaged = false, bet: Side | null = null, won = false, overAt = -1;
-  type Fight = { moment: Moment; stage: StageSet | null; bout: Bout | null; struck?: boolean };
+  type Fight = { moment: Moment; stage: StageSet | null; bout: Bout | null; struck?: boolean; failed?: boolean };
   /**
    * The fight on the set now; the one going up next, once the spots are down and it is built; and one built ahead
    * while a result shows.
@@ -405,10 +405,16 @@ export function buildArena(ctx: RoomContext): RoomScene {
     shake: (a: number) => ctx.shake(a), cheer: () => scene.cheer!(), roar: () => scene.roar!(),
   };
 
+  /** Sets that failed to build in a row: the book passes over each to the next fight, a few times at most. */
+  let failures = 0;
   const prepare = (moment: Moment) => {
     const f: Fight = { moment, stage: null, bout: null };
     // A fight struck before its set is built gives the set back as it arrives.
-    buildStage(moment, atlases).then(s => { if (f.struck) s.destroy(); else f.stage = s; }).catch(e => console.error('fight pit: set failed', moment.id, e));
+    buildStage(moment, atlases).then(s => { failures = 0; if (f.struck) s.destroy(); else f.stage = s; }).catch(e => {
+      console.error('fight pit: set failed', moment.id, e);
+      failures++;
+      f.failed = true;
+    });
     return f;
   };
   /** Puts a fight's set on the floor and its fighters on their marks, once built; the spots come up on it. */
@@ -531,6 +537,16 @@ export function buildArena(ctx: RoomContext): RoomScene {
     roar() { roarAt = ctx.time(); cheerAt = roarAt; ctx.shake(0.05); },
     update({ dt, time, view }) {
       // ------------------------------------------------ the show
+      // A set that failed to build is passed over: the next fight goes up in its place, rather than the pit staying dark.
+      if (failures <= 5) {
+        if (swap?.failed) {
+          swap = prepare(deck.next());
+          // A bet on the fight that failed is refunded, and the card shows the fight put up in its place.
+          if (state === 'fight') { tally.placed--; bet = null; startWhenUp = false; state = engaged ? 'card' : 'idle'; }
+          if (engaged) show();
+        }
+        if (upcoming?.failed) upcoming = prepare(deck.next());
+      }
       // A set is struck in the dark, and the next put up once it is built.
       if (swap && swap.stage && spots <= 0.02) {
         if (current) strike(current);

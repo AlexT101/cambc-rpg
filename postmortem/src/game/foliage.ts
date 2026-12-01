@@ -334,9 +334,11 @@ export class Foliage {
     if (near > 0 || b.push !== 0) {
       b.push += (near - b.push) * k;
       if (near > 0) b.pushDir = dx >= 0 ? 1 : -1;
-      skew += b.push * 0.55 * b.pushDir;
+      // Away from the player: a blade to its right leans right.
+      skew -= b.push * 0.55 * b.pushDir;
     }
-    // Positive skew.x moves the tip right (anchor at the root).
+    // Positive skew.x moves the tip left (anchor at the root): Pixi's skew puts sin(skew.x) times the height above
+    // the anchor on x, and above the anchor is negative y.
     b.sprite.skew.x = skew;
     // Bushes thin out round a champion inside them, like the visualiser's bush windows; a tuft stays at 1.
     if (b.inBush) b.sprite.alpha = 1 - 0.6 * b.push;
