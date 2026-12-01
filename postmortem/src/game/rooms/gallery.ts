@@ -364,6 +364,100 @@ export function hourglassFrames(n = 3): Raster[] {
   });
 }
 
+/** A manual's leaves, lit to their edges, and its ink. */
+const LEAVES = [0xf6edd2, 0xe8dcba, 0xd2c39c], INK = 0x7d6c52;
+
+/**
+ * The rules manual, 18 by 16: spiral-bound in our blue, propped open on a bronze stand, its leaves ruled as YAML (keys
+ * in blue, indented values in ink), two dividers' tabs out of its east edge. Anchored at its stand's foot (8, 15).
+ */
+export function manual(): Raster {
+  const r = new Raster(18, 16);
+  // The cover, a pixel round the leaves: lit to the west, shadowed east and under.
+  for (let y = 0; y <= 9; y++) for (let x = 0; x <= 16; x++)
+    r.set(x, y, y === 9 ? BLUE[5] : x === 0 ? BLUE[2] : x === 16 ? BLUE[4] : y === 0 ? BLUE[2] : BLUE[3]);
+  // The leaves, the west page lit and the east one turned a little from the light, their edges along the foot.
+  for (let y = 1; y <= 8; y++) for (let x = 1; x <= 15; x++) if (x !== 8) r.set(x, y, y === 8 ? LEAVES[2] : x < 8 ? LEAVES[0] : LEAVES[1]);
+  // The spiral: three wire loops two rows deep, the gutter dark between them.
+  for (let y = 1; y <= 8; y++) {
+    if (y % 3) { r.set(7, y, MARBLE[3]); r.set(8, y, MARBLE[0]); r.set(9, y, MARBLE[4]); } else r.set(8, y, DARK[1]);
+  }
+  // Lines of YAML: [row, key from, key to, value to] on each page.
+  for (const [y, k0, k1, v1] of [[2, 2, 4, 6], [4, 3, 4, 6], [6, 3, 5, 5], [2, 10, 12, 14], [4, 11, 12, 14], [6, 10, 11, 13]]) {
+    for (let x = k0; x <= v1; x++) r.set(x, y, x <= k1 ? BLUE[3] : INK);
+  }
+  // Dividers' tabs out of the east edge.
+  for (const [y0, c] of [[1, TERRA], [4, GOLD]] as const) for (let y = y0; y <= y0 + 1; y++) r.set(17, y, c[2]);
+  // The stand: a ledge under the book, a stem, a foot.
+  for (let x = 0; x <= 16; x++) r.set(x, 10, BRONZE[1]);
+  for (let x = 1; x <= 15; x++) r.set(x, 11, BRONZE[3]);
+  for (let y = 12; y <= 13; y++) { r.set(7, y, BRONZE[2]); r.set(8, y, BRONZE[3]); r.set(9, y, BRONZE[4]); }
+  for (let x = 4; x <= 12; x++) { r.set(x, 14, BRONZE[2]); r.set(x, 15, BRONZE[5]); }
+  return r;
+}
+
+/**
+ * A sword and an axe crossed over a round shield, a trophy of arms on a post and base, 25 by 27. The shield is our blue
+ * in a gilt rim, lit from the north-west. The sword runs up to the north-east, in front: a gilt pommel, a leather grip,
+ * a gilt guard, a blade lit along its west edge. The axe runs up to the north-west behind it, its haft lit on its
+ * east side, its bearded blade facing out to the south-west with a honed edge, a spike behind. Both are outlined dark,
+ * as the characters are, and the sword darkens the axe where it crosses it. Anchored at its base's middle (12, 26).
+ */
+export function weaponTrophy(): Raster {
+  const w = 25, h = 27, r = new Raster(w, h);
+  // The stand: a post down from behind the shield to a moulded base.
+  for (let y = 19; y <= 23; y++) { r.set(11, y, BRONZE[1]); r.set(12, y, BRONZE[2]); r.set(13, y, BRONZE[4]); }
+  for (let x = 7; x <= 17; x++) { r.set(x, 24, BRONZE[1]); r.set(x, 25, BRONZE[3]); }
+  for (let x = 6; x <= 18; x++) r.set(x, 26, BRONZE[5]);
+  // The shield.
+  const cx = 12.5, cy = 13.5, rad = 7.3;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const dx = x + 0.5 - cx, dy = y + 0.5 - cy, d = Math.hypot(dx, dy);
+    if (d > rad) continue;
+    const lit = (dx + dy) / rad;
+    if (d > rad - 1.3) r.set(x, y, lit < -0.35 ? GOLD[1] : lit < 0.45 ? GOLD[2] : GOLD[3]);
+    else r.set(x, y, lit < -0.45 ? BLUE[1] : lit < 0.35 ? BLUE[2] : BLUE[3]);
+  }
+  // The axe, along x - y = -1 (C) from its head at the top-left (D = x + y small) to its butt.
+  const axe = new Set<number>(), sword = new Set<number>();
+  const put = (set: Set<number>, x: number, y: number, c: number) => { if (x >= 0 && y >= 0 && x < w && y < h) { r.set(x, y, c); set.add(y * w + x); } };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const C = x - y, D = x + y;
+    // The haft, its butt capped.
+    if ((C === -1 || C === 0) && D >= 9 && D <= 41) put(axe, x, y, D >= 39 ? SLATE[3] : C === 0 ? BRONZE[1] : BRONZE[3]);
+    // The head's socket round the haft's top.
+    if (C >= -1 && C <= 0 && D >= 7 && D <= 9) put(axe, x, y, SLATE[2]);
+    // The blade, flaring from its neck at the haft to its edge.
+    if (C <= -2 && C >= -8) {
+      const k = (-2 - C) * 0.7, lo = 11 - k, hi = 15 + k;
+      if (D >= lo && D <= hi) put(axe, x, y, C <= -7 ? MARBLE[0] : D <= lo + 1 ? SLATE[1] : D >= hi - 1 ? SLATE[3] : SLATE[2]);
+    }
+    // The spike behind.
+    if ((C >= 1 && C <= 2 && D >= 12 && D <= 14) || (C === 3 && D === 13)) put(axe, x, y, C === 1 ? SLATE[2] : SLATE[3]);
+  }
+  // The sword, along x + y = 25 (S) from its pommel at the bottom-left (A = x - y small) to its point.
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const S = x + y, A = x - y;
+    if (A >= -7 && A <= 15 && S >= 24 && S <= 26) put(sword, x, y, S === 24 ? MARBLE[0] : S === 25 ? SLATE[0] : SLATE[3]);
+    if (A === 16 && (S === 24 || S === 26)) put(sword, x, y, S === 24 ? MARBLE[0] : SLATE[2]);
+    if (A === 17 && S === 25) put(sword, x, y, MARBLE[1]);
+    if ((A === -8 || A === -9) && S >= 21 && S <= 29) put(sword, x, y, A === -8 ? GOLD[1] : GOLD[3]);
+    if (A >= -15 && A <= -10 && S >= 24 && S <= 26) put(sword, x, y, (A + (S === 26 ? 1 : 0)) % 2 ? TERRA[4] : TERRA[3]);
+    if (A >= -18 && A <= -16 && S >= 23 && S <= 27) put(sword, x, y, S <= 24 ? GOLD[1] : GOLD[2]);
+  }
+  // Outlines: round both weapons where nothing of theirs is, and on the axe where the sword lies over it.
+  const near = (set: Set<number>, x: number, y: number) =>
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([u, v]) => x + u >= 0 && x + u < w && y + v >= 0 && y + v < h && set.has((y + v) * w + x + u));
+  const dark: [number, number][] = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (sword.has(i)) continue;
+    if (axe.has(i) ? near(sword, x, y) : near(sword, x, y) || near(axe, x, y)) dark.push([x, y]);
+  }
+  for (const [x, y] of dark) r.set(x, y, DARK[1]);
+  return r;
+}
+
 /** The curator's desk, 45 by 23, a marble top over panelled wood with a ledger open on it; anchored at (22, 22). */
 export function desk(): Raster {
   const w = 45, top = 9, front = 14, r = new Raster(w, top + front);

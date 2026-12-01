@@ -265,6 +265,26 @@ export function radio(): Radio {
   return { r, meter, digits, tx, glow };
 }
 
+/**
+ * The radio's transceiver alone, for the museum: cut from `radio` (its box, 30 by 16), its meter's needle drawn in at
+ * rest, a telescopic whip up from its top's east end, 30 by 27. `tx`: its lamp, by place.
+ */
+export function transceiver(): { r: Raster; tx: { x: number; y: number } } {
+  const src = radio(), up = 11, r = new Raster(30, 16 + up);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 30; x++) {
+    const c = src.r.get(x + 2, y + 1);
+    if (c >= 0) r.set(x, y + up, c);
+  }
+  const m = src.meter, mx = m.x - 2, my = m.y - 1 + up;
+  r.set(mx + 4, my + 3, DARK[1]);
+  r.set(mx + 5, my + 2, DARK[1]);
+  // The whip: a mount on the top, three sections thinning upward, a ball at its tip.
+  r.set(25, up + 1, CHROME[3]); r.set(26, up + 1, CHROME[4]);
+  for (let y = 1; y <= up; y++) r.set(25, y, y > 7 ? CHROME[2] : y > 3 ? CHROME[1] : CHROME[0]);
+  r.set(25, 0, CHROME[0]);
+  return { r, tx: { x: src.tx.x - 2, y: src.tx.y - 1 + up } };
+}
+
 /** A desk microphone on its stand, the old lollipop kind: a chrome disc on a stem, a cord. 9 by 18. */
 export function microphone(): Raster {
   const r = new Raster(11, 18);

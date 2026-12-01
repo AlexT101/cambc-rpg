@@ -1,6 +1,7 @@
-import { Container, Rectangle, Sprite, Texture } from 'pixi.js';
+import { Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
 import type { Frame } from '../atlas';
 import { Body, contentBounds } from '../breath';
+import { channelRing } from '../combat/visuals';
 import { B } from '../foliage';
 import { facets, glintFrames } from '../fx/glints';
 import { bayer, FOOT_OFFSET, footSize, footTexture, glowTexture, pixelTexture, setPixel } from '../fx/pixel';
@@ -9,9 +10,10 @@ import { canvasTexture, Raster } from '../pixelart';
 import { Tile, World, type Entity } from '../world';
 import type { RoomContext, RoomScene } from './index';
 import {
-  BAYS, bench, cloche, column, cushion, desk, DOOR_TOP, FACADE, frame, H, hourglassFrames, NORTH_FACE, P, paintFacade, paintGallery, planter, plinth,
-  rope, SILL_FACE, stanchion, W,
+  BAYS, bench, cloche, column, cushion, desk, DOOR_TOP, FACADE, frame, H, hourglassFrames, manual, NORTH_FACE, P, paintFacade, paintGallery, planter, plinth,
+  rope, SILL_FACE, stanchion, W, weaponTrophy,
 } from './gallery';
+import { transceiver } from './garage-props';
 import { banner, middle, placeX, statue } from './props';
 import { BRONZE, MARBLE, TERRA } from './amphitheatre';
 import { packTextures } from '../sheet';
@@ -25,21 +27,41 @@ import { packTextures } from '../sheet';
 /** World pixels an art pixel; a character pixel. */
 const PX = B / P, CPX = B / 40;
 
-/** What stands on a plinth: a character sprite, an item under glass, a statue recast in bronze, or our own art. */
+/**
+ * What stands on a plinth: a character sprite, an item under glass, a statue recast in bronze, our own art, a champion
+ * starting a recall and cancelling it, or the garage's radio.
+ */
 type Show =
   | { kind: 'sprite'; name: string; low?: boolean }
   | { kind: 'item'; row: number; column: number }
   | { kind: 'statue'; name: string }
-  | { kind: 'altar' } | { kind: 'hourglass' } | { kind: 'ghost' };
+  | { kind: 'recall'; name: string }
+  | { kind: 'altar' } | { kind: 'hourglass' } | { kind: 'ghost' } | { kind: 'manual' } | { kind: 'weapons' } | { kind: 'radio' };
 
 interface Exhibit { x: number; y: number; label: string; show: Show; lines: string[] }
 
+/** The recall's loop, seconds: it starts, its clock lights one turn end of five, it is cancelled, and it rests. */
+const RECALL_LOOP = { start: 0.6, tick: 0.7, cancel: 2.6, fade: 0.25, period: 4.2 };
+/** Its clock, sized to sit on a plinth's top (23 by 11). */
+const RECALL_RING = { w: 20, h: 10 };
+/** The radio's TX lamp, a step every 0.14 s: lit on each 1, a short call and then a pause. */
+const TX_KEYING = '1010111011100000000000000000';
+
 /**
- * The exhibits, a tour from the door: the first row about the economy and the clock, the second about risk, the dais
- * about the draft, the altar and the rival we feared. Every number is from research/CHANGES.md and EXPERIMENTS.md, but
- * the hourglass's finals count: our "Turn rollover" turns in replays/finals/ (603 of 686,031 champion turns over our 168
- * games, 97 of them in the 42 against Claudus Maximus); the fuel passes with GPT-6 Astra and Fish's OCaml finding are the
- * team's own account. The altar's floor is CHANGES 458, then 508.
+ * The exhibits, a tour from the door: two rows of six, the first about the economy and the clock, the second about
+ * risk, and the dais about the draft, the altar and the rival we feared. Every number is from research/CHANGES.md and
+ * EXPERIMENTS.md, but the hourglass's finals count: our "Turn rollover" turns in replays/finals/ (603 of 686,031
+ * champion turns over our 168 games, 97 of them in the 42 against Claudus Maximus); the fuel passes with GPT-6 Astra
+ * and Fish's OCaml finding are the team's own account. The altar's floor is CHANGES 458, then 508. The rules manual's
+ * token and coverage counts are the team's own; its example is cambc-rules.yaml's `fuel.end_turn`, found by
+ * tools/probes' `probe-endturn-fuel` and in no doc. The recall: cambc-rules.yaml's `recall.channel`; the feint, CHANGES
+ * 252 and 440 (Fish and Mite feint too); the ~90% of rounds it showed in self-play, EXPERIMENTS' lessons. The radio:
+ * cambc-rules.yaml's `rounds.team_order`, `vision.visible_champions` and `memory.shared`; CHANGES 141 (the claim and
+ * support intents in a 16-bit payload under an order-preserving rank) and the chase bit (bit 11, "Rosters count a
+ * chasing ally from 7 tiles in place of 4"); Fish's low 20 bits, EXPERIMENTS "The priority's low 20 bits" (244 live
+ * games). The sword and axe: `rounds.champion_order`; CHANGES 293 (idle allies nearer an enemy act later: ~52.0% of
+ * 27,308, the reverse 44.4%) and 464 (Fish's contact order: two turns in a row across the round boundary; 52.9% of
+ * 40,960 is on Fish's memento); its fit with our Prism is the team's own account.
  */
 const EXHIBITS: Exhibit[] = [
   {
@@ -72,6 +94,25 @@ const EXHIBITS: Exhibit[] = [
     ],
   },
   {
+    x: 5, y: 14, label: 'Rules manual', show: { kind: 'manual' },
+    lines: [
+      'On the first day we wrote one file with every rule of the game and every engine behavior we could find.',
+      'Whenever an AI agent wasn\'t sure how something worked, it tested the engine and wrote the answer into the file.',
+      'Some answers weren\'t in any doc. Ending a turn costs fuel too: end one with under 40 left and you lose your next turn as well.',
+      'Every agent read the file at the start of every session. It used 34% fewer tokens than the organizers\' rules for LLMs, and held 32% more.',
+    ],
+  },
+  {
+    x: 15, y: 14, label: 'Radio', show: { kind: 'radio' },
+    lines: [
+      'Each champion sets a priority: any whole number, readable by every champion that can see it. Within a team, higher acts first.',
+      'The game gives a team only 8 bytes of shared memory, so priority became our second channel.',
+      'Only the order between allies matters, so we kept the top bits for the turn order and packed a 16-bit message into the bottom: the camp a champion had claimed, and whether it was coming to help.',
+      'Later a chase flag joined it, so allies counted a chasing champion into their fight from 7 tiles away instead of 4.',
+      'Intercontinental Fish did it too. We decoded their bottom 20 bits from 244 games: masked to look random, they named a shared target, where it stood, its health and its cooldowns.',
+    ],
+  },
+  {
     x: 17, y: 14, label: 'Ward', show: { kind: 'item', row: 7, column: 0 },
     lines: [
       'Our draft plans our wards before the game starts: one tile for each camp group and altar.',
@@ -94,6 +135,26 @@ const EXHIBITS: Exhibit[] = [
       '200 gems and 20,000 health. On maps with one, the top teams captured it in more than half their games. We managed 17%.',
       'Now we only attack a Monolith when the team can clear it within 20 rounds. Our captures went from 121 to 208.',
       'If one is in reach of our spawn, we attack it from there and heal at the end of every turn. On one test map it fell in about 660 rounds instead of 1,400.',
+    ],
+  },
+  {
+    x: 5, y: 10, label: 'Sword and axe', show: { kind: 'weapons' },
+    lines: [
+      'Within a team, higher priority acts first, and the two teams take turns one champion at a time.',
+      'Before a fight, acting first only hands the enemy the reply. So our champions nearest an enemy took the latest turns.',
+      'That won 52.0% of 27,308 games. The reverse, nearest first, won 44.4%.',
+      'Once an enemy was in reach, we switched: take the last turn of one round, then raise priority for the first turn of the next. Two turns in a row, with no reply in between. We learned that from Intercontinental Fish.',
+      'It suited our Prism\'s heavy damage: two turns in a row let her hit twice before her target could move.',
+    ],
+  },
+  {
+    x: 15, y: 10, label: 'Recall', show: { kind: 'recall', name: 'ren' },
+    lines: [
+      'A recall takes 5 turn ends to bring a champion home, and any damage cancels it.',
+      'Our champions started a recall at the end of every turn. Next turn, if they still wanted to stay, they cancelled it and played on.',
+      'If they\'d changed their minds, they were already a turn closer to home.',
+      'Fish and Mite did the same.',
+      'It fooled our own bot in self-play: enemies seemed to be recalling about 90% of the time. So we learned to believe a recall only once it\'s kept past the start of a turn.',
     ],
   },
   {
@@ -373,6 +434,10 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
   const glinters: Glinter[] = [];
   const animated: { s: Sprite; frames: Texture[]; rate: number; phase: number }[] = [];
   const floats: { s: Sprite; y: number; amp: number; rate: number; phase: number }[] = [];
+  /** Recall clocks: each ring, where its middle is (world pixels), and its depth. */
+  const recalls: { ring: Graphics; x: number; y: number; z: number }[] = [];
+  /** The radio's TX lamp. */
+  const lamps: Sprite[] = [];
   const pool = (x: number, y: number, rx: number, ry: number, color: number, alpha: number) => {
     const s = new Sprite(glowTexture(Math.round(rx * P), Math.round(ry * P), 4));
     s.anchor.set(0.5);
@@ -403,7 +468,7 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
 
   for (const e of EXHIBITS) {
     const x = tileX(e.x), show = e.show;
-    const big = show.kind === 'statue' || (show.kind === 'sprite' && show.low);
+    const big = show.kind === 'statue' || show.kind === 'radio' || (show.kind === 'sprite' && show.low);
     if (show.kind === 'altar') {
       // The altar floats over the dais's medallion, as it does outdoors.
       const f = atlases.sprite('characters', 'altar', 0), feet = e.y * P + 20;
@@ -482,6 +547,46 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
         floats.push({ s, y: s.position.y, amp: PX * 1.5, rate: 0.9, phase: 1 });
         break;
       }
+      case 'weapons': {
+        const s = art(weaponTrophy().texture(), 12, 26);
+        s.position.set(placeX(x, 25) * PX, (top + 1) * PX);
+        s.zIndex = z;
+        sorted.addChild(s);
+        break;
+      }
+      case 'radio': {
+        // The garage's transceiver, its TX lamp keying a call now and then.
+        const t = transceiver(), s = art(t.r.texture(), 15, t.r.h - 1), x0 = placeX(x, 30) - 15, y0 = top + 1 - (t.r.h - 1);
+        s.position.set((x0 + 15) * PX, (top + 1) * PX);
+        s.zIndex = z;
+        sorted.addChild(s);
+        const lamp = new Sprite(Texture.WHITE);
+        lamp.setSize(PX, PX);
+        lamp.tint = 0xff6a4a;
+        lamp.position.set((x0 + t.tx.x) * PX, (y0 + t.tx.y) * PX);
+        lamp.zIndex = z + 0.1;
+        sorted.addChild(lamp);
+        lamps.push(lamp);
+        break;
+      }
+      case 'manual': {
+        const s = art(manual().texture(), 8, 15);
+        s.position.set(placeX(x, 17) * PX, (top + 1) * PX);
+        s.zIndex = z;
+        sorted.addChild(s);
+        break;
+      }
+      case 'recall': {
+        // A champion facing the nave, the visualiser's channel clock at its feet (white, as Mite's recall in the
+        // coliseum) between the figure and the plinth's top, sized to the top and lit from its front, where the
+        // figure's legs don't hide it.
+        const s = figure(atlases.sprite('characters', show.name, 0), x, top, z);
+        if (e.x > 10) s.scale.x *= -1;
+        const ring = new Graphics();
+        sorted.addChild(ring);
+        recalls.push({ ring, x: (x + 0.5) * PX, y: (top + 0.5) * PX, z: z - 0.1 });
+        break;
+      }
     }
   }
 
@@ -556,6 +661,18 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
       for (const f of floats) f.s.position.y = f.y - f.amp * (1 + Math.cos(time * f.rate + f.phase)) * 0.5;
       for (const a of animated) a.s.texture = a.frames[Math.floor(time * a.rate + a.phase) % a.frames.length];
       for (const g of glow) g.s.alpha = g.base * (0.85 + 0.15 * Math.cos(time * g.rate + g.phase));
+      for (const l of lamps) l.alpha = TX_KEYING[Math.floor(time / 0.14) % TX_KEYING.length] === '1' ? 1 : 0;
+      // The recall: its clock shows at its start, lights one turn end of five, and goes as it is cancelled.
+      {
+        const L = RECALL_LOOP, u = time % L.period;
+        for (const r of recalls) {
+          // Hidden by its alpha: toggling `visible` rebuilds the layer's draw order.
+          if (u < L.start || u >= L.cancel + L.fade) { r.ring.alpha = 0; continue; }
+          channelRing(r.ring, r.x, r.y, 0.2 * Math.min(1, Math.max(0, (u - L.start - 0.3) / L.tick)), 0xffffff, RECALL_RING, 0.5);
+          r.ring.zIndex = r.z;
+          r.ring.alpha = u < L.cancel ? 1 : 1 - (u - L.cancel) / L.fade;
+        }
+      }
       // The shafts brighten and dim as clouds pass far overhead, each in its own time.
       shafts.forEach((s, i) => {
         const k = 0.8 + 0.35 * valueNoise(time * 0.12, i, 91);

@@ -4,7 +4,7 @@ import { asymmetry, doubles, orphans, pieces, Raster } from './pixelart';
 import { BLUE, BRONZE, MARBLE, NATURAL, paintAmphitheatre, rings, TERRA } from './rooms/amphitheatre';
 import { BUILDING, BUILDING_STYLE, ROOM, ROOM_STYLE } from './rooms/coliseum';
 import {
-  bench, cloche, column, cushion, desk, FACADE, frame, hourglassFrames, P as GALLERY_P, paintFacade, paintGallery, planter, plinth, rope,
+  bench, cloche, column, cushion, desk, FACADE, frame, hourglassFrames, manual, P as GALLERY_P, weaponTrophy, paintFacade, paintGallery, planter, plinth, rope,
   stanchion, W as GALLERY_W,
 } from './rooms/gallery';
 import { cavePlan, paintCave, paintMouth, rubble, stalagmite } from './rooms/cavern';
@@ -114,6 +114,9 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('cloche', cloche());
   prop('cushion', cushion());
   frames('hourglass', hourglassFrames());
+  prop('manual', manual(), false);
+  prop('weapon trophy', weaponTrophy(), false);
+  prop('transceiver', G.transceiver().r, false);
   prop('desk', desk());
   prop('bench', bench());
   prop('planter', planter(1));
