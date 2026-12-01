@@ -1,7 +1,8 @@
 // Scripted checks of the Hedge Garden: node scripts/minigames/hedge-check.mjs [scenario...] (PORT=5183)
 // Scenarios (all by default): catch, escape, full (level 1's whole run), bush (moving inside a bush beside a guard: the
 // reported bug), probe (a chaser steps into the bush it saw Tavi enter), adjacent (an unalerted guard catches), ward
-// (a ward on a bush sees into it and sends its guard), full2 (level 2's whole run).
+// (a ward on a bush sees into it and sends its guard), full2 (level 2's whole run), full3, full4 and full5 (levels 3 to
+// 5's whole runs), naive (each of levels 3 to 5 played straight to the gems and back, which should be spotted).
 import { chromium } from 'playwright-core';
 
 const only = process.argv.slice(2);
@@ -85,10 +86,10 @@ await page.evaluate(() => {
   };
 });
 
-const run = async (name, body) => {
+const run = async (name, body, arg) => {
   if (only.length && !only.includes(name)) return;
   console.log(`\n=== ${name}`);
-  const result = await page.evaluate(body);
+  const result = await page.evaluate(body, arg);
   const log = await page.evaluate(() => window.bot.log.splice(0));
   for (const l of log) console.log('  ', l);
   console.log('RESULT', name, JSON.stringify(result));
@@ -284,6 +285,86 @@ await run('full2', async () => {
   } catch (e) { steps.push('FAIL ' + e.message); }
   const h = b.h();
   return { steps, phase: h.phase, time: h.clock.toFixed(1), spotted: h.spotted, wardMoved, overlaps: b.overlaps, peeks: [...b.peeks].join(' ') || 'none' };
+});
+
+// The levels' runs share a body: each step a walk or a wait, failing on anything but 'ok'.
+const play = async (name, level, plan) => run(name, async ({ level, plan }) => {
+  const b = window.bot;
+  b.level(level);
+  await b.sleep(0.5);
+  b.overlaps = 0; b.peeks.clear();
+  const steps = [];
+  try {
+    for (const [label, op, ...args] of plan) {
+      const r = op === 'walk' ? await b.walk(...args) : await b.until(new Function('gs', 'h', 'g', `return ${args[0]}`), args[1] ?? 40);
+      steps.push(`${label}:${r}`);
+      if (r !== 'ok') throw new Error(`${label}:${r}`);
+    }
+    await b.sleep(0.3);
+  } catch (e) { steps.push('FAIL ' + e.message); }
+  const h = b.h();
+  return { steps, phase: h.phase, time: h.clock.toFixed(1), spotted: h.spotted, overlaps: b.overlaps, peeks: [...b.peeks].join(' ') || 'none' };
+}, { level, plan });
+
+// 9. Level 3, the ring: up to the north alcove before the yellow guard comes along the north corridor, east behind it,
+// the gems, then into a south alcove while it comes back along the south corridor, and west behind it to the pad.
+await play('full3', 2, [
+  ['north alcove', 'walk', 8, 3],
+  ['wait yellow west', 'until', 'gs[0].eye.x <= 3'],
+  ['cache', 'walk', 22, 9],
+  ['south alcove', 'walk', 20, 16],
+  ['wait yellow east', 'until', 'gs[0].eye.x >= 25'],
+  ['home', 'walk', 4, 10],
+]);
+
+// 10. Level 4, the hedge walk: behind the gardener into the north notch, out once it has gone back to the west end, to
+// the bush at the hedge's corner, the gems while the sentry is south, then behind the gardener into the south notch,
+// and out once it is at the east end.
+await play('full4', 3, [
+  ['wait gardener east', 'until', 'gs[0].leg === 1 && gs[0].x >= 17'],
+  ['north notch', 'walk', 13, 7],
+  ['wait gardener west end', 'until', 'gs[0].eye.x <= 7'],
+  ['hedge end', 'walk', 22, 9],
+  ['corner bush', 'walk', 23, 8],
+  ['wait sentry south', 'until', 'gs[1].leg === 1 && gs[1].eye.y >= 13'],
+  ['cache', 'walk', 27, 3],
+  ['corner bush again', 'walk', 23, 7],
+  ['wait gardener west', 'until', 'gs[0].leg === 0 && gs[0].x <= 10'],
+  ['into the hedge', 'walk', 22, 9],
+  ['south notch', 'walk', 16, 12],
+  ['wait gardener east end', 'until', 'gs[0].eye.x >= 21'],
+  ['home', 'walk', 2, 10],
+]);
+
+// 11. Level 5, the vault: round the vault's north side while the warden walks its south side, into the vault as it
+// goes up the west side, the gems, out through the east gate while it goes west to ward the way in, down the east
+// corridor, into a south alcove while the yellow guard passes, and west round the ring to the pad.
+await play('full5', 4, [
+  ['wait warden east', 'until', 'gs[0].leg === 2'],
+  ['north west', 'walk', 8, 6],
+  ['north side', 'walk', 12, 5],
+  ['wait warden south', 'until', 'gs[0].leg === 3 && gs[0].eye.x <= 15'],
+  ['north east', 'walk', 17, 7],
+  ['cache', 'walk', 14, 9],
+  ['gate', 'walk', 26, 10],
+  ['east corridor', 'walk', 27, 16],
+  ['wait yellow south', 'until', 'gs[1].leg === 3 && gs[1].x >= 6'],
+  ['south alcove', 'walk', 20, 16],
+  ['wait yellow east', 'until', 'gs[1].eye.x >= 25'],
+  ['home', 'walk', 4, 10],
+]);
+
+// 12. Levels 3 to 5 played naively, straight to the gems and back: each should be spotted.
+await run('naive', async () => {
+  const b = window.bot, out = {};
+  for (const [level, cache, home] of [[2, [22, 9], [4, 10]], [3, [27, 3], [2, 10]], [4, [14, 9], [4, 10]]]) {
+    b.level(level);
+    await b.sleep(0.5);
+    let r = await b.walk(...cache);
+    if (r === 'ok') r = await b.walk(...home);
+    out[level + 1] = { walk: r, spotted: b.h().spotted, phase: b.h().phase, time: b.h().clock.toFixed(1) };
+  }
+  return out;
 });
 
 await page.screenshot({ path: '.shots/hedge-check-end.png' });

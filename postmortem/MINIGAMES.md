@@ -12,7 +12,7 @@ All five games and the arcade room run from one checkout of `pm-arcade` (worktre
 | --- | --- | --- | --- | --- | --- | --- |
 | [The arcade](#the-arcade) | The room, its house and door, the scoreboard | | `903540d4` | `pm-arcade-room` | (scaffold `9cdd5747`) | `?room=arcade` |
 | [Deep Mine](#deep-mine) | Kept; second round done | generated | `cb72704b` | `pm-mine-2` | `pm-mine` | `?room=mine` |
-| [Hedge Garden](#hedge-garden) | Kept; second round done | 2 | `d713ead7` | `pm-hedge-2` | `pm-hedge` | `?room=hedge` |
+| [Hedge Garden](#hedge-garden) | Kept; second round done | 5 | `d713ead7` | `pm-hedge-2` | `pm-hedge` | `?room=hedge` |
 | [Dash Gauntlet](#dash-gauntlet) | Kept; second round done | 5 | `61441a27` | `pm-dash-2` | `pm-dash` | `?room=dash` |
 | [Mirror Hall](#mirror-hall) | Kept; second round done | 5 | `6b2c2f4a` | `pm-mirror-2` | `pm-mirror` | `?room=mirror` |
 | [Tactics Table](#tactics-table) | Kept; second round done | 5 | `31621efd` | `pm-tactics-2` | `pm-tactics` | `?room=tactics` |
@@ -176,15 +176,15 @@ A stealth game. Sneak through a walled garden past patrolling guards, take a gem
 | Part | What it does now |
 | --- | --- |
 | Player | Forced to Tavi, with no combat in the room. Leaving gives the previous champion back. |
-| Levels | Two, laid in the room's one 30×20 world from `ctx.arcade.level()`. Each level is an ascii map with its guards in `LEVELS`. |
+| Levels | Five, laid in the room's one 30×20 world from `ctx.arcade.level()`. Each level is an ascii map with its guards in `LEVELS`. |
 | Sight | A guard sees the shadowcast square of radius 4 (not the game's 8, which was never tried). A guard or ward on a bush sees that whole bush within its square. |
 | Overlay | Each guard's square (and its ward's) in its colour: solid where it sees, diagonal stripes on the art-pixel grid where it doesn't, and an art pixel's edge where the square ends. Each guard's stripes are offset, so two guards' interleave where they overlap. A chasing guard's turns red (`0xff1a4a`, which stays red over the green). |
 | Spotting | 0.4 s in sight fills a "!" and starts a chase. A guard that sees Tavi next to it catches her at once, chasing or not. |
 | Losing a chase | Out of sight, the guard searches where it last saw her. If it saw her step into a bush, it steps in after her, and from inside it sees that bush. Then it goes back to its route. |
 | Guards | Never share a tile. Patrols keep out of bushes; chases and searches walk into them. |
-| Wards (level 2) | The start island's ward (`wardFigure` in `ward.ts`), its orb in its guard's colour. Each belongs to a guard and stands still, seeing radius 3 (the game's 6 to a champion's 8). A guard sees through its own ward, so a ward that spots Tavi sends its guard from wherever it is. |
+| Wards (levels 2 and 5) | The start island's ward (`wardFigure` in `ward.ts`), its orb in its guard's colour. Each belongs to a guard and stands still, seeing radius 3 (the game's 6 to a champion's 8). A guard sees through its own ward, so a ward that spots Tavi sends its guard from wherever it is. |
 | Catching | After a beat, the game-over overlay reads "Caught!"; Restart starts the level again. |
-| The cache | Taking it opens a gate. Level 1 moves its middle guard onto the way in. Level 2's north guard walks to the cache's corner and places its ward there (from within 2 tiles, replacing the old one, as in the game). |
+| The cache | Taking it opens a gate. Level 1 moves its middle guard onto the way in. Level 2's north guard walks to the cache's corner and places its ward there (from within 2 tiles, replacing the old one, as in the game). Level 5's warden walks west and wards the way in. |
 | Win | Back on the start pad with the gems. A banner, then the win overlay with the time, the times spotted, and the session's best for the level. |
 | Camera | Follows Tavi at zoom 0.8, held inside the garden. |
 | HUD | The kit's strip: level, gems, time, times spotted; Tavi's state (unseen, seen, spotted, hidden, caught) and the try. |
@@ -219,11 +219,80 @@ A stealth game. Sneak through a walled garden past patrolling guards, take a gem
 - **In:** under the south ward's bar behind its guard, into the bush past the bar while the guard turns, up the lane behind the west hedge, then bush to bush along the north band behind its guard.
 - **Out:** taking the gems opens the east gate, and the north guard walks over to ward the cache's corner. Get down the east column before the ward lands, wait in its bush for the south guard to go west, then out through the gate to the pad.
 
+**Level 3, the ring** (start west, gems east; two guards walking the ring in opposite directions, one in each lane):
+
+```
+##############################
+#............................#      north corridor: the yellow guard comes west along it
+#............................#
+#..#####"#####"#####"######..#      bush alcoves in the middle's wall, to let a guard pass
+#..########################..#
+...
+#.."SS################G......#      the start pocket opens onto the ring through a bush;
+#.."SS################.......#      the gems are in a pocket off the east corridor
+#..########################..#
+...
+#..#####"#####"#####"######..#
+#............................#      south corridor: the blue guard comes west along it
+#............................#
+##############################
+```
+
+- **In:** whichever way Tavi goes, a guard comes at her head on. Up to a north alcove before the yellow guard comes along, let it pass, then east behind it to the gems while both guards are on the west side.
+- **Out:** the guards have swapped corridors, so one comes east along the south corridor. Into a south alcove while it passes, then west behind it and in through the bush to the pad.
+
+**Level 4, the hedge walk** (start west, gems north-east; a gardener in the hedge, a sentry in the east yard):
+
+```
+#######################......#
+#######################....G.#      the gems, at the east yard's north end
+...
+#.....#######"#########".....#      north notch: a step of ground, then a bush of its own
+#.....#######.#########".....#
+#SS..."""""""""""""""""......#      the hedge walk, one bush: the gardener walks it end to end
+#SS..."""""""""""""""""......#      and sees all of it round it
+#.....##########.######".....#      south notch
+#.....##########"######".....#      the bushes at the walk's east end touch it only at a corner
+```
+
+- The card now says so: a guard inside a bush sees all of that bush. The notches (x 13 and 16) are at least 5 tiles from both of the gardener's ends (x 7 and 21), so stepping out of one once it has reached the far end isn't seen.
+- **In:** into the walk behind the gardener as it heads east, into the north notch before it turns, out once it is back at the west end, then east to the walk's end and a diagonal step into the corner bush. The gems while the sentry is at the yard's south end.
+- **Out:** back to the corner bush, into the walk behind the gardener as it heads west, into the south notch before it turns, and out to the pad once it is at the east end.
+
+**Level 5, the vault** (start west, gems in the middle; a warden round the vault, and level 3's ring round the garden):
+
+```
+##############################
+#............................#
+#............................#
+#..########"#############w#..#      a ring guard's ward in a nook watches the north-east corner
+#..########################..#
+#..#####..............#####..#
+#..#####.""........"".#####..#
+#..#####..............#####..#      the warden walks round the vault
+#..#####.....####.....#####..#
+#.."SS.......#G.......=......#      the gems in the vault's alcove, open east; the east gate
+#.."SS.......#........=......#
+#..#####.....####.....#####..#
+#..#####..............#####..#
+#..#####.w"........"".#####..#      the warden's ward on the south-west bush
+#..#####..............#####..#
+#..########################..#
+#..#####"#####"#####"######..#
+#............................#
+#............................#
+##############################
+```
+
+- **In:** straight from the pad into the courtyard. Round the vault's north side while the warden walks its south side, then into the alcove as it goes up the west side.
+- **Out:** taking the gems opens the east gate, and the warden goes west to ward the way in (a run back west is spotted). Out through the gate and down the east corridor, since the ward watches the north-east corner. Into a south alcove while the yellow guard comes east, then west behind it round the ring to the pad.
+
 **Known rough edges:**
 - Level 1 is gentler than before, since hiding is at once: the checker's bot now wins it in 33 s unseen (61.7 s and spotted once with the 2 s hide). Kept: it's the first level, and level 2 is the harder one.
+- How much slack levels 3 to 5 give, measured by delaying each of the bot's moves after its waits: level 3 still wins 4 s late; levels 4 and 5 win 1.5 s late and are spotted 2 s late. The naive runs (straight to the gems and back) are caught on each, in 4.6 s, 0.4 s and 2.1 s.
 - Frame rate, measured in the cloud session's Chrome (4 vCPUs, no GPU, so WebGL is drawn in software): 14.5 fps with the overlay and 16.7 without at 1440×900, about 46 and 52 at 720×450, and 60 either way at 360×225. The limit is drawing pixels on the CPU, which any GPU takes over. The game's own script is cheap: the room's update takes about 0.25 ms a frame, and the overlay adds about 0.2 ms to Pixi's 1.1–1.6 ms of draw setup, well inside 60 fps. A laptop whose browser falls back to software drawing (`chrome://gpu` not saying "WebGL: Hardware accelerated") would be slow with or without the overlay.
 
-**Script:** `scripts/minigames/hedge-check.mjs [scenario...]`, run with `PORT=5183`. Scenarios: `catch`, `escape` and `full` (level 1's whole run); `bush` (the reported bug); `probe` (a chaser steps into the bush it saw Tavi enter); `adjacent` (an unalerted guard catches); `ward` (a ward on a bush sees into it and sends its guard); `full2` (level 2's whole run, with the ward re-placed). The full runs also count guards sharing a tile and bush tiles seen from outside, both 0.
+**Script:** `scripts/minigames/hedge-check.mjs [scenario...]`, run with `PORT=5183`. Scenarios: `catch`, `escape` and `full` (level 1's whole run); `bush` (the reported bug); `probe` (a chaser steps into the bush it saw Tavi enter); `adjacent` (an unalerted guard catches); `ward` (a ward on a bush sees into it and sends its guard); `full2` (level 2's whole run, with the ward re-placed); `full3`, `full4` and `full5` (levels 3 to 5's whole runs); `naive` (levels 3 to 5 straight to the gems and back, each caught). The bot wins level 3 in 37 s, level 4 in 36 s and level 5 in 34 s, never spotted. The full runs also count guards sharing a tile and bush tiles seen from outside, both 0.
 
 ## Dash Gauntlet
 

@@ -18,7 +18,7 @@ import { VIEW_TILES, type Point, type RoomContext, type RoomScene } from './inde
  * guard sees that whole bush (within the square), as champions do. Bushes are edge-connected clusters, so two bushes
  * that only touch corners are separate.
  *
- * A guard may own a ward (level 2): it stands still and sees its own square (WARD_SIGHT) the same way, a ward on a bush
+ * A guard may own a ward (levels 2 and 5): it stands still and sees its own square (WARD_SIGHT) the same way, a ward on a bush
  * seeing that bush. A guard sees through its own ward, as a champion does, so a ward that spots the player sends its
  * guard after them from wherever it is.
  *
@@ -32,8 +32,9 @@ import { VIEW_TILES, type Point, type RoomContext, type RoomScene } from './inde
  * it saw them step into; then it goes back to its route. Guards never share a tile. Caught: a beat, then the arcade's
  * game-over overlay.
  *
- * Taking the cache opens the gate: level 1 sends its middle guard to the north strip, the way in; level 2 has a guard
- * re-place its ward over the cache's corner (a new ward replaces the old one, placed from within 2 tiles).
+ * Taking the cache opens the gate: level 1 sends its middle guard to the north strip, the way in; levels 2 and 5 have a
+ * guard re-place its ward (a new ward replaces the old one, placed from within 2 tiles), over the cache's corner and over
+ * the way in.
  * The look stays flat and simple: an arcade game rather than the site's painted rooms. The view follows Tavi at ZOOM,
  * held inside the garden.
  */
@@ -51,21 +52,6 @@ const CAUGHT_BEAT = 1.4;
 const CHASE = 0xff1a4a;
 /** The view's zoom: close enough to read the sprites, following Tavi within the garden. */
 const ZOOM = 0.8;
-
-/** The cabinet's card. */
-export const info: MinigameInfo = {
-  id: 'hedge',
-  title: 'Hedge Garden',
-  intro: [
-    'Sneak in as Tavi, take the gems and get back to the start.',
-    'Guards see as champions do: the square around them, blocked by walls and bushes.',
-    'A guard sees the tiles shaded solid in its color, not the striped ones.',
-    'No guard sees into a bush from outside it, so a bush hides you.',
-    'A ward sees for its guard. On a bush, it sees into that bush.',
-    'Linger in sight and a guard gives chase. If it reaches you, you\'re caught.',
-  ],
-  levels: 2,
-};
 
 interface Waypoint { x: number; y: number; wait: number }
 const wp = (x: number, y: number, wait = 0): Waypoint => ({ x, y, wait });
@@ -162,7 +148,126 @@ const LEVELS: LevelDef[] = [
       },
     ],
   },
+  // 3. The ring. Two guards walk the corridor round the walled middle in opposite directions, one in each lane, so
+  // whichever way Tavi goes, one comes at her head on: she ducks into a bush alcove in the middle's wall and lets it
+  // pass. The start pocket opens onto the west corridor through a bush; the gems are in a pocket off the east one.
+  {
+    map: [
+      '##############################',
+      '#............................#',
+      '#............................#',
+      '#..#####"#####"#####"######..#',
+      '#..########################..#',
+      '#..########################..#',
+      '#..########################..#',
+      '#..########################..#',
+      '#..########################..#',
+      '#.."SS################G......#',
+      '#.."SS################.......#',
+      '#..########################..#',
+      '#..########################..#',
+      '#..########################..#',
+      '#..########################..#',
+      '#..########################..#',
+      '#..#####"#####"#####"######..#',
+      '#............................#',
+      '#............................#',
+      '##############################',
+    ],
+    facing: -1,
+    guards: [
+      { sprite: 'marcella', color: 0xffd84a, route: [wp(28, 1, 0.5), wp(1, 1, 0.5), wp(1, 18, 0.5), wp(28, 18, 0.5)] },
+      { sprite: 'varg', color: 0x6ad1ff, route: [wp(27, 17, 0.5), wp(2, 17, 0.5), wp(2, 2, 0.5), wp(27, 2, 0.5)] },
+    ],
+  },
+  // 4. The hedge walk. The only way east is a walled walk filled with one long bush, and a gardener walks it end to
+  // end: inside it, the gardener sees the whole bush round it. Two notches off the walk, a step of open ground and then
+  // a bush of their own, are where to let him pass; they sit far enough from his ends that stepping out isn't seen. At
+  // the east end, a bush touching the walk only at a corner (so a separate bush) hides Tavi from both the gardener and
+  // the sentry walking the east yard past the gems.
+  {
+    map: [
+      '##############################',
+      '#######################......#',
+      '#######################......#',
+      '#######################....G.#',
+      '#######################..#...#',
+      '#.....#################..#...#',
+      '#...".#################......#',
+      '#.....#######"#########".....#',
+      '#.....#######.#########".....#',
+      '#SS..."""""""""""""""""......#',
+      '#SS..."""""""""""""""""......#',
+      '#.....##########.######".....#',
+      '#.....##########"######".....#',
+      '#...".#################..##..#',
+      '#.....#################......#',
+      '#######################""....#',
+      '#######################""....#',
+      '#######################......#',
+      '#######################......#',
+      '##############################',
+    ],
+    facing: 1,
+    guards: [
+      { sprite: 'ren', color: 0xffffff, route: [wp(7, 9, 1.0), wp(21, 10, 1.5)] },
+      { sprite: 'ryth', color: 0xff8ad8, route: [wp(26, 1, 1.0), wp(26, 17, 1.0)] },
+    ],
+  },
+  // 5. The vault. The gems are in the middle, in an alcove of a walled vault that a warden walks round; its ward on
+  // the south-west bush makes that bush unsafe. In: round the vault's north side while the warden is on its south.
+  // Taking the gems opens the east gate and sends the warden west to ward the way in, so the way out is the gate and
+  // the ring of level 3: one ring guard's ward watches the north-east corner, so it's south, ducking the other guard.
+  {
+    map: [
+      '##############################',
+      '#............................#',
+      '#............................#',
+      '#..########"#############.#..#',
+      '#..########################..#',
+      '#..#####..............#####..#',
+      '#..#####.""........"".#####..#',
+      '#..#####..............#####..#',
+      '#..#####.....####.....#####..#',
+      '#.."SS.......#G.......=......#',
+      '#.."SS.......#........=......#',
+      '#..#####.....####.....#####..#',
+      '#..#####..............#####..#',
+      '#..#####.""........"".#####..#',
+      '#..#####..............#####..#',
+      '#..########################..#',
+      '#..#####"#####"#####"######..#',
+      '#............................#',
+      '#............................#',
+      '##############################',
+    ],
+    facing: 1,
+    guards: [
+      {
+        sprite: 'stella', color: 0x6ad1ff, route: [wp(12, 7, 0.3), wp(17, 7, 0.3), wp(17, 12, 0.3), wp(12, 12, 0.3)], ward: { x: 9, y: 13 },
+        after: [wp(11, 7, 1.0), wp(11, 12, 1.0)], wardAfter: { x: 10, y: 9 },
+      },
+      { sprite: 'marcella', color: 0xffd84a, route: [wp(28, 1, 0.5), wp(1, 1, 0.5), wp(1, 18, 0.5), wp(28, 18, 0.5)], ward: { x: 25, y: 3 } },
+      { sprite: 'ryth', color: 0xff8ad8, route: [wp(27, 17, 0.5), wp(2, 17, 0.5), wp(2, 2, 0.5), wp(27, 2, 0.5)] },
+    ],
+  },
 ];
+
+/** The cabinet's card. */
+export const info: MinigameInfo = {
+  id: 'hedge',
+  title: 'Hedge Garden',
+  intro: [
+    'Sneak in as Tavi, take the gems and get back to the start.',
+    'Guards see as champions do: the square around them, blocked by walls and bushes.',
+    'A guard sees the tiles shaded solid in its color, not the striped ones.',
+    'No guard sees into a bush from outside it, so a bush hides you.',
+    'A guard inside a bush sees all of that bush.',
+    'A ward sees for its guard. On a bush, it sees into that bush.',
+    'Linger in sight and a guard gives chase. If it reaches you, you\'re caught.',
+  ],
+  levels: LEVELS.length,
+};
 
 const find = (L: LevelDef, c: string): Point[] => {
   const out: Point[] = [];
