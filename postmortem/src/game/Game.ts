@@ -25,7 +25,7 @@ import { generateWorld, Tile, type Entity, type Portal, type World } from './wor
 import { Iris } from './iris';
 import type { Change } from './lab/changes';
 import { Marker, type MarkerDirection } from './marker';
-import { BUILDINGS, ROOMS, VIEW_TILES, type MinigameFrame, type Rect, type RoomScene } from './rooms';
+import { BUILDINGS, ROOMS, VIEW_TILES, type MinigameFrame, type Rect, type RoomScene, type ViewRect } from './rooms';
 import type { ArenaPanel } from './arena/types';
 import type { CaveScene } from './rooms/cave';
 import { FISH_PLAQUE, fishMemento, type Memento } from './rooms/mementos';
@@ -221,7 +221,7 @@ export class Game {
   private fishSpot: Point | null = null;
   private iris = new Iris(VOID_COLOR);
   /** Outdoor buildings' own motion. */
-  private buildings: ((time: number) => void)[] = [];
+  private buildings: ((time: number, player: Point, view: ViewRect) => void)[] = [];
   /** The cats asleep by the cave mouth. */
   private strays?: Strays;
   /** The ward on the start's neck, which flies off to show the museum, and how many tiles of its sight it has cleared. */
@@ -445,6 +445,7 @@ export class Game {
       const b = building(e);
       this.shadows.addChild(b.shadow);
       this.sorted.addChild(b.body);
+      for (const p of b.props ?? []) this.sorted.addChild(p);
       if (b.update) this.buildings.push(b.update);
       if (e.marker) { const r = b.body.getLocalBounds(); this.addMarker(e, this.outdoor, { x: (e.x + (e.w ?? 1) / 2) * B, y: b.body.y + r.minY }); }
     }
@@ -1023,7 +1024,7 @@ export class Game {
       this.clouds.tilePosition.set(Math.round((this.time * 9) / px) * px, Math.round((this.time * 4) / px) * px);
       if (this.ward) this.updateWard();
       this.fog.update(dt, this.time, view);
-      for (const b of this.buildings) b(this.time);
+      for (const b of this.buildings) b(this.time, this.player, view);
     }
     // Out of every room's sight, a stray that bolted comes home.
     const ov = this.outdoor.visible, ow = this.outdoor.world.width;

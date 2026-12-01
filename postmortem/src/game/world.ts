@@ -1,4 +1,5 @@
 import { fbm, hash, rng } from './noise';
+import { pondShape, pondTiles, type PondShape } from './pondshape';
 import { VAT_PLAQUE } from './rooms/brainvat-plaque';
 import { AUTUMN, BARREN, MEADOW, SLATE, SNOW, type Theme } from './themes';
 
@@ -28,6 +29,8 @@ export interface Entity {
   coat?: string;
   /** The ward's (`ward.ts`): the tile its first E sends it flying to. */
   ward?: Point;
+  /** A pond's (`rooms/pond.ts`): its shape, and a byte a tile over its footprint for its water tiles, which alone it stands on. */
+  pond?: { shape: PondShape; water: Uint8Array };
 }
 
 /** A ward's sight, as the game's: a 13x13 square round its tile. */
@@ -262,7 +265,21 @@ export function generateWorld(seed = 7, themes: Theme[] = [MEADOW, BARREN, SNOW,
   const isles: Record<string, Island> = { heart, east, north, west, shoals };
   const { camp } = builder(w);
   for (const [name, sprite, x, y, offsets] of STREWN) camp(sprite, isles[name].area.x0 + x, isles[name].area.y0 + y, offsets);
+  // A koi pond on the crescent's open ground north of where the spit from Fish's isle lands, between the cove's cliff
+  // and the rampart's bend. Placed last, so nothing laid out before it moves.
+  placePond(w, pondShape(w, west.area.x0 + 29, west.area.y0 + 30, seed + 40, 1.1, 0.9));
   return w;
+}
+
+/** A pond: an entity over its shape's footprint that stands on its water tiles only, leaving the rest as they were. */
+function placePond(w: World, shape: PondShape) {
+  const { water } = pondTiles(w, shape), before: number[] = [];
+  for (let y = 0; y < shape.h; y++) for (let x = 0; x < shape.w; x++) before.push(w.entityAt(shape.x0 + x, shape.y0 + y));
+  const e = w.add({ sprite: 'pond', x: shape.x0, y: shape.y0, w: shape.w, h: shape.h, pond: { shape, water } });
+  for (let y = 0; y < shape.h; y++) for (let x = 0; x < shape.w; x++) {
+    const i = y * shape.w + x;
+    w.occupied[(shape.y0 + y) * w.width + shape.x0 + x] = water[i] ? e.id : before[i];
+  }
 }
 
 /**

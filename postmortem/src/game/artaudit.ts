@@ -44,6 +44,8 @@ import { paintGarage } from './rooms/garage';
 import { heads as garageHeads } from './rooms/garage-heads';
 import { paintGarageHouse } from './rooms/garagehouse';
 import * as G from './rooms/garage-props';
+import { generateWorld } from './world';
+import { paintPond, pondPieces } from './rooms/pond-art';
 
 /**
  * The art we paint in code, rendered and checked against the rules in `pixelart.ts`: `scripts/art.mjs` runs it in
@@ -348,6 +350,15 @@ export function auditArt(atlases: Atlases): Piece[] {
     board.show(['CHOOSING SPEC…', '49×39 ROTATIONAL'], 'amber', 0);
     board.update(10);
     out.push({ name: 'sign', image: image(board.canvas), checks: {} });
+  }
+
+  {
+    // The koi pond as the world lays it out: its water and banks, the pads over it, and its reeds.
+    const pond = generateWorld().entities.find(e => e.pond)!.pond!, { base, over, reeds } = pondPieces(paintPond(pond));
+    const bSpots = orphans(base), oSpots = orphans(over);
+    out.push({ name: 'pond', image: base, spots: bSpots, checks: { orphans: bSpots.length } });
+    out.push({ name: 'pond pads', image: over, spots: oSpots, checks: { orphans: oSpots.length } });
+    frames('pond reeds', reeds);
   }
 
   const ring = channelPixels(0.4), img = new ImageData(ring.w, ring.h);
