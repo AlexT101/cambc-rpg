@@ -50,6 +50,8 @@ const SHOWCASE_TILES = 13, SHOWCASE_SPEED = 0.33;
 /** Sight is a circle, closer than the game's 17-tile square, so the fog shows on screen. */
 const SIGHT_RADIUS = 7.5;
 const STEP_MS = 200;
+/** The champion a twin room makes the player. */
+const TWINS = 'Cassi & Issac';
 /**
  * Every boss blow on the player's bodies is this much harder than its script's figure: raised 30% once the bosses kept
  * to the game's kits (game ranges, no dashes they don't have, bush sight), which made them easier.
@@ -243,6 +245,8 @@ export class Game {
   /** Issac, walking a step behind Cassi. */
   private partner: { unit: Unit; tile: { x: number; y: number }; facing: number; move: Move | null; breath: number } | null = null;
   private champ = 'Prism';
+  /** The champion before a twin room made the player Cassi & Issac, given back on leaving it. */
+  private champBefore: string | null = null;
   private tile = { x: 0, y: 0 };
   private facing = 1;
   private time = 0;
@@ -614,9 +618,11 @@ export class Game {
   private get sprite() { return champion(this.champ)!.sprite; }
 
   /** Swaps the player's body for another champion's, keeping its place, facing, breath and share of health. */
-  setCharacter(name: string) {
+  setCharacter(name: string, force = false) {
     const c = champion(name);
     if (!c || !this.player || name === this.champ) return;
+    // A twin room keeps the player as Cassi & Issac.
+    if (this.level.room?.twin && !force) return;
     this.champ = name;
     // The lowest of its bodies' health: Cassi whole and Issac nearly down don't swap back as both whole.
     const old = this.player, was = this.champions().flatMap(u => (u.health ? [u.health] : [])).sort((a, b) => a.hp - b.hp)[0];
@@ -877,6 +883,8 @@ export class Game {
       blocked: (x, y) => this.targets().some(t => t.tile.x === x && t.tile.y === y),
       shake: amount => { if (this.level === level) this.kick = Math.max(this.kick, amount); },
       refresh: () => { if (this.level === level) this.updatePrompt(); },
+      place: (a, b) => { if (this.level === level) this.placeTwins(a, b); },
+      twins: () => (this.level === level && this.partner ? { a: this.player.sprite, b: this.partner.unit.sprite } : null),
       marker: (at, dir) => {
         const key = {};
         this.addMarker(key, level, at, dir);
@@ -952,6 +960,7 @@ export class Game {
       else if (!this.level.room?.use?.(this.prompt)) this.callbacks.onInteract(this.prompt);
       return;
     }
+    if (!this.paused && !this.busy && this.level.room?.twin?.key(k, e.repeat)) return;
     const ability = abilitiesFor(this.sprite).find(a => a.key === k);
     if (ability) {
       if (!e.repeat && !this.paused && !this.travel) this.trigger(ability, this.keyTarget(ability));
@@ -1016,6 +1025,8 @@ export class Game {
 
   /** `at`, the exact point clicked, makes unit casts take only a camp near it; keyed casts take the nearest. */
   private trigger(ability: Ability, tile: Point, at?: Point) {
+    // Attacks and spells do nothing in a twin room.
+    if (this.level.room?.twin) return;
     if (this.move) this.queued = { ability, tile, at };
     else this.cast(ability, tile, at);
   }
@@ -1133,6 +1144,16 @@ export class Game {
       f.facing = this.facing;
       if (spot) { f.tile = spot; this.carry(f.unit, spot); f.unit.sprite.scale.x = f.facing * Math.abs(f.unit.sprite.scale.x); }
       else this.setPartner(champion(this.champ)!.partner);
+    }
+    // A twin room makes the player Cassi & Issac, and stands them where its level starts; leaving gives the champion back.
+    const twin = to.room?.twin;
+    if (twin) {
+      if (this.champ !== TWINS) { this.champBefore = this.champ; this.setCharacter(TWINS, true); }
+      const at = twin.enter();
+      this.placeTwins(at.a, at.b);
+    } else if (from.room?.twin && this.champBefore) {
+      this.setCharacter(this.champBefore, true);
+      this.champBefore = null;
     }
     this.roomZoom = this.roomView()?.zoom ?? 1;
     this.cam = this.cameraTarget();
@@ -1345,6 +1366,7 @@ export class Game {
       if (m.t >= 1) {
         this.move = null;
         if (this.level === this.outdoor) for (const fx of this.fx) fx.land?.({ x: p.x, y: p.y }, m.dash ? 'dash' : 'step');
+        this.level.room?.twin?.landed();
         this.updateFov();
         this.updatePrompt();
         this.checkExits();
@@ -1358,6 +1380,8 @@ export class Game {
     let [dx, dy] = this.heldDirection();
     if (!dx && !dy) return;
     const { x, y } = this.tile;
+    const twin = this.level.room?.twin;
+    if (twin) return this.stepTwins(twin.step(dx, dy), dx, dy);
     // Slide along walls when a diagonal is blocked.
     if (!this.world.walkable(x + dx, y + dy)) {
       if (dx && dy && this.world.walkable(x + dx, y)) dy = 0;
@@ -1376,6 +1400,40 @@ export class Game {
     }
     this.follow(x, y, this.move.dur);
     this.fxMove(p.x, p.y, this.move.tx, this.move.ty, 'step');
+  }
+
+  /**
+   * A twin room's step: Cassi and Issac each to where the room says, in time, a body that stays put standing flat for
+   * the step's length (so a held key waits for it).
+   */
+  private stepTwins(to: { a: Point; b: Point } | null, dx: number, dy: number) {
+    if (!to) { if (dx) this.facing = dx; return; }
+    const p = this.player, f = this.partner, dur = dx && dy ? STEP_MS * 1.3 : STEP_MS;
+    const still = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
+    const stay = still(to.a, this.tile);
+    if (dx) this.facing = dx;
+    this.tile = { ...to.a };
+    this.move = { fx: p.x, fy: p.y, tx: (to.a.x + 0.5) * B, ty: (to.a.y + 0.72) * B, t: 0, dur, dash: stay };
+    if (!f) return;
+    if (dx) f.facing = -dx;
+    const fStay = still(to.b, f.tile);
+    f.tile = { ...to.b };
+    f.move = { fx: f.unit.x, fy: f.unit.y, tx: (to.b.x + 0.5) * B, ty: (to.b.y + 0.72) * B, t: 0, dur, dash: fStay };
+  }
+
+  /** Stands Cassi and Issac on two tiles at once (a twin room's start, undo or restart). */
+  private placeTwins(a: Point, b: Point) {
+    this.move = this.queued = null;
+    this.tile = { ...a };
+    this.carry(this.player, a);
+    const f = this.partner;
+    if (f) {
+      f.move = null;
+      f.tile = { ...b };
+      f.facing = -this.facing;
+      this.carry(f.unit, b);
+      f.unit.sprite.scale.x = f.facing * Math.abs(f.unit.sprite.scale.x);
+    }
   }
 
   /** The partner steps into the tile the player just left, in time with it. */

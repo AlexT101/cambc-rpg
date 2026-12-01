@@ -17,6 +17,7 @@ import { buildWarRoom, warRoomBuilding, warRoomWorld } from './warroom';
 import { buildWorkshop, workshopBuilding, workshopWorld } from './workshop';
 import { buildMechanic, mechanicBuilding, mechanicWorld } from './mechanic';
 import { koiPond } from './pond';
+import { buildMirror, mirrorWorld } from './mirror';
 
 export interface Point { x: number; y: number }
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -62,6 +63,10 @@ export interface RoomContext {
   marker(at: Point, dir: MarkerDirection): { dismiss(): void };
   /** Shows the fight pit's card, fight or result over the game, or none. */
   panel(p: ArenaPanel | null): void;
+  /** In a twin room: stands Cassi and Issac on these tiles at once, any step in flight called off. */
+  place(a: Point, b: Point): void;
+  /** In a twin room: Cassi's and Issac's sprites, for the room to fade or tint, or null elsewhere. */
+  twins(): { a: Container; b: Container } | null;
 }
 
 export interface RoomScene {
@@ -124,6 +129,20 @@ export interface RoomScene {
   talked?(e: Entity): void;
   /** At the minigame: a choice made in its panel over the game (a side backed, the next fight, leaving). */
   act?(action: string): void;
+  /**
+   * A room where the player is Cassi & Issac walking mirrored (the Mirror Hall): it takes each held step in place of
+   * the usual walking, and keys of its own; attacks and spells do nothing there.
+   */
+  twin?: {
+    /** On entry: the level starts again, and where the two stand. */
+    enter(): { a: Point; b: Point };
+    /** Cassi's step (dx, dy): where both land, or null if neither moves. */
+    step(dx: number, dy: number): { a: Point; b: Point } | null;
+    /** The step has landed. */
+    landed(): void;
+    /** A key pressed (lowercase): whether the room took it. */
+    key(k: string, repeat: boolean): boolean;
+  };
 }
 
 /** A minigame's framing, world pixels: what must show, and what a screen large enough frames instead. */
@@ -143,6 +162,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   arena: { world: arenaWorld, build: buildArena },
   workshop: { world: workshopWorld, build: buildWorkshop },
   mechanic: { world: mechanicWorld, build: buildMechanic },
+  mirror: { world: mirrorWorld, build: buildMirror },
 };
 
 /**
