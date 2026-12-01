@@ -20,6 +20,7 @@ import { buildMechanic, mechanicBuilding, mechanicWorld } from './mechanic';
 import { koiPond } from './pond';
 import { buildMine, type MinePack, mineWorld } from './mine';
 import { buildHedge, hedgeWorld } from './hedge';
+import { buildDash, dashWorld } from './dash';
 
 export interface Point { x: number; y: number }
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -158,6 +159,12 @@ export interface RoomScene {
    * can't step while `held`, and R calls `restart`.
    */
   stealth?: { champion: string; held(): boolean; restart(): void };
+  /**
+   * A course where the dash comes back only on breaking a camp (the Dash Gauntlet): its world's camps stand as units,
+   * break in one hit, pay nothing, ready the champion's spells as Vendetta's passive does, and regrow after `regrow`
+   * seconds. The player is `champion` while here; R or Backspace calls `restart` after putting it back at the entry.
+   */
+  gauntlet?: { champion: string; regrow: number; restart(): void; readonly status: { state: string; time: number; best: number } };
 }
 
 /** A minigame's framing, world pixels: what must show, and what a screen large enough frames instead. */
@@ -179,6 +186,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   mechanic: { world: mechanicWorld, build: buildMechanic },
   mine: { world: mineWorld, build: buildMine },
   hedge: { world: hedgeWorld, build: buildHedge },
+  dash: { world: dashWorld, build: buildDash },
 };
 
 /**

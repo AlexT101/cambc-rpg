@@ -279,6 +279,8 @@ export class Game {
   private mineCleared = true;
   /** The champion before a stealth room's, given back on leaving it. */
   private stealthFrom: string | null = null;
+  /** The champion before the Dash Gauntlet's, given back on leaving it. */
+  private gauntletFrom: string | null = null;
   /** Game time (s) each ability is ready again, by id. */
   private readyAt = new Map<string, number>();
   private shown: { character: string; steps: number[] } | null = null;
@@ -894,6 +896,8 @@ export class Game {
         return { dismiss: () => this.markers.get(key)?.dismiss(this.time) };
       },
     });
+    // The Dash Gauntlet's clusters are camps of its own world.
+    if (level.room.gauntlet) for (const e of world.entities) if (CAMPS.has(e.sprite)) level.units.push(this.addUnit(e.sprite, e.x, e.y, false, e, level));
     // Rooms paint their own bodies, so their markers hang over the footprint's top edge.
     for (const e of world.entities) if (e.marker) this.addMarker(e, level, { x: (e.x + (e.w ?? 1) / 2) * B, y: e.y * B });
     this.makeBoss(level);
@@ -967,6 +971,10 @@ export class Game {
     }
     if (k === 'r' && this.level.room?.stealth) {
       if (!e.repeat && !this.paused && !this.busy) this.level.room.stealth.restart();
+      return;
+    }
+    if ((k === 'r' || k === 'backspace') && this.level.room?.gauntlet) {
+      if (!e.repeat && !this.paused && !this.busy) this.restartGauntlet();
       return;
     }
     const ability = abilitiesFor(this.sprite).find(a => a.key === k);
@@ -1161,6 +1169,10 @@ export class Game {
       const s = to.room?.stealth;
       if (s) { this.stealthFrom ??= this.champ; this.setCharacter(s.champion); }
       else if (from.room?.stealth && this.stealthFrom) { this.setCharacter(this.stealthFrom); this.stealthFrom = null; }
+      // The Dash Gauntlet is run as its champion, with the dash spent; leaving it gives back the one before.
+      const g = to.room?.gauntlet;
+      if (g) { this.gauntletFrom ??= this.champ; this.setCharacter(g.champion); this.readyAt.set('dash', Infinity); }
+      else if (from.room?.gauntlet && this.gauntletFrom) { this.setCharacter(this.gauntletFrom); this.gauntletFrom = null; this.readyAt.delete('dash'); }
       from.room?.enter?.(false);
       to.room?.enter?.(true);
     }
@@ -1248,6 +1260,7 @@ export class Game {
   private destination(id: string): Portal | null {
     if (id === 'mine') return this.roomEntry('mine')();
     if (id === 'hedge') return this.roomEntry('hedge')();
+    if (id === 'dash') return this.roomEntry('dash')();
     const w = this.outdoor.world, home = (this.lair ?? this.fishLair())?.home;
     const door = w.entities.find(e => e.door === id);
     const at = id === 'spawn' ? w.start : id === 'fish' ? this.fishSpot : door ? w.doorstep(door) : null;
@@ -1716,7 +1729,7 @@ export class Game {
       : ability.kind === 'self' ? this.castSelf(ability)
       : this.dash(ability, tile);
     if (!done) return false;
-    this.readyAt.set(ability.id, this.time + ability.cooldown);
+    this.readyAt.set(ability.id, this.time + (ability.kind === 'dash' && this.level.room?.gauntlet ? Infinity : ability.cooldown));
     this.level.room?.cheer?.();
     // A fight starting startles the strays near it.
     if (this.level === this.outdoor) this.strays?.disturb(this.tile, this.time);
@@ -1882,13 +1895,16 @@ export class Game {
     if (u.foe) { this.hitFoe(u, damage, false); return; }
     this.wake(u);
     this.hits.set(u, this.time);
-    this.hurt(u, (CAMP_HIT * scale) / (u.tough?.hp ?? 1));
+    const gauntlet = this.level.room?.gauntlet;
+    this.hurt(u, gauntlet ? 1 : (CAMP_HIT * scale) / (u.tough?.hp ?? 1));
     if (u.health!.hp > 0) return;
     u.dead = { at: this.time, unseen: 0 };
     this.callOff(u);
     this.world.vacate(u.entity!);
     this.stuns.get(u)?.orbit.destroy();
     this.stuns.delete(u);
+    // In the Dash Gauntlet a break readies the champion's spells, as Vendetta's passive does a kill, and pays nothing.
+    if (gauntlet) { for (const a of abilitiesFor(this.sprite)) if (a.kind !== 'attack') this.readyAt.delete(a.id); return; }
     // A group cleared pays out its gems and gold to the champion, as a capture would.
     const group = u.group ?? [u];
     if (group.every(m => m.dead)) this.takeRewards(group);
@@ -1958,11 +1974,27 @@ export class Game {
     if (u.tough) return;
     d.unseen = this.visible[e.y * this.world.width + e.x] ? 0 : d.unseen + dt;
     const taken = (t: Point) => t.x === e.x && t.y === e.y;
-    if (fade > 0 || d.unseen < CAMP_RESPAWN || taken(this.tile) || (this.partner && taken(this.partner.tile))) return;
+    const regrow = this.level.room?.gauntlet?.regrow;
+    if (fade > 0 || (regrow !== undefined ? this.time - d.at < regrow : d.unseen < CAMP_RESPAWN) || taken(this.tile) || (this.partner && taken(this.partner.tile))) return;
+    this.revive(u);
+  }
+
+  /** A dead camp back at full health. */
+  private revive(u: Unit) {
     u.dead = u.health = u.awake = undefined;
     u.sprite.alpha = u.shadow.alpha = 1;
     u.sprite.visible = u.shadow.visible = true;
-    this.world.occupy(e);
+    this.world.occupy(u.entity!);
+  }
+
+  /** The Dash Gauntlet run again: back on the start pad, every cluster whole, the dash spent and the clock reset. */
+  private restartGauntlet() {
+    const lvl = this.level, room = lvl.room!;
+    this.switchLevel({ level: lvl.name, ...room.entry });
+    for (const u of lvl.units) if (u.dead && u.entity) this.revive(u);
+    this.readyAt.clear();
+    this.readyAt.set('dash', Infinity);
+    room.gauntlet!.restart();
   }
 
   private updateHealth(dt: number) {
@@ -2425,7 +2457,7 @@ export class Game {
   private updateAbilityBar() {
     const t = this.tile;
     if (!this.pastStart && (this.level !== this.outdoor || !this.startIslet.has(t.y * this.outdoor.world.width + t.x))) this.pastStart = true;
-    const wanted = (this.pastStart && (this.level === this.outdoor || !!this.level.boss)) || !!this.level.room?.mine;
+    const wanted = (this.pastStart && (this.level === this.outdoor || !!this.level.boss)) || !!this.level.room?.mine || !!this.level.room?.gauntlet;
     const change = this.travel ?? this.beaming;
     const shown = !change || this.barShown === null ? wanted : change.switched && !wanted ? false : this.barShown;
     if (shown === this.barShown) return;
