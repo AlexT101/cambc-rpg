@@ -17,6 +17,7 @@ import { buildWarRoom, warRoomBuilding, warRoomWorld } from './warroom';
 import { buildWorkshop, workshopBuilding, workshopWorld } from './workshop';
 import { buildMechanic, mechanicBuilding, mechanicWorld } from './mechanic';
 import { koiPond } from './pond';
+import { buildDash, dashWorld } from './dash';
 
 export interface Point { x: number; y: number }
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -124,6 +125,14 @@ export interface RoomScene {
   talked?(e: Entity): void;
   /** At the minigame: a choice made in its panel over the game (a side backed, the next fight, leaving). */
   act?(action: string): void;
+  /**
+   * A course where the dash comes back only on breaking a camp (the Dash Gauntlet): its world's camps stand as units,
+   * break in one hit, pay nothing, ready the champion's spells as Vendetta's passive does, and regrow after `regrow`
+   * seconds. The player is `champion` while here; R or Backspace calls `restart` after putting it back at the entry.
+   */
+  gauntlet?: { champion: string; regrow: number; restart(): void; readonly status: { state: string; time: number; best: number } };
+  /** The player came into the room (true) or left it (false). */
+  enter?(on: boolean): void;
 }
 
 /** A minigame's framing, world pixels: what must show, and what a screen large enough frames instead. */
@@ -143,6 +152,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   arena: { world: arenaWorld, build: buildArena },
   workshop: { world: workshopWorld, build: buildWorkshop },
   mechanic: { world: mechanicWorld, build: buildMechanic },
+  dash: { world: dashWorld, build: buildDash },
 };
 
 /**
