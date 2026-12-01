@@ -225,26 +225,35 @@ A stealth game. Sneak through a walled garden past patrolling guards, take a gem
 
 A time trial as Vendetta over floor islands and holes. The dash crosses holes but not walls. In this room it comes back only by breaking a gem cluster, after Vendetta's passive that a kill readies both her abilities. The rhythm is break, dash, break, dash, across the course.
 
-**Direction (user):** kept; one new level.
+**Direction (user):**
+- Kept; one new level.
+- **Decided: falling.** A dash lands exactly where it is aimed, and one aimed at a hole drops Vendetta in, which fails the run. The user approved the small opt-in change to the dash in `Game.ts` this needs (below).
 
-**The MVP** (`rooms/dash.ts`; `Game.ts` runs its clusters through the interface's `breakables`):
+**The game** (`rooms/dash.ts` is the room; `rooms/dash-levels.ts` holds the courses, shared with the checker; `Game.ts` runs the clusters and the falling dash through the interface's `breakables`):
 
 | Part | What it does now |
 | --- | --- |
-| Course | One 50×13 course, about 10 dashes on the intended route. |
-| Clusters | Break in one hit and regrow after 3 s, so a mistake costs time rather than a restart. |
-| Obstacles | A wall to dash round, a risky stepping-stone line against a longer safe one, and two landing pads of which only one lines up the next dash. |
-| Timer | Runs from leaving the start pad to the goal pad. Shows the session's best and medal times. Reaching the goal is one level completed. |
-| Controls | Q dashes the way the keys point, or toward the pointer. R or Backspace restarts. |
+| Levels | Two (`DASH_LEVELS`), all laid in the room's one world, one band each with 16 rows of void between them. `start()` places Vendetta in the band of `arcade.level()`, and the view frames only that band. |
+| Level 1, the rhythm | 50×13. A wall to dash round, a risky line of stepping stones against a longer safe walk, and two landing pads of which only one lines up the next dash. The stones are now diagonal and straight hops, so they can be dashed with the keys alone, and 4–6 of the 8 keyed aims from each one fall. The risky line saves about 2 s on the solver's route (15.3 s against 17.4 s), so gold needs it. |
+| Level 2, clusters in the way | 44×10. Clusters stand in the path rather than at the gaps. The start island's cluster is behind the start pad, so its dash is carried to the gap. A cluster plugs a one-tile causeway: breaking it opens the way and readies a dash, which the next island, with no cluster of its own, needs for its far gap. Then a slalom of stones in the void, a pedestal on each diagonal of each stone. A diagonal dash's path has only one middle tile, so only the pedestal on the way to the next stone opens its lane. The straight lane between them leads to a hole. Level 1 never needs either the carry or the choice. |
+| Dash | Lands exactly on the tile aimed at: two tiles the held way, or the clicked tile, pulled in along the line to the dash's reach. Over a hole, Vendetta sinks and, a second later, the game-over overlay reads "Fell!" with the time. Aimed at a wall, a cluster or a tile no path reaches, it fails and stays ready. |
+| Walking | The room's `step`: a held diagonal toward a hole stays put rather than sliding along the edge, and a straight step waits 70 ms after a fresh walking key for a second key that makes it a diagonal. Without these, holding W+D at an edge walked north first and the dash left from the wrong tile. |
+| Clusters | Break in one hit and regrow after 3 s. A live cluster blocks a dash's path. |
+| Clock | Runs from leaving the start pad (for anything but the exit) to the goal pad. The strip shows time, the level's best and its medal times. A win reports the medal, the time and the best through `arcade.win`. Medals: level 1 16/24/40 s, level 2 13/19/32 s. The solver's route takes 14.3 s and 19.4 s on level 1 and 11.8 s and 15.3 s on level 2 when each hit and dash waits 250 ms and 500 ms. |
+| View | Fits the level's rows, from a head's height over the top row to the cliff under the bottom one, between the strip and the ability bar (fixed pixel sizes, so on a short window it zooms out further). At most 0.8×, so level 2 still shows what's ahead. Checked at 1280×720, 1440×900 and 1920×1080. |
+| Exit tile | A dark slab with a chevron, west of each start pad. On the pad nothing is at stake, so it leaves at once. Mid-run it asks first. |
+| Keys | Q dashes. R or Backspace restarts. The card says so, and the strip no longer does. |
+
+**The shared change** (approved): `minigame/types.ts` adds `breakables.fall`; `Game.dash` honours it (the exact landing, and `sinking` for the body: it shrinks toward its feet and fades over 0.5 s, with no shadow over the hole), and `startMinigame`/`endMinigame` stand it up again. Nothing changes for a room without `fall`.
 
 **Known rough edges:**
-- The risky line may be too forgiving with keyboard aim.
-- The timer strip carries "R RESTART" instruction text.
-- The fixed 0.75× view can clip the top and bottom rows.
-- There's no exit tile; you leave with Escape or T.
-- There is no way to fail, so it never shows the game-over overlay.
+- Each level's view frames its own rows, so the two levels are drawn at different scales (0.71× and 0.8× at 1440×900).
+- A keyed dash needs the direction held before Q. Pressing Q before the second key of a diagonal aims straight, which over the stones is a fall.
+- Best times are kept per level for the session, in the room. The scoreboard counts levels won, not times.
 
-**Scripts:** `scripts/minigames/dash-design.mjs` checks and solves the level, and `scripts/minigames/dash-run.mjs` plays its route through the room (`PORT=5181`).
+**Scripts** (`scripts/minigames/`):
+- `dash-design.mjs [LEVEL]` checks each course: every walking area has a cluster in reach, the fastest route keyed and with the pointer, the share of keyed aims that fall at each dash on the route, and no stuck state either way. It writes `.tmp/route-<level>.json`.
+- `dash-run.mjs [LEVEL]` (`PORT=5181`, `DELAY=ms` for a human pace) plays that route through the room to the win overlay. On level 1 it first checks the rules: the spent dash, a break readying it, exact landing, the wall, regrowth, R, a fall to the game-over overlay and Restart, and the exit tile.
 
 ## Mirror Hall
 

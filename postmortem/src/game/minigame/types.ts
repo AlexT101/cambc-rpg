@@ -74,9 +74,11 @@ export interface Minigame {
   /**
    * Camps in the room's world stand as targets (the Dash Gauntlet): each breaks in one hit, pays nothing, readies the
    * champion's spells as Vendetta's passive does a kill, and regrows after `regrow` seconds. The `spent` abilities (by
-   * id) start spent and never come back on their own cooldown.
+   * id) start spent and never come back on their own cooldown. With `fall`, a dash lands exactly where it is aimed (the
+   * held way's tile, or the clicked one, pulled in to its reach) rather than on the free tile nearest it: aimed over a
+   * hole, the champion lands in it and sinks, and the game's `landed` finds the player on a hole.
    */
-  breakables?: { regrow: number; spent: string[] };
+  breakables?: { regrow: number; spent: string[]; fall?: boolean };
   /**
    * A descent (the Deep Mine): floors laid out one at a time in the room's own world, whose monsters Game puts in,
    * wakes by nearness (`wake` tiles) and walks after the player (a step taking `step[sprite]` seconds). Clearing a

@@ -105,6 +105,8 @@ const FIGHT_LOST = 5;
 const CAMP_HIT = 1 / 8, RECOVER = 5, DEATH_FADE = 0.6, CAMP_RESPAWN = 10;
 /** Seconds a dash leaves the champion untouchable: its slide and a little after. */
 const DODGE = 0.25;
+/** Seconds a body takes to sink into a hole a dash took it into (a minigame where dashes fall). */
+const SINK_TIME = 0.5;
 /** The other team's health bar: the visualiser's red. */
 const ENEMY_COLOR = 0xe8534f;
 /**
@@ -351,6 +353,8 @@ export class Game {
   private unseenFor = 0;
   /** Game time until which the player's dash makes it untouchable, and until which it is stunned. */
   private dodgeUntil = 0;
+  /** When the player's body starts sinking into a hole a dash took it into (a minigame where dashes fall), or null. */
+  private sinking: number | null = null;
   private stunnedUntil = 0;
   /** Each of the player's bodies' bush cluster (-1 off bushes) and since when, in fight time, it has stood in it. */
   private bushTime = new Map<Unit, { bush: number; since: number }>();
@@ -1686,12 +1690,30 @@ export class Game {
       this.playerBreath += dt / (BREATH_PERIOD * 0.85);
       this.breathe(this.player, this.playerBreath);
     }
+    if (this.sinking !== null && !this.move) this.sink(clamp((this.time - this.sinking) / SINK_TIME, 0, 1));
     const f = this.partner;
     if (f && !f.move) {
       f.unit.sprite.scale.set(f.facing * (B / 40), B / 40);
       f.breath += dt / (BREATH_PERIOD * 0.85);
       this.breathe(f.unit, f.breath);
     }
+  }
+
+  /** The player's body `k` of the way down a hole: shrinking toward its feet and fading as it drops away, eased. */
+  private sink(k: number) {
+    const p = this.player, e = k * k * (3 - 2 * k), s = (B / 40) * (1 - 0.6 * e);
+    p.sprite.scale.set(this.facing * s, s);
+    p.sprite.alpha = 1 - e;
+    p.lift = -0.15 * B * e;
+    this.positionUnit(p);
+  }
+
+  /** Up out of a hole, whole. */
+  private unsink() {
+    if (this.sinking === null) return;
+    this.sinking = null;
+    this.player.lift = 0;
+    this.player.sprite.alpha = this.player.shadow.alpha = 1;
   }
 
   private breathe(u: Unit, phase: number) {
@@ -2269,6 +2291,7 @@ export class Game {
   /** Out of a minigame's room: its HUD away, and the champion and abilities as they were. */
   private endMinigame(mg: Minigame) {
     mg.stop();
+    this.unsink();
     this.arcade.exited();
     if (this.minigameFrom) this.setCharacter(this.minigameFrom, true);
     this.minigameFrom = null;
@@ -2280,6 +2303,7 @@ export class Game {
     const mg = level.room!.minigame!;
     this.empowered = false;
     this.readyAt.clear();
+    this.unsink();
     for (const id of mg.breakables?.spent ?? []) this.readyAt.set(id, Infinity);
     if (mg.breakables) for (const u of level.units) if (u.dead && u.entity) this.revive(u);
     for (const u of this.champions()) if (u.health) Object.assign(u.health, { hp: 1, trail: 1, shield: 0 });
@@ -2550,8 +2574,20 @@ export class Game {
       }
       frontier = next;
     }
+    // A minigame where dashes fall (the Dash Gauntlet's): exactly the tile aimed at, pulled in along the line to the
+    // dash's reach, if a path reaches it; a hole there takes the champion down (`sinking`).
+    let sink = false;
+    if (this.minigame?.breakables?.fall) {
+      const dx = click.x - from.x, dy = click.y - from.y, d = Math.max(Math.abs(dx), Math.abs(dy)), r = ability.range;
+      const aim = d > r ? { x: from.x + Math.round((dx * r) / d), y: from.y + Math.round((dy * r) / d) } : { x: click.x, y: click.y };
+      if ((aim.x === from.x && aim.y === from.y) || !seen.has(`${aim.x},${aim.y}`)) return false;
+      sink = !w.isLand(aim.x, aim.y);
+      if (!sink && !w.walkable(aim.x, aim.y)) return false;
+      best = aim;
+    }
     if (!best || far(best) >= far(from)) return false;
     const p = this.player;
+    if (sink) this.sinking = this.time + DASH_MOTION.durationMs / 1000;
     if (best.x !== from.x) this.facing = Math.sign(best.x - from.x);
     this.tile = best;
     // A dash slips through blows landing as it goes, and for a moment after.
@@ -2928,8 +2964,10 @@ export class Game {
     const dark = this.level.room?.darkness?.() ?? 0;
     // Hidden in a bush from a boss fighting: drawn faint, as an unseen foe is, though never gone.
     const fight = this.level.boss?.started && !this.level.boss.defeated;
-    if (!this.beaming) for (const u of this.champions()) u.sprite.alpha += ((fight && this.hiddenInBush(u) ? 0.5 : 1) - u.sprite.alpha) * 0.18;
-    for (const u of this.champions()) u.shadow.alpha = u.sprite.alpha * (1 - dark);
+    // A body sinking into a hole keeps the fade `sink` gives it, and casts no shadow over the hole.
+    const sunk = this.sinking !== null ? this.player : null;
+    if (!this.beaming) for (const u of this.champions()) if (u !== sunk) u.sprite.alpha += ((fight && this.hiddenInBush(u) ? 0.5 : 1) - u.sprite.alpha) * 0.18;
+    for (const u of this.champions()) u.shadow.alpha = u === sunk ? 0 : u.sprite.alpha * (1 - dark);
     for (const u of this.units) if (u.foe) u.shadow.alpha = u.sprite.alpha * (1 - dark);
   }
 
