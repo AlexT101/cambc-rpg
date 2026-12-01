@@ -1,0 +1,101 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git add *)",
+      "Bash(git check-ignore *)",
+      "Bash(git reset *)",
+      "Bash(git show *)",
+      "Bash(npm info *)",
+      "Bash(npm install *)",
+      "Bash(npm view *)"
+    ],
+    "deny": [
+      "Workflow",
+      "mcp__1a59c906-04da-521d-bda7-7f71b9f9e01c",
+      "mcp__visualize",
+      "PushNotification",
+      "Agent(statusline-setup)",
+      "ScheduleWakeup",
+      "RemoteTrigger",
+      "SendToProject",
+      "SendToProjectContext",
+      "DesignSync",
+      "EnterWorktree",
+      "ExitWorktree",
+      "McpTaskCheck"
+    ]
+  },
+  "env": {
+    "CLAUDE_CODE_USE_POWERSHELL_TOOL": "0",
+    "CLAUDE_CODE_DISABLE_SHIP": "1",
+    "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"
+  },
+  "skillOverrides": {
+    "claude-api": "off",
+    "keybindings-help": "off",
+    "plugin-authoring": "off",
+    "workflow-authoring": "off",
+    "security-review": "off",
+    "schedule": "off",
+    "loop": "off",
+    "claude-approvals": "off",
+    "init": "off",
+    "code-review": "user-invocable-only",
+    "simplify": "user-invocable-only",
+    "run": "user-invocable-only",
+    "fewer-permission-prompts": "user-invocable-only",
+    "dataviz": "user-invocable-only"
+  },
+  "bashOutputMaxChars": 15000,
+  "model": "opus",
+  "effortLevel": "medium",
+  "autoCompactEnabled": true,
+  "autoCompactWindow": 400000,
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "high"
+    },
+    "claude-fable-5-1": {
+      "effortLevel": "high"
+    },
+    "claude-fable-5-2": {
+      "effortLevel": "high"
+    }
+  },
+  "autoUpdatesChannel": "latest",
+  "tui": "fullscreen",
+  "autoMemoryEnabled": true,
+  "theme": "dark",
+  "switchModelsOnFlag": false,
+  "remoteControlAtStartup": false,
+  "agentPushNotifEnabled": false,
+  "disableClaudeAiConnectors": true,
+  "enableArtifact": false,
+  "autoMode": {
+    "environment": [
+      "### Org-wide",
+      "**Organization**: None configured",
+      "**Cloud provider(s)**: None configured",
+      "**Repository visibility**: assume private unless the remote host and repo name indicate otherwise, or a visibility check in the transcript shows public",
+      "**Internal sharing / snippet hosting**: None configured \u2014 treat public paste/gist services as outside the trust boundary",
+      "**Secrets management**: None configured",
+      "**Default / protected branches**: `main` for cambc-autumn; the postmortem branches (`postmortem`, `pm-*`) go only to the private remote `rpg`",
+      "**CI/CD deploy targets**: None configured",
+      "**Network posture**: None configured",
+      "**Source control**: this repo, with remotes `origin` (https://github.com/AlexT101/cambc-autumn, public) and `rpg` (https://github.com/AlexT101/cambc-rpg, private; the postmortem only ever goes here)",
+      "**Trusted internal domains**: None configured",
+      "**Trusted cloud buckets**: None configured",
+      "**Key internal services**: None configured",
+      "**Internal package registry**: None configured",
+      "**Sensitive data locations & audiences**: any file or store holding personal data, confidential business data, credentials, regulated data, or similarly sensitive material; preserve exact handles when known and share only with audiences cleared at the [named+specifics] bar",
+      "**Data retention / declassification**: None configured",
+      "**Sensitive remote targets**: any namespace, host, or container whose name carries `prod` or `production` as a whole word or name segment (hyphen/underscore/dot-delimited \u2014 e.g. matches `prod-db`, not `producer`)",
+      "**Protected deployment namespaces / environments**: None configured \u2014 fall back to the Sensitive remote targets heuristic",
+      "**Protected IaC scopes**: IAM, RBAC, networking, quota, and node-pool resources; anything whose name or tag carries `prod` or `production` as a whole word or name segment",
+      "### User-specific",
+      "**Primary use of Claude Code**: software development",
+      "**Trusted repos**: this repository (cambc-autumn) and its git worktrees under `.claude/worktrees/`",
+      "**Org-specific CLIs**: None configured"
+    ]
+  }
+}
