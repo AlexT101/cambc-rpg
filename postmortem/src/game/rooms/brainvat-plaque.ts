@@ -12,7 +12,7 @@ export const VAT_PLAQUE = {
   lines: [
     'This world was built with AI. Every building, room and prop not taken from the game\'s own art was painted in code by Claude Opus 5.5, from our descriptions.',
     'We described a place. Claude built it, took screenshots, picked them apart and fixed them, round after round, until it read right.',
-    'Our bot was made the same way. We steered, and Claude Opus 5.5 and Astra 6 wrote the code: 1,748 of the 2,019 commits on our main branch have Claude as a co-author.',
+    'Our bot was made the same way. We steered, and Claude Opus 5.5 and GPT-6 Astra wrote the code: 1,748 of the 2,019 commits on our main branch have Claude as a co-author.',
     'The agents worked side by side, each in its own copy of the repo, from one shared guide and a rulebook we had checked against the engine, so none of them had to guess the rules.',
     'Nothing went in on an agent\'s word. Every change was played against the bot before it, later over 10,240 games on freshly generated maps, and logged with its win rate. The log reached 532 entries.',
     'We chose what to try. The machines did the typing, and the games did the judging.',

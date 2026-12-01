@@ -82,7 +82,7 @@ export function warRoomWorld(): World {
   floor(1, W - 1, 4, 23);
   floor(11, 14, 23, 24);
   w.exits.push({ x0: 11, y0: 23, width: 3, height: 1 });
-  w.add({ sprite: 'map-table', x: 6, y: 6, w: 13, h: 14, label: 'Map table' });
+  w.add({ sprite: 'map-table', x: 6, y: 6, w: 13, h: 14, label: 'Map table', lines: TABLE_LINES });
   // After the table, so the dais's prompt wins where both are in reach.
   w.add({ sprite: 'dais', x: 6, y: 4, w: 13, h: 1, label: 'The draft', lines: ['Drafting…'] });
   w.add({ sprite: 'map-rack', x: 1, y: 11, w: 4, h: 2 });
@@ -91,11 +91,21 @@ export function warRoomWorld(): World {
   return w;
 }
 
+/**
+ * Said the first time the player steps up to the table, before it opens (`scene.use` declines it once). Sources:
+ * research/EXPERIMENTS.md, "Draft lab draft2 and counter-aware drafting (2026-10-30)" (counters: 48.4% of 10,240
+ * against the same draft without them; re-ranking changed the team on ~11% of maps); the draft's model as `why.ts`.
+ */
+const TABLE_LINES = [
+  'Our draft is a model, not a fixed list. We fitted it to about a million games with random teams, and it scores every team we could pick from 92 features of the map.',
+  "It doesn't counter the other team's picks. We tried: counter-picks changed our team on about 1 map in 9, and won no more games.",
+  'Pick a map from the rack, or design your own, and see how our draft changes.',
+];
+
 const STELLAR_LINES = [
   'Build a map on the table and our bot will draft for it. The statues by the wall are its picks.',
-  "This is the same draft code our bot ran in its matches. Its model was trained on about a million self-play games with random drafts.",
-  'It looks at 92 features of the map, like how far apart the spawns are, where the gems and gold are, and how open the ground is.',
-  'It ignores the other team\'s picks, so on a symmetric map both sides draft the same team.',
+  "It's the same draft code our bot ran in its matches, running here in your browser.",
+  'It reads things like how far apart the spawns are, where the gems and gold are, and how open the ground is.',
   'Prism makes it into nine teams out of ten. Take the gems off the map and see what happens.',
 ];
 
@@ -966,6 +976,8 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
   };
 
   // An arrow up at the table's front edge until the player first steps up to it, as over the fight pit's bookie.
+  /** Whether the table's lines have been said: once a session, as the room is built once. */
+  let briefed = false;
   let tableArrow: { dismiss(): void } | null = ctx.marker({ x: ((PLAN.table.x0 + PLAN.table.x1) / 2) * PX, y: (PLAN.table.y1 - 4) * PX }, 'up');
 
   /**
@@ -1021,6 +1033,8 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       if (e.sprite !== 'map-table') return false;
       tableArrow?.dismiss();
       tableArrow = null;
+      // The first time, the game shows the table's `lines`, and the table opens once they are closed (`talked`).
+      if (!briefed) { briefed = true; return false; }
       engaged = true;
       ctx.engage(true);
       return true;
@@ -1046,6 +1060,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       placeTokens();
       ctx.engage(false);
     },
+    talked(e: Entity) { if (e.sprite === 'map-table') scene.use!(e); },
     leaveLabel: 'Exit Map Table',
     frame: () => (engaged ? FRAME : null),
     update({ dt, time }) {

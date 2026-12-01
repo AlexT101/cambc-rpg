@@ -76,6 +76,35 @@ export const CHANGES: Change[] = [
     title: 'Triple the Value of Gold', rate: 46.9, vs: 'vs the same bot valuing gold as before',
     text: 'Intercontinental Fish farmed gold hard, so we valued gold three times higher when choosing camps. But our model already priced gold by the emblems it buys, and gems are what score.',
   },
+  // research/CHANGES.md, 508 ("51.1% of 20,480 against 507"); EXPERIMENTS.md, "Macro programme" ("eoq-hi/lo below the
+  // derived EOQ"); bots/finals/src/economy/bank.cc (`below_bank_floor`; Prism exempt through `retaining_gems`).
+  {
+    title: 'Bank When the Trip Pays', rate: 51.1, vs: 'vs our previous version', games: 20480,
+    text: 'Instead of a fixed 25 gems, each champion works out the smallest bag worth a trip: larger for a long walk or fast farming, smaller while our carriers keep dying. Raising or lowering it only did worse. Prism still keeps her bag.',
+  },
+  // research/CHANGES.md, 37 ("52.6% (582), 55.2% at 100M"); still in the final bot (combat/plan.cc).
+  {
+    title: 'Try Every Order', rate: 52.6, vs: 'vs our previous version', games: 582,
+    text: 'Each turn, a champion tries every legal order of its steps, dashes and attacks, on enemies and camps alike, and plays the best. A step only counts if an attack follows it.',
+  },
+  // research/CHANGES.md, 141 ("49.9%"); EXPERIMENTS.md, "Comms packing (2026-10-25, astraeus)" ("49.9% of 1104";
+  // claims read from priorities "matched the ally's own in all 12260 reads").
+  {
+    title: 'Hide Claims in Turn Order', rate: 49.9, vs: 'vs our bot at the time', games: 1104,
+    text: 'A team shares only 8 bytes, but a champion\'s turn priority shows to anyone who can see it. So we packed each champion\'s chosen camp into its priority. Allies read all 12,260 claims right, but the team played no better.',
+  },
+  // research/EXPERIMENTS.md, "Strategy and economy" ("an escort (a 150+ carrier waits for 2 allies) was level
+  // locally ... scrims vs the top 5: 28-47 -> 26-49 and 24-51"): 50 of 150 over both sets.
+  {
+    title: 'Escort Big Bags', rate: 33.3, vs: 'in scrims against the ladder\'s top five teams (37.3% without it)', games: 150,
+    text: 'A champion carrying 150 gems or more waited for two allies before walking to the altar. Against our own bot it played level, so we tried it on the ladder. There it lost.',
+  },
+  // research/EXPERIMENTS.md, "Draft lab draft2 and counter-aware drafting (2026-10-30)" ("counters (fixed) ... against
+  // the no-counter refit 48.4%"; "Re-ranking changes the team on ~11% of maps (near ties)"; 10,240 games each).
+  {
+    title: 'Counter the Enemy\'s Draft', rate: 48.4, vs: 'vs the same draft without counter-picks', games: 10240,
+    text: 'Our draft model learned which champions beat which, and re-ranked its team after each enemy pick. It changed our team on only about 1 map in 9, all near ties, and re-ranking spent fuel the draft needed elsewhere.',
+  },
 ];
 
 /** Whether a change counts as a success: strictly over 50%. */

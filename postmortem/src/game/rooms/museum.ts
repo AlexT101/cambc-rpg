@@ -36,7 +36,10 @@ interface Exhibit { x: number; y: number; label: string; show: Show; lines: stri
 
 /**
  * The exhibits, a tour from the door: the first row about the economy and the clock, the second about risk, the dais
- * about the draft, the altar and the rival we feared. Every number is from research/CHANGES.md and EXPERIMENTS.md.
+ * about the draft, the altar and the rival we feared. Every number is from research/CHANGES.md and EXPERIMENTS.md, but
+ * the hourglass's finals count: our "Turn rollover" turns in replays/finals/ (603 of 686,031 champion turns over our 168
+ * games, 97 of them in the 42 against Claudus Maximus); the fuel passes with GPT-6 Astra and Fish's OCaml finding are the
+ * team's own account. The altar's floor is CHANGES 458, then 508.
  */
 const EXHIBITS: Exhibit[] = [
   {
@@ -64,6 +67,8 @@ const EXHIBITS: Exhibit[] = [
       'A fifth of our Prism\'s deaths came from her turns running out of fuel.',
       'Starting a new goal with under 4,000 fuel left ran out 98% of the time, so we stopped doing it.',
       'Our escape planner looks five turns ahead in a 15x15 area. With 43,000 fuel per plan it won 33.9% of games. With 10,000, it won 51.9%.',
+      'In the finals our champions still ran out on 603 of 686,031 turns, about 3.6 a game. We ran pass after pass of fuel optimizations with GPT-6 Astra, but never got it down to zero.',
+      'Intercontinental Fish found that bots written in OCaml got more favorable fuel limits. We didn\'t know about that until after the final submission deadline.',
     ],
   },
   {
@@ -118,7 +123,8 @@ const EXHIBITS: Exhibit[] = [
   {
     x: 10, y: 5, label: 'Altar', show: { kind: 'altar' },
     lines: [
-      'We never bank small bags: under 25 gems, a champion keeps farming. Our tributes grew from about 20 gems to about 40.',
+      'Small bags aren\'t worth the walk. Making champions farm on until they held 25 gems grew our tributes from about 20 gems to about 40.',
+      'Our final bot works out each trip\'s floor instead: higher for a long walk or fast farming, lower while our carriers keep dying.',
       'We copied a feint from Mite: next to an altar, start a tribute at the end of every turn, since it\'s free, and cancel it next turn if needed.',
       'When an enemy started a winning tribute, rushing in to stun it got 63% of our runners killed within 25 rounds. Now we wait and arrive just in time to stop it.',
     ],

@@ -22,7 +22,8 @@ import { packTextures } from '../sheet';
 /**
  * The plaques, read with E. Sources: research/notes/ladder-scrims-2026-11-06/README.md (the ladder on 6 November),
  * research/EXPERIMENTS.md (Fish's fights 2026-11-11, their Vesper 2026-11-13, the scrims 2026-11-11; BattleCats
- * reverse-engineered 2026-11-12). Fish's placing (third) is the team's own account; the repo does not record it.
+ * reverse-engineered 2026-11-12), research/CHANGES.md 464 (their turn order in ours, from
+ * research/fish-2026-11-05/TEAM.md 1d: "held out ... 52.9% ... of 40,960"). Fish's placing (third) is the team's own account; the repo does not record it.
  */
 export const FISH_PLAQUE = {
   label: 'Intercontinental Fish Monument',
@@ -32,6 +33,7 @@ export const FISH_PLAQUE = {
     'They played Cassi & Issac in 97% of the ranked games we sampled.',
     'They fought as a group. Just before their first hit, an average of 1.65 of their champions were within four tiles of the target. Ours: 0.83.',
     'They also fed their Vesper Vale. When she died even once, we won 76.3% of games. When she didn\'t, 44.8%.',
+    'We copied their turn order. Once an enemy is in reach, a champion takes the last turn of one round and the first of the next: two turns in a row. It won 52.9% of 40,960 games against our bot without it.',
   ],
 };
 
