@@ -1,22 +1,24 @@
 # Minigames
 
-Minigame rooms for the postmortem, each built first as a quick playtest MVP to find out whether it's fun. Five are kept, to be played from cabinets in an arcade room ([The arcade](#the-arcade)). None is merged into `postmortem` yet. Each MVP sits on its own branch, in its own worktree, with placeholder art. All five are merged together on `pm-arcade`, with one shared minigame interface and a stub arcade ([The scaffold](#the-scaffold-pm-arcade)); further work on the games starts from there.
+Minigame rooms for the postmortem, each built first as a quick playtest MVP to find out whether it's fun. Five are kept, played from cabinets in an arcade room ([The arcade](#the-arcade)). None is merged into `postmortem` yet. Everything lives on `pm-arcade`: the five MVPs merged behind one shared minigame interface ([The scaffold](#the-scaffold-pm-arcade)), then a second round on each game and the arcade room, one agent each, squashed to one commit per agent.
 
 This file records what each game is meant to be, what its MVP does today, and what playtesting has said. The numbers and rules under "The MVP" are the MVP's first guesses, not decisions: tune or replace them as playtesting calls for. Only the points under "Direction" come from the user.
 
 ## Status
 
-| Game | Status | Branch | Commit | Worktree | Port | URL |
-| --- | --- | --- | --- | --- | --- | --- |
-| [Deep Mine](#deep-mine) | Kept; in development | `pm-mine` | `420d18af` | `.claude/worktrees/mine` | 5186 | `?room=mine` |
-| [Hedge Garden](#hedge-garden) | Kept; in development | `pm-hedge` | `b7878e64` | `.claude/worktrees/hedge` | 5183 | `?room=hedge` |
-| [Dash Gauntlet](#dash-gauntlet) | Kept; in development | `pm-dash` | `875d36aa` | `.claude/worktrees/dash` | 5181 | `?room=dash` |
-| [Mirror Hall](#mirror-hall) | Kept; in development | `pm-mirror` | `28b3b361` | `.claude/worktrees/mirror` | 5182 | `?room=mirror` |
-| [Tactics Table](#tactics-table) | Kept; in development | `pm-tactics` | `bc22bdbb` | `.claude/worktrees/tactics` | 5185 | `?room=tactics` |
-| [The arcade](#the-scaffold-pm-arcade) | Scaffold: the five MVPs merged, the shared interface, a stub room | `pm-arcade` | `9cdd5747` | `.claude/worktrees/arcade` | 5187 | `?room=arcade` |
-| [Monster Pit](#monster-pit-scrapped) | **Scrapped** (the Deep Mine was preferred) | `pm-pit` | `f7e49dd8` | `.claude/worktrees/pit` | 5184 | `?room=pit` |
+All five games and the arcade room run from one checkout of `pm-arcade` (worktree `.claude/worktrees/arcade`, port 5187). Each game is also reached by URL.
 
-Worktree paths are relative to the repo root. Every MVP branch was cut from `postmortem` and has one commit on top of it; `git show <branch> --stat` lists its files. `pm-arcade` was cut from `postmortem` at `3e1190f8`, merges the five MVP branches, and adds one commit on top. The MVP branches themselves are unchanged.
+| Game | Status | Levels | Second round (on `pm-arcade`) | Agent's branch | MVP branch | URL |
+| --- | --- | --- | --- | --- | --- | --- |
+| [The arcade](#the-arcade) | The room, its house and door, the scoreboard | | `903540d4` | `pm-arcade-room` | (scaffold `9cdd5747`) | `?room=arcade` |
+| [Deep Mine](#deep-mine) | Kept; second round done | generated | `cb72704b` | `pm-mine-2` | `pm-mine` | `?room=mine` |
+| [Hedge Garden](#hedge-garden) | Kept; second round done | 2 | `d713ead7` | `pm-hedge-2` | `pm-hedge` | `?room=hedge` |
+| [Dash Gauntlet](#dash-gauntlet) | Kept; second round done | 2 | `61441a27` | `pm-dash-2` | `pm-dash` | `?room=dash` |
+| [Mirror Hall](#mirror-hall) | Kept; second round done | 5 | `6b2c2f4a` | `pm-mirror-2` | `pm-mirror` | `?room=mirror` |
+| [Tactics Table](#tactics-table) | Kept; second round done | 5 | `31621efd` | `pm-tactics-2` | `pm-tactics` | `?room=tactics` |
+| [Monster Pit](#monster-pit-scrapped) | **Scrapped** (the Deep Mine was preferred) | | | | `pm-pit` | `?room=pit` (on `pm-pit` only) |
+
+History: `pm-arcade` was cut from `postmortem` at `3e1190f8`. It merges the five MVP branches (each one commit on `postmortem`), adds the scaffold (`9cdd5747`) and its follow-ups, then one squashed commit per second-round agent, whose message lists the agent's own commits. The MVP branches, the agents' branches and `pm-pit` stay on the private remote unchanged, for reference.
 
 ## The arcade
 
@@ -39,7 +41,7 @@ Worktree paths are relative to the repo root. Every MVP branch was cut from `pos
 - **Cabinets:** a small hall with only our five: the Deep Mine, the Hedge Garden and the Dash Gauntlet in a row across the back, the Mirror Hall and the Tactics Table (a cocktail cabinet you sit at) in a row nearer the door, under the gaps, with floor between them all (the user's choice). The scoreboard hangs over the counter on the north wall. Each screen plays a loop of its game: the mine's shaft scrolling past ledges, a guard's sight sweeping the garden, a dash over the void, two mirrored figures stepping, the tactics board's turns.
 - **Scoreboard:** over the counter, a board of bulbs showing each game's mark and its count, read from `ctx.arcade.scores()`.
 
-**Still to do:** the cards' intro and instruction lines were written by the scaffold and need a pass (each game's own `info`). The README's "no instruction text" principle now names the cards as an exception.
+**The cards:** each game rewrote its own card (`info`) in its second round. The README's "no instruction text" principle names the cards as an exception.
 
 ## The scaffold (`pm-arcade`)
 
@@ -64,6 +66,7 @@ Worktree paths are relative to the repo root. Every MVP branch was cut from `pos
 - `rooms/arcade-layout.ts` holds where everything stands (`ARCADE`), the light and the motion; `rooms/arcade-art.ts`, `arcade-props.ts`, `arcade-screens.ts` and `arcade-light.ts` paint it, and `rooms/arcadehouse.ts` paints its house. `rooms/arcade.ts` only wires the cabinets and the scoreboard.
 
 **Shared files, not to change without asking:** `minigame/types.ts`, `minigame/arcade.ts`, `minigame/hud.ts`, `minigame/hud.css`, `minigame/games.ts`, `rooms/arcade.ts`, `rooms/index.ts`, `Game.ts`, `App.tsx` and `teleport.ts`. Exceptions in `Game.ts`: the Deep Mine's section ("a descent") belongs to the mine, and `stepTwins`/`placeTwins` to the Mirror Hall.
+- **Shared changes the second round made:** the Deep Mine's hooks in `Game.ts` outside its section (`mineDealt`, `mineTaken`, `mineDamage` and `mineSees`, each a no-op outside the mine) and the `descent` fields they read in `types.ts`; the Dash Gauntlet's falling dash (`breakables.fall` in `types.ts`, `sinking` in `Game.ts`, approved); the Hedge Garden's `wardFigure` taken out of `ward.ts` for its wards, and a banner hidden under any overlay (`hud.css`); the arcade room's door in `world.ts` and `rooms/index.ts`, and the T menu's Arcade now landing at that door.
 
 **Each game's own files:** the mine's `rooms/mine.ts`; the garden's `rooms/hedge.ts`; the gauntlet's `rooms/dash.ts`; the hall's `rooms/mirror.ts`, `mirror-rules.ts`, `mirror-level.ts` and `scripts/mirror-solve.ts`; the table's `rooms/tactics.ts`, `tactics/` and `scripts/tactics-*`. The arcade's look is `rooms/arcade-layout.ts`.
 
@@ -71,8 +74,8 @@ Worktree paths are relative to the repo root. Every MVP branch was cut from `pos
 
 ## Working on an MVP
 
-- **Running one:** from its worktree's `postmortem/`, run `npx vite --port <port> --strictPort` and open `http://localhost:<port>/<URL>`. Most MVPs are also in the T menu under Explore.
-- **Ports:** each worktree has its own port (table above), so several can run at once. Vite allows one dev server per checkout.
+- **Running one:** from its worktree's `postmortem/`, run `npx vite --port <port> --strictPort` and open `http://localhost:<port>/<URL>`, or go through the arcade (T, then Arcade).
+- **Ports:** each worktree has its own port (`pm-arcade` 5187; the second round's below), so several can run at once. Vite allows one dev server per checkout.
 - **Starting several:** start them one at a time, waiting for each to print "ready". The worktrees share one `node_modules/.vite` through the junction, and each branch's changed config makes its server rebuild that cache on startup. Five started at once raced on it, and one failed with `EPERM ... rmdir node_modules\.vite\deps`; restarting it alone worked, and the servers already running still loaded their rooms afterwards.
 - **Stopping a server:** stopping the shell that started it leaves vite running. Kill the process holding the port: `netstat -ano | grep :<port>`, then `taskkill //F //PID <pid> //T`.
 - **Setup:**
@@ -81,8 +84,8 @@ Worktree paths are relative to the repo root. Every MVP branch was cut from `pos
   - Copy `public/assets` and `public/vendor` into each new worktree from the main checkout.
   - On a Linux machine of its own (a Claude Code cloud session), `bash postmortem/scripts/setup-cloud.sh` does all of it: the npm packages, cambc 5.0.1, the art extracted into `public/`, and a Chrome that renders WebGL without a GPU (a wrapper at `/opt/google/chrome/chrome` adding SwiftShader's flags, since most scripts launch Chrome with Windows GPU flags). Each step is skipped once done.
 - **Scratch scripts:** anything scratch goes in the worktree's `postmortem/.tmp/`, which is gitignored, so removing the worktree deletes it. Commit any script worth keeping, under `scripts/`.
-- **Merging:** the five MVPs are merged on `pm-arcade`. Their per-game hooks in `Game.ts`, `rooms/index.ts`, `App.tsx` and `teleport.ts` are gone, folded into the shared interface ([The scaffold](#the-scaffold-pm-arcade)). New work on a game should touch only that game's own files. A change a game needs in a shared file is asked for first, so the branches don't conflict again.
-- **The next round's branches,** each cut from `pm-arcade` (`git worktree add -b BRANCH .claude/worktrees/NAME pm-arcade`, from the repo root), so the MVP branches stay intact:
+- **Merging:** the five MVPs, and then the second round's six branches, are merged on `pm-arcade`. Their per-game hooks in `Game.ts`, `rooms/index.ts`, `App.tsx` and `teleport.ts` are gone, folded into the shared interface ([The scaffold](#the-scaffold-pm-arcade)). New work on a game should touch only that game's own files. A change a game needs in a shared file is asked for first, so the branches don't conflict again.
+- **The second round's branches** (done, squashed onto `pm-arcade`), each cut from `pm-arcade` at `dbbbe286` and worked in a cloud session of its own:
 
   | Work | Branch | Worktree | Port |
   | --- | --- | --- | --- |
@@ -93,8 +96,8 @@ Worktree paths are relative to the repo root. Every MVP branch was cut from `pos
   | Tactics Table | `pm-tactics-2` | `.claude/worktrees/tactics-2` | 5185 |
   | The arcade room | `pm-arcade-room` | `.claude/worktrees/arcade-room` | 5187 |
 
-- **This file while the branches run in parallel:** each branch edits only its own game's section (the arcade room's: [The arcade](#the-arcade) and the arcade stub's paragraph), so the branches merge cleanly. The Status table is updated when the branches are merged.
-- **Checkers:** `scripts/minigames/` holds the MVPs' checkers, adapted to the scaffold, each taking `PORT`: `hedge-check.mjs`, `mine-check.mjs`, `dash-design.mjs` (solves the course and writes `.tmp/route.json`) and `dash-run.mjs` (plays that route). `mine-bot.mjs` predates the scaffold and calls `respawn()`, which is gone, so it needs adapting before use.
+- **This file while branches run in parallel:** each branch edits only its own game's section (the arcade room's: [The arcade](#the-arcade) and the scaffold's arcade paragraph), so the branches merge cleanly. The Status table is updated when the branches are merged. The second round's six merged with no conflicts, and the merged tree passed `tsc -b`.
+- **Checkers:** `scripts/minigames/` holds each game's checkers, each taking `PORT`: `hedge-check.mjs`, `mine-check.mjs`, `mine-bot.mjs` (the mine's balance runs), `dash-design.mjs` (solves a course and writes `.tmp/route-<level>.json`, no server needed), `dash-run.mjs` (plays that route) and `mirror-check.mjs`. The Tactics Table's are `scripts/tactics-solve.ts` and `scripts/tactics-replay.mjs`. Each game's section says how to run its own.
 - **Art:** the MVPs use placeholder tiles and plain HTML panels and banners, some with instruction text. The site's principles ([README](README.md#principles)) still apply to a finished room, except where a game below is marked to keep a deliberately simple look.
 
 ## Deep Mine
