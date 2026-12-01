@@ -18,6 +18,7 @@ import { buildWarRoom, warRoomBuilding, warRoomWorld } from './warroom';
 import { buildWorkshop, workshopBuilding, workshopWorld } from './workshop';
 import { buildMechanic, mechanicBuilding, mechanicWorld } from './mechanic';
 import { koiPond } from './pond';
+import { buildTactics, tacticsWorld } from './tactics';
 
 export interface Point { x: number; y: number }
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -144,6 +145,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   arena: { world: arenaWorld, build: buildArena },
   workshop: { world: workshopWorld, build: buildWorkshop },
   mechanic: { world: mechanicWorld, build: buildMechanic },
+  tactics: { world: tacticsWorld, build: buildTactics },
 };
 
 /**
