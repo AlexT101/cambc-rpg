@@ -162,7 +162,7 @@ function TeleportMenu({ onPick, onClose }: { onPick: (id: string) => void; onClo
 /**
  * One box per ability, styled as the interaction prompt; a grey cover recedes downward in steps over the cooldown.
  * What the champion carries sits over the bar's right end. `arrive` pops it all in as the champion menu's cards
- * pop, once, when it comes back from away.
+ * pop, once, when it comes back from away or from a cutscene (the ward's flight).
  */
 function Abilities({ abilities, gems, gold, arrive, onArrived }: {
   abilities: AbilityState[]; gems: number; gold: number; arrive: boolean; onArrived: () => void;
@@ -551,7 +551,7 @@ export default function App() {
   const [placing, setPlacing] = useState(false);
   const [abilities, setAbilities] = useState<AbilityState[]>([]);
   const [abilityBar, setAbilityBar] = useState(false);
-  /** The ability bar has just come back and pops in: kept until its animation has played, even across the HUD stepping aside. */
+  /** The ability bar has just come back (from away, or after a cutscene) and pops in: kept until its animation has played, even across the HUD stepping aside. */
   const [arrive, setArrive] = useState(false);
   const [death, setDeath] = useState<Death | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
@@ -599,7 +599,7 @@ export default function App() {
       onHint: setHint,
       onPresent: c => { g.setPaused(true, 'lab'); setTested(c); },
       onPanel: setPanel,
-      onCutscene: setCutscene,
+      onCutscene: on => { setCutscene(on); if (!on) setArrive(true); },
       onBanner: (title, subtitle, victory) => setBanner(b => ({ title, subtitle, victory, n: (b?.n ?? 0) + 1 })),
     }, { showcase: TOUCH_ONLY });
     game.current = g;
