@@ -13,7 +13,7 @@ The site is a game you explore, not an article. You walk Prism, the champion at 
 - **Bosses** are rival teams from the finals, themed loosely:
   - **Mite** (2nd), in the coliseum. They beat us 11–10 in the upper semifinal; we beat them 12–9 in the grand final and 14–7 in its reset.
   - **Intercontinental Fish** (3rd), in a thicket on the west crescent.
-  - **BattleCats** (5th–6th), in the cave where their Prism tributes her gems.
+  - **BattleCats** (5th–6th), in the cave where their Prism mines her gems.
 - **Boss reveals:** coming close to a boss the first time plays a short draft-style cutscene with the team's splash art, then the fight.
 - **Finals maps:** the 63 grand-finals maps are `maps/06*`. Decoding `.map26a` needs the engine WASM (`tools/mapgen/wasm.mjs`).
 
@@ -124,7 +124,7 @@ All but `?fx=` and `?ui=` are dev features: `DEV` in `src/dev.ts` turns them on 
 
 - **Anywhere:** `game.setCharacter('Willow')`, `game.hurtPlayer(0.5)` (never kills), `game.switchLevel({ level: 'coliseum', x: 20, y: 12 })` (no iris; any tile), `game.teleport('fish')` (no menu; ids in `teleport.ts`), `game.revealed.add('coliseum')` to skip a reveal, `game.strays.cats`, `game.ward`. A camp's screen center is `camera.position + (u.x, u.y − 0.4·B) × camera.scale`.
 - **Rooms:** `game.level.room.night(true)` (or `night(true, true)` at once) and `game.level.room.trophy()` in the coliseum or the cave; `game.level.room.lights(false)` in the cave. Outdoors, `game.fishMemento(); game.prize.at = game.time` raises Fish's memento at once.
-- **Fights:** `game.level.boss` (its `state` and `ready` cooldowns; BattleCats' `bag`, `banking`, `mining`), `game.hitFoe(u, damage, stun)` on a boss body's unit (`u.foe`), `game.hurtBody(game.player, 5, u.foe)` (kills), `game.wake(u)` for a camp.
+- **Fights:** `game.level.boss` (its `state` and `ready` cooldowns; BattleCats' `bag`, `mining`), `game.hitFoe(u, damage, stun)` on a boss body's unit (`u.foe`), `game.hurtBody(game.player, 5, u.foe)` (kills), `game.wake(u)` for a camp.
 - **Combat Arena:** `game.level.room.use(game.level.world.entities[0])` opens the book from anywhere (a session's first call only marks Vendetta's greeting as given and returns false: call it again); `game.roomAct('blue')` (or `'red'`, `'next'`, `'leave'`) acts on it.
 
 ### Checking performance
@@ -338,7 +338,7 @@ A boss is a rival team's champions, scripted: its bodies (`Foe`s) are drawn and 
 
 **BattleCats** (the cave), as Prism, Heart of Ruin and Marcella, the fixed draft and Prism strategy our replay study found:
 
-- Prism mines the gem clusters (a 6-round channel, as a capture pays out 6 rounds after it starts; 7 gems each) and keeps every gem: each is +1.5 Focus, so her spells hit harder. Her bag shows under the boss bar. Once it reaches 49, "Full bag": she walks to the altar and tributes, a channel of 2 s per 10 gems. Damage doesn't stop it; a stun does (then she waits 4 s), and if it completes BattleCats win: the player is "outscored". Killing her spills her bag to the player. Breaking a cluster first takes its gems; clusters grow back after 30 s. Mining is contested as a capture is: a body of the player's beside the cluster loses her the count, and she turns on it. She starts no mining with a body within 3 of her, and passes over clusters with one within 3, so pressing her stops the bag.
+- Prism mines the gem clusters (a 6-round channel, as a capture pays out 6 rounds after it starts; 7 gems each) and keeps every gem: each is +1.5 Focus, so her spells hit harder. Her bag shows under the boss bar, a pink gem a cluster, and has no limit, as carried gems have none in the game: the longer she is left to mine, the harder she hits. She never tributes it (in the game a win takes 1000 gems). A stun stops her mining; killing her spills her bag to the player. Breaking a cluster first takes its gems; clusters grow back after 30 s. Mining is contested as a capture is: a body of the player's beside the cluster loses her the count, and she turns on it. She starts no mining with a body within 3 of her, and passes over clusters with one within 3, so pressing her keeps her bag small.
 - Prism's basic bolt (range 3) goes to the lowest health, her spells (range 4) to the nearest body: a warned 3×3 Barrage, and a stunning Beam on one body (a unit spell's warning) that needs a clear line of sight, so pillars and rubble are cover. Low, she walks back to Heart of Ruin once (she has no dash).
 - Heart of Ruin keeps by Prism and slams (warned 3×3, stunning) whoever comes near her; each slam brings down warned rocks around it, which hit anyone below, its own side too (a rock on Prism stops her tribute). It shields once hurt; when it falls, the roof comes down around it.
 - Marcella keeps by the altar and answers whoever comes within 4. About three rounds after the player starts hitting a cluster or Prism, or as soon as she is hit, she goes after the nearest body until 5 s pass without another such blow. She has the game's kit: she walks, a little slower than the player; her slash hits one body within 4 (a unit spell's warning), her feet planted; up close her attack reset adds a second, stunning blow, each every 8 rounds. She is immune to stuns, so she can be outrun but not held.

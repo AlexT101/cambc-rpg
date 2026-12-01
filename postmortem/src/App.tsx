@@ -477,9 +477,9 @@ function BossBarView({ bar }: { bar: BossBar }) {
         <span className="boss-fill" style={{ width: `${bar.hp * 100}%` }} />
         {bar.shield > 0 && <span className="boss-shield" style={{ left: `${bar.hp * 100}%`, width: `${Math.min(1 - bar.hp, bar.shield) * 100}%` }} />}
       </div>
-      {bar.bag && (
-        <div className={bar.bag.full ? 'boss-bag full' : 'boss-bag'}>
-          {Array.from({ length: bar.bag.need }, (_, i) => <i key={i} className={i < bar.bag!.have ? 'on' : ''} />)}
+      {!!bar.bag && (
+        <div className="boss-bag">
+          {Array.from({ length: bar.bag }, (_, i) => <i key={i} />)}
         </div>
       )}
     </div>

@@ -6,17 +6,16 @@ import { cheb, dashable, fairStun, freeAround, stepToward, Timers, unitWarning, 
 import { DANGER, lineTiles, squareTiles } from './telegraph';
 
 /**
- * BattleCats in their cave, as their replays showed them: a fixed draft of Prism, Heart of Ruin and Marcella, and a
- * bank. Their habits:
- * - Prism keeps every share she mines and banks only when her bag covers the whole goal, escorted: if a bank
- *   completes, they have won. Damage doesn't stop it; a stun does, and the gems stay carried. Each gem is +1.5 Focus,
- *   so she hits harder as her bag fills. Her basic attacks (range 3) go to the lowest health, her spells (range 4) to
- *   the nearest body: a Barrage on its square, and a beam that stuns it, which needs a clear line, so pillars and
- *   rubble are cover. She has no dash: hurt, she walks back to her escort;
+ * BattleCats in their cave, as their replays showed them: a fixed draft of Prism, Heart of Ruin and Marcella. Their
+ * habits:
+ * - Prism mines the gem clusters and keeps every share: each gem is +1.5 Focus (her passive), so she hits harder as
+ *   her bag fills, without end. Her basic attacks (range 3) go to the lowest health, her spells (range 4) to the
+ *   nearest body: a Barrage on its square, and a beam that stuns it, which needs a clear line, so pillars and rubble
+ *   are cover. She has no dash: hurt, she walks back to her escort;
  * - Heart of Ruin keeps by her and slams down on whoever comes near, and each slam shakes rock loose from the roof,
  *   which falls on anyone below, its own side too: a falling rock stuns as it lands;
- * - Marcella keeps by the altar Prism banks at, and comes for whoever has been mining or hitting Prism a few rounds,
- *   as their altar locks fell on tributes a few rounds in. Her kit is the game's: she walks (she has no dash), her
+ * - Marcella keeps by their altar, and comes for whoever has been mining or hitting Prism a few rounds, as their
+ *   altar locks fell on tributes a few rounds in. Her kit is the game's: she walks (she has no dash), her
  *   slash is one body's (twice her Focus, range 4, her feet planted for it), and her attack reset makes her next
  *   blow stun. She is immune to stuns, so she is outrun, never held.
  * Clusters in the walls are the bag's source and the player's: break one first and its gems are yours.
@@ -26,17 +25,14 @@ import { DANGER, lineTiles, squareTiles } from './telegraph';
 const PRISM = 700 * 2, RUIN = 1000 * 1.6, MARCELLA = 1200 * 1.2;
 /** A cluster's health: two or three blows. */
 const VEIN = 100;
-/** A gem cluster's capture share, and the bag Prism banks: a share from seven of the eight clusters. */
-const SHARE = 7, NEED = 7, GOAL = SHARE * NEED;
+/** A gem cluster's capture share; and the bag at which Prism's glow is at its brightest (seven shares). */
+const SHARE = 7, GLOW_FULL = 7 * SHARE;
 /** Damage, as a share of a 1000-health champion. */
 const BOLT = 0.05, BARRAGE = 0.07, BEAM = 0.08, SLAM = 0.13, RUIN_HIT = 0.055, ROCK = 0.1, SLASH = 0.11, BLOW = 0.04;
 /** A falling rock on one of their own, in game units. */
 const ROCK_FOE = 60;
-/**
- * Seconds. Mining a cluster takes a capture's hold, paid 6 rounds after it starts in the game; a bank takes BANK_TURN
- * per 10 gems, as a tribute takes a turn per 10.
- */
-const STEP = 0.3, MINE = 6 * 0.75, BANK_TURN = 2, REGROW = 30, GOLD_REGROW = 30, STUN = 1, STUN_IMMUNE = 4;
+/** Seconds. Mining a cluster takes a capture's hold, paid 6 rounds after it starts in the game. */
+const STEP = 0.3, MINE = 6 * 0.75, REGROW = 30, GOLD_REGROW = 30, STUN = 1, STUN_IMMUNE = 4;
 /** Seconds: a spell's cooldown, 8 rounds, as Marcella's slash and reset have in the game. */
 const SPELL_CD = 8 * 0.75;
 /** Marcella comes for a miner this long after they start (three rounds), and keeps at it this long after the last blow. */
@@ -63,7 +59,6 @@ export class BattleCats implements Boss {
   };
   started = false;
   defeated = false;
-  lost = false;
   foes: Foe[];
   private prism: Foe;
   private ruin: Foe;
@@ -75,12 +70,9 @@ export class BattleCats implements Boss {
   private timers = new Timers();
   private busy = new Map<Foe, number>();
   private nextStep = new Map<Foe, number>();
-  private ready = { bolt: 0, barrage: 0, beam: 0, slam: 0, shield: 0, slash: 0, reset: 0, bank: 0 };
+  private ready = { bolt: 0, barrage: 0, beam: 0, slam: 0, shield: 0, slash: 0, reset: 0 };
   private bag = 0;
   private mining: { vein: BattleCats['veins'][number] } | null = null;
-  private banking = false;
-  /** Whether she has set off for the altar with this bag. */
-  private heading = false;
   private retreated = { prism: false };
   /** Until when Prism, low, is walking back to her escort instead of fighting. */
   private fleeUntil = 0;
@@ -96,7 +88,7 @@ export class BattleCats implements Boss {
     const near = (p: Point) => freeNear(arena, p) ?? p;
     this.prism = arena.spawn('prism', near({ x: altar.x, y: altar.y + 3 }), PRISM, 'boss', 'Prism');
     this.ruin = arena.spawn('heart-of-ruin-sprite', near({ x: altar.x + 1, y: altar.y + 4 }), RUIN, 'boss', 'Heart of Ruin');
-    // Marcella keeps by the altar, on Prism's other side from Heart of Ruin, clear of the tiles Prism banks from.
+    // Marcella keeps by the altar, on Prism's other side from Heart of Ruin.
     this.post = near({ x: altar.x - 2, y: altar.y + 1 });
     this.marcella = arena.spawn('marcella', this.post, MARCELLA, 'boss', 'Marcella');
     this.prism.facing = 1;
@@ -113,7 +105,7 @@ export class BattleCats implements Boss {
   start(arena: Arena) {
     this.started = true;
     const t = arena.time;
-    this.ready = { bolt: t + 1, barrage: t + 3, beam: t + 5.5, slam: t + 2.5, shield: t, slash: t + 3, reset: t, bank: t };
+    this.ready = { bolt: t + 1, barrage: t + 3, beam: t + 5.5, slam: t + 2.5, shield: t, slash: t + 3, reset: t };
   }
 
   bar(): BossBar | null {
@@ -123,7 +115,7 @@ export class BattleCats implements Boss {
     return {
       name: this.name, hp: (hp(this.prism) + hp(this.ruin) + hp(this.marcella)) / 3, lives: alive, livesMax: 3, stacks: 0,
       shield: this.ruin.dead ? 0 : this.ruin.shield / 3,
-      bag: this.prism.dead ? undefined : { have: Math.floor(this.bag / SHARE), need: NEED, full: this.bag >= GOAL },
+      bag: this.prism.dead ? undefined : Math.floor(this.bag / SHARE),
     };
   }
 
@@ -187,17 +179,13 @@ export class BattleCats implements Boss {
     const p = this.prism;
     if (p.dead) { this.cave.glow(null, 0); return; }
     const c = arena.centre(p);
-    this.cave.glow({ x: (c.x + 0.5) * B, y: (c.y + 0.5) * B }, 0.3 + 0.7 * Math.min(1, this.bag / GOAL));
+    this.cave.glow({ x: (c.x + 0.5) * B, y: (c.y + 0.5) * B }, 0.3 + 0.7 * Math.min(1, this.bag / GLOW_FULL));
   }
   private get focus() { return 1 + (1.5 * this.bag) / 90; }
 
   private prismTurn(arena: Arena) {
     const time = arena.time, p = this.prism;
     if (p.dead) return;
-    if (this.banking) {
-      if (time >= p.channel!.until) this.banked(arena);
-      return;
-    }
     if (this.mining) {
       const v = this.mining.vein;
       // Contested, as a capture is in the game: a body of the player's beside the cluster loses her the count, and
@@ -218,19 +206,10 @@ export class BattleCats implements Boss {
     if (time < this.fleeUntil) { this.flee(arena); return; }
     const t = this.nearest(arena, p.tile, p);
     if (!t) return;
-    const altar = this.cave.plan.altar;
-    // A full bag goes to the altar.
-    if (this.bag >= GOAL && time >= this.ready.bank) {
-      if (!this.heading) { this.heading = true; arena.banner('Full bag', 'Prism heads for the altar'); }
-      if (cheb(p.tile, altar) <= 1) { this.bank(arena); return; }
-      if (this.cast(arena, t)) return;
-      this.walk(arena, p, altar, 1, STEP * 0.9);
-      return;
-    }
     if (this.cast(arena, t)) return;
     // She starts no mining with a body of the player's on her: she fights it first.
     const pressed = arena.targets().some(b => cheb(b.tile, p.tile) <= PRESSED);
-    const v = this.bag < GOAL && !pressed ? this.pickVein(arena) : null;
+    const v = !pressed ? this.pickVein(arena) : null;
     if (v) {
       if (cheb(p.tile, v.tile) <= 1) {
         this.mining = { vein: v };
@@ -313,32 +292,10 @@ export class BattleCats implements Boss {
     this.later(p, windup - 0.05, () => arena.play(prismBeam(arena.ctx, arena.centre(p), at(tg.tiles[0]))), time);
   }
 
-  private bank(arena: Arena) {
-    const time = arena.time, p = this.prism;
-    this.banking = true;
-    p.channel = { from: time, until: time + BANK_TURN * Math.ceil(this.bag / 10), color: 0xff8ae6 };
-    arena.banner('Prism tributes', `${this.bag} gems`);
-    arena.shake(0.05);
-  }
-
-  /** The bank completes: their goal, and the fight, are theirs. */
-  private banked(arena: Arena) {
-    const p = this.prism;
-    p.channel = null;
-    this.banking = false;
-    this.over = true;
-    // The gems fly to the altar before the end: a teleport or the door meanwhile would only reset the fight.
-    this.lost = true;
-    arena.loot(p.tile, this.bag, 0, this.cave.plan.altar);
-    this.later(p, 0.9, () => arena.defeat(p, 'outscored'), arena.time);
-  }
-
-  /** A stun ends a bank or a mining channel; the gems stay carried. */
-  private cancelChannel(arena: Arena) {
-    const p = this.prism;
-    if (this.banking) { this.banking = false; this.ready.bank = arena.time + 4; arena.banner('Tribute stopped'); }
+  /** A stun ends her mining; the gems stay carried. */
+  private cancelChannel() {
     this.mining = null;
-    p.channel = null;
+    this.prism.channel = null;
   }
 
   // ------------------------------------------------------------------ Heart of Ruin
@@ -532,12 +489,12 @@ export class BattleCats implements Boss {
       this.interrupt(arena, foe);
       foe.stunnedUntil = time + STUN;
       foe.stunImmuneUntil = time + STUN + STUN_IMMUNE;
-      if (foe === this.prism) this.cancelChannel(arena);
+      if (foe === this.prism) this.cancelChannel();
     }
     // Low, Prism falls back on her escort once, on foot: she has no dash.
-    if (foe === this.prism && foe.hp < 0.1 && !this.retreated.prism && !this.banking) {
+    if (foe === this.prism && foe.hp < 0.1 && !this.retreated.prism) {
       this.retreated.prism = true;
-      this.cancelChannel(arena);
+      this.cancelChannel();
       this.fleeUntil = time + 2;
     }
   }
@@ -564,7 +521,6 @@ export class BattleCats implements Boss {
       if (this.bag) arena.loot(foe.tile, this.bag, 0);
       this.bag = 0;
       this.mining = null;
-      this.banking = false;
       foe.channel = null;
     }
     arena.remove(foe);

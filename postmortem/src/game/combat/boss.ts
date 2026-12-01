@@ -66,8 +66,8 @@ export const BUSH_HIDE = 2;
 /** What the HUD shows of a boss: its name, its health, its lives left, and any stacks it holds. */
 export interface BossBar {
   name: string; hp: number; trail?: number; lives: number; livesMax: number; stacks: number; shield: number;
-  /** A bag filling toward a goal, as a row of pink gems under the bar; `full` pulses them. */
-  bag?: { have: number; need: number; full: boolean };
+  /** Shares of gems a body carries (Prism's, each making her stronger), as a row of pink gems under the bar. */
+  bag?: number;
 }
 
 /**

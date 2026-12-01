@@ -13,11 +13,11 @@ import { flameFrames, middle, placeX, torch } from './props';
 import { packTextures } from '../sheet';
 
 /**
- * The cave under the mesa, where BattleCats bank their gems: a chamber of packed earth under a roof of rock, an apse at
- * its back where their altar stands between two torches, gems and gold still in the walls, and a tunnel down from the
- * mouth. It is always dark: a light map over it (`night.ts`) takes the light from its torches, the clusters at the
- * walls' feet, the gems in the faces, a shaft of daylight through a break in the roof onto the middle of the floor,
- * and the day at the tunnel's foot. Mined clusters go dark, so the cave darkens as a fight goes on.
+ * The cave under the mesa, BattleCats' lair: a chamber of packed earth under a roof of rock, an apse at its back where
+ * their altar stands between two torches, gems and gold still in the walls, and a tunnel down from the mouth. It is
+ * always dark: a light map over it (`night.ts`) takes the light from its torches, the clusters at the walls' feet, the
+ * gems in the faces, a shaft of daylight through a break in the roof onto the middle of the floor, and the day at the
+ * tunnel's foot. Mined clusters go dark, so the cave darkens as a fight goes on.
  */
 
 /** World pixels an art pixel; a character pixel. */

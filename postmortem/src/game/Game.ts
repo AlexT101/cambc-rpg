@@ -2851,7 +2851,7 @@ export class Game {
   }
 
   private updateBossBar(boss?: Boss) {
-    const bar = boss?.bar() ?? null, key = bar ? `${bar.hp.toFixed(3)},${bar.lives},${bar.stacks},${bar.shield.toFixed(3)},${bar.name},${bar.bag?.have},${bar.bag?.full}` : '';
+    const bar = boss?.bar() ?? null, key = bar ? `${bar.hp.toFixed(3)},${bar.lives},${bar.stacks},${bar.shield.toFixed(3)},${bar.name},${bar.bag}` : '';
     if (key !== this.shownBar) { this.shownBar = key; this.callbacks.onBoss?.(bar); }
   }
 
