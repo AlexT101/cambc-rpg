@@ -18,6 +18,7 @@ import { buildWarRoom, warRoomBuilding, warRoomWorld } from './warroom';
 import { buildWorkshop, workshopBuilding, workshopWorld } from './workshop';
 import { buildMechanic, mechanicBuilding, mechanicWorld } from './mechanic';
 import { koiPond } from './pond';
+import { buildHedge, hedgeWorld } from './hedge';
 
 export interface Point { x: number; y: number }
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -59,6 +60,10 @@ export interface RoomContext {
    * nothing and returns false, so the room asks again.
    */
   present(change: Change): boolean;
+  /** The player's tile: where it stands, or the one it is stepping onto. */
+  playerTile(): Point;
+  /** Puts the player back at the room's entry, as on coming in. */
+  respawn(): void;
   /** An arrow at a world point (`marker.ts`), until dismissed: pointing up from under a way through, say. */
   marker(at: Point, dir: MarkerDirection): { dismiss(): void };
   /** Shows the fight pit's card, fight or result over the game, or none. */
@@ -125,6 +130,13 @@ export interface RoomScene {
   talked?(e: Entity): void;
   /** At the minigame: a choice made in its panel over the game (a side backed, the next fight, leaving). */
   act?(action: string): void;
+  /**
+   * A sneaking minigame (the Hedge Garden): the player is `champion` while here, attacks and spells do nothing, it
+   * can't step while `held`, and R calls `restart`.
+   */
+  stealth?: { champion: string; held(): boolean; restart(): void };
+  /** The player came into the room (true) or left it (false). */
+  enter?(on: boolean): void;
 }
 
 /** A minigame's framing, world pixels: what must show, and what a screen large enough frames instead. */
@@ -144,6 +156,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   arena: { world: arenaWorld, build: buildArena },
   workshop: { world: workshopWorld, build: buildWorkshop },
   mechanic: { world: mechanicWorld, build: buildMechanic },
+  hedge: { world: hedgeWorld, build: buildHedge },
 };
 
 /**
