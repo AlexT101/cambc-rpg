@@ -1939,7 +1939,7 @@ export class Game {
     this.wake(u);
     this.hits.set(u, this.time);
     const breakable = !!this.minigame?.breakables;
-    this.hurt(u, breakable ? 1 : (CAMP_HIT * scale) / (u.tough?.hp ?? 1));
+    this.hurt(u, breakable ? 1 : this.mineDealt(u, damage) ?? (CAMP_HIT * scale) / (u.tough?.hp ?? 1));
     if (u.health!.hp > 0) return;
     u.dead = { at: this.time, unseen: 0 };
     this.callOff(u);
@@ -1975,6 +1975,8 @@ export class Game {
     if (to) return;
     // Vesper Vale's passive: +33% gold.
     gold *= this.sprite === 'xayah' ? 1.33 : 1;
+    // The mine's are its run's own (its `loot`), never the champion's purse.
+    if (this.minigame?.descent) return;
     if (gems) { this.gems += gems; this.showGems(); if (this.level === this.outdoor) this.updatePrompt(); }
     if (gold) { this.gold += gold; this.callbacks.onGold?.(Math.floor(this.gold)); }
   }
@@ -2050,7 +2052,7 @@ export class Game {
       // A boss body's shield is its foe's, which keeps its own time.
       if (!f && h.shield && this.time >= h.shieldUntil) h.shield = 0;
       // No healing back mid-fight.
-      if (h.hp < 1 && this.time - h.hitAt >= RECOVER && !f && !((this.fighting || this.minigame?.descent) && !u.entity)) h.hp = 1;
+      if (h.hp < 1 && this.time - h.hitAt >= RECOVER && !f && !u.tough && !((this.fighting || this.minigame?.descent) && !u.entity)) h.hp = 1;
       // In a fight every body wears its bar, full or not, as in the visualiser: red for the boss's, blue for ours, so a
       // boss body of the player's own champion still reads as the enemy.
       const marked = this.fighting && (!!f || !u.entity);
@@ -2113,7 +2115,7 @@ export class Game {
       let target: Unit | null = null, best = Infinity;
       for (const [i, t] of tiles.entries()) {
         const d = Math.max(Math.abs(t.x - e.x), Math.abs(t.y - e.y));
-        if (d <= range && d < best) { best = d; target = bodies[i]; }
+        if (d <= range && d < best && this.mineSees(e, t)) { best = d; target = bodies[i]; }
       }
       a.quiet = target || a.fresh ? 0 : a.quiet + 1;
       a.fresh = false;
@@ -2125,7 +2127,7 @@ export class Game {
   /** A monster's attack on one of the player's bodies, which takes its Strength over the champion's base health. */
   private campAttack(u: Unit, target: Unit) {
     const name = target === this.player ? this.sprite : champion(this.champ)!.partner!;
-    const damage = (MONSTER_STATS[u.entity!.sprite].strength * (u.tough?.dmg ?? 1)) / BASE_HEALTH[name];
+    const damage = this.mineTaken(u, name) ?? (MONSTER_STATS[u.entity!.sprite].strength * (u.tough?.dmg ?? 1)) / BASE_HEALTH[name];
     const slow = SLOW_ATTACKS[u.entity!.sprite];
     // Their warnings run on the fight clock, which P's freeze stops: frozen, they would pile up unlanded.
     if (slow) { if (!this.bossFrozen) this.slowAttack(u, target === this.player ? this.tile : this.partner!.tile, slow); return; }
@@ -2162,7 +2164,7 @@ export class Game {
           if (t.dashing || !onTiles(tiles, t.tile)) continue;
           const body = t.partner ? this.partner!.unit : this.player, name = t.partner ? champion(this.champ)!.partner! : this.sprite;
           this.hits.set(body, this.time);
-          this.hurt(body, (MONSTER_STATS[e.sprite].strength * (u.tough?.dmg ?? 1)) / BASE_HEALTH[name]);
+          this.hurt(body, this.mineTaken(u, name) ?? (MONSTER_STATS[e.sprite].strength * (u.tough?.dmg ?? 1)) / BASE_HEALTH[name]);
           this.kick = Math.max(this.kick, 0.05);
           if (body.health!.hp <= 0) { this.die(e.sprite, MONSTER_NAMES[e.sprite]); return; }
         }
@@ -2367,6 +2369,8 @@ export class Game {
     if (!mine) return;
     let dist: Int32Array | null = null;
     const w = this.world, others = this.partner ? [this.tile, this.partner.tile] : [this.tile];
+    const names = this.bodyNames();
+    mine.play?.(names);
     for (const u of this.units) {
       const e = u.entity;
       if (!e || u.dead || !MONSTERS.has(e.sprite)) continue;
@@ -2383,7 +2387,9 @@ export class Game {
       if (this.paused || this.busy || this.dead) continue;
       const d = Math.min(...others.map(t => Math.max(Math.abs(t.x - e.x), Math.abs(t.y - e.y))));
       if (!u.awake) { if (d <= mine.wake) this.wake(u); else continue; }
-      if (this.stuns.has(u) || d <= MONSTER_STATS[e.sprite].range) continue;
+      // It stops once a body is in its range and in its sight; out of sight, it comes round the pillar.
+      const range = MONSTER_STATS[e.sprite].range;
+      if (this.stuns.has(u) || (d <= range && others.some(t => cheb(t, e) <= range && this.mineSees(e, t)))) continue;
       dist ??= this.mineDistances();
       let next: Point | null = null, best = dist[e.y * w.width + e.x];
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
@@ -2403,20 +2409,75 @@ export class Game {
     }
     if (!this.mineCleared && !this.dead && this.units.every(u => u.dead || !MONSTERS.has(u.entity!.sprite))) {
       this.mineCleared = true;
+      // A Health shard given away from spawn raises max health only, as in the game: the health had stays the same.
+      const before = names.map(n => mine.stats?.(n).health ?? 1);
       mine.clear(this.tile);
+      this.champions().forEach((b, i) => {
+        const h = this.health(b), ratio = before[i] / (mine.stats?.(names[i]).health ?? 1);
+        h.hp *= ratio;
+        h.trail *= ratio;
+      });
       this.updatePrompt();
     }
   }
 
-  /** Steps from the player to each floor tile, round walls and holes (monsters don't block it); -1 where none. */
+  /** The player's bodies by sprite: the champion's, and its partner's (Issac) after it. */
+  private bodyNames(): string[] {
+    const partner = this.partner ? champion(this.champ)?.partner : undefined;
+    return partner ? [this.sprite, partner] : [this.sprite];
+  }
+
+  /**
+   * Whether a mine monster at `from` sees a body at `to`: walls block sight, holes don't, by the game's symmetric
+   * shadowcast. Outside the mine, camps attack whatever is in range.
+   */
+  private mineSees(from: Point, to: Point): boolean {
+    if (!this.minigame?.descent) return true;
+    const w = this.world;
+    let seen = false;
+    computeFov(to.x, to.y, cheb(from, to), (x, y) => !w.inBounds(x, y) || w.isWall(x, y), (x, y) => { if (x === from.x && y === from.y) seen = true; });
+    return seen;
+  }
+
+  /** A blow on a mine monster, in the game's units over its health grown with depth; null for any other camp. */
+  private mineDealt(u: Unit, damage: number): number | null {
+    const mine = this.minigame?.descent;
+    return mine?.dealt && u.tough ? mine.dealt(u.entity!.sprite, damage) / u.tough.hp : null;
+  }
+
+  /** A mine monster's blow on a body (by sprite), over its health grown by the run's shards; null for any other camp. */
+  private mineTaken(u: Unit, sprite: string): number | null {
+    const mine = this.minigame?.descent;
+    return mine?.taken && u.tough ? mine.taken(u.entity!.sprite, sprite) * u.tough.dmg : null;
+  }
+
+  /**
+   * What the player's ability deals in the mine, in the game's units: Strength or Focus grown by the run's shards,
+   * Prism's Focus by the run's gems (her passive), Heart of Ruin's by its missing health. Null outside the mine.
+   */
+  private mineDamage(ability: string): number | null {
+    const mine = this.minigame?.descent, base = STATS[this.sprite];
+    if (!mine?.stats || !base) return null;
+    const plain = abilityDamage(this.sprite, ability, 1, 0);
+    if (!plain) return 0;
+    const now = mine.stats(this.sprite), ruin = abilityDamage(this.sprite, ability, this.health(this.player).hp, 0) / plain;
+    const grown = ability === 'attack' ? now.strength / base.strength : (now.focus + (this.sprite === 'prism' ? 1.5 * (mine.gems ?? 0) : 0)) / base.focus;
+    return plain * grown * ruin;
+  }
+
+  /**
+   * Steps from the player to each floor tile, round walls, holes and the clusters, which never move (monsters, which
+   * step aside in time, don't block it); -1 where none.
+   */
   private mineDistances(): Int32Array {
     const w = this.world, W = w.width, dist = new Int32Array(W * w.height).fill(-1), queue = [this.tile.y * W + this.tile.x];
+    for (const u of this.units) if (!u.dead && u.entity && !MONSTERS.has(u.entity.sprite)) dist[u.entity.y * W + u.entity.x] = -2;
     dist[queue[0]] = 0;
     for (let i = 0; i < queue.length; i++) {
       const k = queue[i], x = k % W, y = (k - x) / W;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const nx = x + dx, ny = y + dy, n = ny * W + nx;
-        if ((!dx && !dy) || !w.inBounds(nx, ny) || dist[n] >= 0 || w.at(nx, ny) !== Tile.Ground) continue;
+        if ((!dx && !dy) || !w.inBounds(nx, ny) || dist[n] !== -1 || w.at(nx, ny) !== Tile.Ground) continue;
         dist[n] = dist[k] + 1;
         queue.push(n);
       }
@@ -2925,7 +2986,7 @@ export class Game {
   }
 
   /** What the player's ability deals to a boss, in the game's units. */
-  private damage(ability: string) { return abilityDamage(this.sprite, ability, this.health(this.player).hp, this.gems); }
+  private damage(ability: string) { return this.mineDamage(ability) ?? abilityDamage(this.sprite, ability, this.health(this.player).hp, this.gems); }
 
   // ------------------------------------------------------------------ fog
 

@@ -14,7 +14,8 @@ await ev(() => {
   g.app.ticker.stop();
   window.tick = s => { for (let i = 0; i < s * 20; i++) g.update(0.05); g.app.render(); };
   window.mons = () => g.level.units.filter(u => !u.dead && ['wolf', 'elk', 'golem-sprite'].includes(u.entity.sprite));
-  window.killAll = () => { for (const u of window.mons()) g.hit(u, 0, 100); };
+  window.killAll = () => { for (const u of window.mons()) g.hit(u, 1e6); };
+  window.shardCount = () => Object.values(st().shards).reduce((n, f) => n + f.strength + f.health + f.focus, 0);
   window.ents = s => g.level.world.entities.filter(e => e.sprite === s);
   window.st = () => g.level.room.mine.status;
   window.descend = () => { g.mineDescend(); window.tick(1.6); };
@@ -37,9 +38,10 @@ ok('a woken monster walks toward the player', r.d1 < r.d0, JSON.stringify(r));
 await ev(() => tick(1.5));
 await page.screenshot({ path: '.shots/mine-combat.png' });
 
-// Clearing raises the ladder; the run's score is the gems the packs paid.
-r = await ev(() => { killAll(); tick(0.5); return { ladders: ents('mine-ladder').length, run: st().run, altars: ents('mine-altar').length }; });
-ok('clearing floor 1 raises the ladder (no altar)', r.ladders === 1 && r.altars === 0 && r.run > 0, JSON.stringify(r));
+// Clearing raises the ladder and gives one shard; the packs' gems go to the run, not the champion's purse.
+r = await ev(() => { const g = window.game, before = g.gems; killAll(); tick(1.5); return { ladders: ents('mine-ladder').length, run: st().run, altars: ents('mine-altar').length, shards: shardCount(), purse: g.gems - before }; });
+ok('clearing floor 1 raises the ladder (no altar) and gives one shard', r.ladders === 1 && r.altars === 0 && r.run > 0 && r.shards === 1, JSON.stringify(r));
+ok('the mine\'s gems stay out of the champion\'s own', r.purse === 0, JSON.stringify(r));
 
 // Deeper floors are harder.
 const depth = await ev(() => {
@@ -72,8 +74,8 @@ r = await ev(() => {
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e' })); tick(1.6);
   return { prompt, before, after: st(), locked: !g.canChooseChampion, hp: g.player.health?.hp ?? 1 };
 });
-ok('E at the altar banks the score into best and returns to the top', r.prompt === 'mine-altar' && r.after.floor === 0 && r.after.best === r.before && r.after.run === 0 && !r.locked, JSON.stringify(r));
-const banked = r.before;
+ok('E at the altar banks floor 5 and returns to the top, bare', r.prompt === 'mine-altar' && r.after.floor === 0 && r.after.best === 5 && r.after.run === 0 && Object.values(r.after.shards).every(f => !f.strength && !f.health && !f.focus) && !r.locked, JSON.stringify(r));
+const banked = 5;
 
 // Death loses the unsaved score; the best stays.
 r = await ev(() => {
@@ -95,5 +97,61 @@ r = await ev(() => {
   const run = st().run; g.mineBank(); tick(1.6);
   return { run, best: st().best };
 });
-ok('best is the session\'s highest bank', r.best === Math.max(banked, r.run), JSON.stringify({ ...r, first: banked }));
+ok('best is the session\'s deepest bank', r.best === 5, JSON.stringify({ ...r, first: banked }));
+
+// Shards in the game's units: a Strength shard adds the champion's growth, and blows scale with it.
+r = await ev(() => {
+  const g = window.game, m = g.level.room.mine;
+  g.setCharacter('Vendetta');
+  descend();
+  const u = mons()[0], before = g.damage('attack');
+  m.shards.monster.strength = 2;
+  const two = g.damage('attack'), stats = m.stats('vendetta');
+  m.shards.monster.strength = 5;
+  const share = g.mineDealt(u, 100);
+  m.shards.monster.strength = 4;
+  const plain = g.mineDealt(u, 100);
+  return { before, two, strength: stats.strength, emblem: +(share / plain).toFixed(3) };
+});
+ok('two Strength shards add 2 x 6 Strength to Vendetta, and her blow with it', r.before === 65 && r.strength === 77 && Math.round(r.two * 1e6) === 77e6, JSON.stringify(r));
+ok('the Monster emblem adds 15% against camps', r.emblem === 1.15, JSON.stringify(r));
+
+// Monsters attack only what they see, and never heal back.
+r = await ev(() => {
+  const g = window.game, w = g.level.world;
+  killAll(); tick(0.5);
+  // A wall between the player and a fresh wolf two tiles off.
+  const p = g.tile, at = [[2, 0], [-2, 0], [0, 2], [0, -2]].map(([dx, dy]) => ({ x: p.x + dx, y: p.y + dy, mid: { x: p.x + dx / 2, y: p.y + dy / 2 } })).find(t => w.walkable(t.x, t.y) && w.walkable(t.mid.x, t.mid.y));
+  const seenBefore = g.mineSees(at, p);
+  w.set(at.mid.x, at.mid.y, 2);
+  const wall = w.isWall(at.mid.x, at.mid.y), seenAfter = g.mineSees(at, p);
+  return { seenBefore, wall, seenAfter };
+});
+ok('a wall between them hides the player from a monster', r.seenBefore && r.wall && !r.seenAfter, JSON.stringify(r));
+r = await ev(() => {
+  const g = window.game, w = g.level.world;
+  descend();
+  // Walled in on all sides, every monster awake: none can see the player, so none attacks.
+  const p = g.tile, ring = [];
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) { ring.push([p.x + dx, p.y + dy, w.at(p.x + dx, p.y + dy)]); w.set(p.x + dx, p.y + dy, 2); }
+  for (const u of mons()) g.wake(u);
+  // The packs come to the wall's corners, if they can.
+  tick(8);
+  const walled = g.player.health?.hp ?? 1;
+  for (const [x, y, t] of ring) w.set(x, y, t);
+  tick(8);
+  return { walled, open: g.player.health?.hp ?? 1, dead: g.dead };
+});
+ok('walled in, no monster lands a blow; in the open, they do', r.walled === 1 && (r.open < 1 || r.dead), JSON.stringify(r));
+if (r.dead) await ev(() => { window.game.restartMinigame(); tick(0.5); });
+r = await ev(() => {
+  const g = window.game;
+  descend();
+  const u = mons()[0];
+  g.hit(u, 100);
+  const hit = u.health.hp;
+  tick(8);
+  return { hit, later: u.dead ? 'dead' : u.health.hp };
+});
+ok('a hurt monster doesn\'t heal back', r.hit < 1 && (r.later === 'dead' || r.later <= r.hit), JSON.stringify(r));
 await browser.close();

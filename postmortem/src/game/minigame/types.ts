@@ -97,6 +97,16 @@ export interface Minigame {
     loot(gems: number): void;
     /** The run's score banked into the session's best. */
     bank(): void;
+    /** The champion in play, by sprite (both of Cassi & Issac's), told each frame. */
+    play?(sprites: string[]): void;
+    /** A champion's Health, Strength and Focus (by sprite), grown by the run's shards, in the game's units. */
+    stats?(sprite: string): { health: number; strength: number; focus: number };
+    /** A champion's blow of `damage` (the game's units) on a monster, as a share of the camp's own health. */
+    dealt?(monster: string, damage: number): number;
+    /** A monster's blow on a champion (by sprite), as a share of the champion's max health. */
+    taken?(monster: string, sprite: string): number;
+    /** The run's gems, which the champion carries in the mine (Prism's Focus) and never takes out of it. */
+    readonly gems?: number;
   };
 }
 

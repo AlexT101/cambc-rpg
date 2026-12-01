@@ -105,30 +105,52 @@ A dungeon you go down floor by floor. Each floor has more and tougher monsters t
 - Preferred over the Monster Pit.
 - Consider awarding a random shard at the end of each floor, in place of a shop. Your champion then grows as you descend with no buying decisions.
 - **Decided:** clearing a floor (every monster on it beaten) awards a random shard. Show the champion's buffs and shards somewhere.
+- **Decided:** each run starts bare. Banking at an altar, like dying, leaves the shards behind.
+- **Decided:** the run's gems power Prism's Focus inside the mine. They never reach the purse outdoors or the islands' altar.
+- **Decided:** a floor's shard is one of the Monster, Jungle and Power families' Strength, Health or Focus shards (9 kinds, each as likely). Five alike combine into the emblem, as in the game.
+- **Decided** (scaffold): the scoreboard counts the deepest floor banked at an altar, and leaving from the top floor doesn't ask.
 
-**The MVP** (`rooms/mine.ts`; `Game.ts`'s descent section makes the monsters walk; C works only at the top):
+**Now** (`rooms/mine.ts`; `Game.ts`'s descent section makes the monsters walk and holds the mine's hooks; C works only at the top):
 
 | Part | What it does now |
 | --- | --- |
 | Top floor | Floor 0, a small fixed room with the first ladder and a doorway back outdoors. |
 | Floors | Each is a generated 20×14 room with pillars and holes, every tile reachable. |
-| Monsters | The game's camps in packs, spawned away from the arrival point. A pack wakes when you come near or hit one of them, then walks at you and attacks at its real range. Monsters never fall asleep or come back. |
-| Scaling | Monster count, mix (wolves first, then elks, then golems), health and damage all rise with depth. Constants are in `MINE` in `rooms/mine.ts`. |
-| Ladder | Appears once every monster is dead. E or walking into it goes down and heals a share of health. Nothing else heals in the mine. |
-| Altar | Appears beside the ladder on every 5th floor. E banks the run into the session's best and returns you to the top at full health. |
-| Score | Gems at the camps' real payouts. |
-| Death | Loses the run since the last altar. The game-over overlay reads "Died on Floor N"; Restart goes back to the top, the banked best kept. |
-| HUD | The kit's strip, showing floor, run, best and the next altar's floor. |
+| Monsters | The game's camps in packs, spawned away from the arrival point. A pack wakes when you come near or hit one of them, then walks at you (round pillars, holes and the clusters) until it has you in range and in sight. It attacks at its real range, only what it can see: walls block sight, holes don't, by the game's shadowcast. Monsters never fall asleep, heal or come back. |
+| Sight | The room has `sight`: the player, too, can target only what it sees, so pillars are cover both ways. Area spells still hit unseen monsters, as in the game. |
+| Damage | In the game's units. A champion's blow deals its Strength (or its spell's multiple of Focus) times `MINE.dealt` off the camp's real health times the floor's `hp`. A camp's blow deals its real Strength times the floor's `dmg` off the champion's grown max health. |
+| Shards | Clearing a floor gives one random shard ([Direction](#deep-mine)). A shard adds the champion's growth in its stat (`GROWTH`, from `cambc-rules.yaml`), both bodies' for Cassi & Issac. An emblem gives five shards' stats (Power's six) and its passive: Monster +15% damage to camps, Jungle −30% damage from camps. A Health shard raises max health only, as bought off spawn in the game. Ryth's passive counts the grown health. |
+| Prism | The run's gems add 1.5 Focus each, as carried gems do in the game. |
+| Scaling | Monster count, mix (wolves first, then elks, then golems), health and damage all rise with depth. The numbers are in `MINE` in `rooms/mine.ts`. |
+| Ladder | Appears once every monster is dead. E or walking into it goes down and heals a share of max health. Nothing else heals in the mine. |
+| Altar | Appears beside the ladder on every 5th floor. E banks the floor into the session's best and returns you to the top at full health, bare. |
+| Gems | The packs' real payouts, the run's own: shown, and Prism's Focus, never added to the champion's gems or gold. |
+| Death | Loses the run. The game-over overlay reads "Died on Floor N", with the gems and shards lost; Restart goes back to the top, the banked best kept. |
+| HUD | The kit's strip (floor, the run's gems, the deepest floor banked, the next altar; a cleared floor names its shard) and a panel of the kit's style at the top left: the champion's Strength, Health and Focus with what shards (and Prism's gems) added, the shards by family and stat (the newest lit for a few seconds), and any emblem with its passive. |
 | Scoreboard | Floors: the deepest floor banked at an altar in the session. |
 | Leaving | From the top floor at once; below it, after the exit confirmation. |
 
-**Known rough edges:**
-- Monster attacks ignore line of sight, so pillars give no cover.
-- Mine gems also go into the champion's normal gem count, so they power Prism and can be tributed outdoors.
-- Leaving mid-run drops the run.
-- A melee champion against a golem can drag: dodging every rock while the golem heals back.
+**Balance** (`mine-bot.mjs`, never banking, so each run shows how far it gets). A floor's harm to the champion grows about as its monster count squared (more monsters, hitting for longer), while shards add linearly. The first curve (health and damage +0.05 a floor, budget 3 + 1.6 a floor) therefore hit a cliff: floors 1–5 cost almost nothing, and most runs died on floors 6–8, even arriving at full health. The numbers now start a little harder and grow slower (`MINE` in `rooms/mine.ts`): elks and golems cost 5 and 9 points, and the ladder heals 35%. With them, 20 runs per champion, this share of the runs that pushed on from each altar cleared the next five floors:
 
-**Scripts** (`scripts/minigames/`, need the dev server): `mine-bot.mjs [runs] [champion] [bankAt]` runs a test bot (it needs adapting to the scaffold first), and `mine-check.mjs` checks the rules.
+| Champion | From floor 5 to 10 | From floor 10 to 15 |
+| --- | --- | --- |
+| Vendetta | 60% | 17% |
+| Stellar | 45% | 11% |
+| Tavi | 85% | 24% |
+| Marcella | 100% | 25% |
+| Willow | 95% | 95% |
+| Prism | 100% | 90% |
+
+For most champions, pushing on from floor 5 is a fair bet and from floor 10 a real gamble. The bot fights in the open, so a player using pillars for cover should do better. Prism and Willow are far too strong (see below). Ryth's and Varg's runs printed no summary, and one of Marcella's 20 runs stalled; neither is looked into yet.
+
+**Known rough edges:**
+- Leaving mid-run drops the run.
+- The bot fights in the open: it doesn't use pillars for cover, which a player can now do, so its numbers are a floor on how far a player gets.
+- Prism gains much more from the mine than anyone else: the run's gems keep adding Focus as she goes deeper (often over 1,000 gems, +1,500 Focus, by floor 20).
+- Willow clears 10 to 15 nearly every time in the bot's runs. Why isn't checked yet.
+- Dying in any minigame clears the gems the champion carried in from outdoors (`Game.die`, shared). Not changed here.
+
+**Scripts** (`scripts/minigames/`, need the dev server, `PORT`, default 5186): `mine-bot.mjs [runs] [champion] [bankAt]` plays runs with a test bot and prints each floor's survivors and, from each altar, the share of runs that pushed on and cleared the next five floors (`TUNE='{...}'` tries other `MINE` values for the session). `mine-check.mjs` checks the rules: the ladder, the shard per floor, the gems kept out of the champion's own, banking bare, death, the shards' stats and blows, the Monster emblem, line of sight, and no healing back.
 
 ## Hedge Garden
 
