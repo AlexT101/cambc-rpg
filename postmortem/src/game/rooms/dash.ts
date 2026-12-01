@@ -1,5 +1,7 @@
 import { Graphics } from 'pixi.js';
 import { B } from '../foliage';
+import { INK, ink, Strip } from '../minigame/hud';
+import type { MinigameInfo } from '../minigame/types';
 import { buildWalls, buildWallShadows } from '../terrain';
 import { Tile, World } from '../world';
 import type { RoomContext, RoomScene } from './index';
@@ -37,6 +39,17 @@ const MEDALS = [
 ];
 const ENTRY = { x: 2, y: 4 };
 
+/** The cabinet's card. */
+export const info: MinigameInfo = {
+  id: 'dash',
+  title: 'Dash Gauntlet',
+  intro: [
+    'Cross the islands as Vendetta, from the start pad to the goal pad, against the clock.',
+    'Q dashes over holes. The dash comes back only when you break a gem cluster.',
+    'R restarts.',
+  ],
+};
+
 const at = (x: number, y: number) => MAP[y]?.[x] ?? ' ';
 
 export function dashWorld(): World {
@@ -51,7 +64,7 @@ export function dashWorld(): World {
   return w;
 }
 
-export function buildDash(ctx: RoomContext): RoomScene {
+export function buildDash(ctx: RoomContext): RoomScene & { gauntlet: unknown } {
   const { world } = ctx;
   // The floor: flat checkered tiles, a cliff face under each edge over a hole, the pads tinted.
   const g = new Graphics();
@@ -75,46 +88,46 @@ export function buildDash(ctx: RoomContext): RoomScene {
   ctx.ground.addChild(g, buildWallShadows(world));
   buildWalls(world, ctx.atlases, c => ctx.sorted.addChild(c));
 
-  // The clock, best and medals: a plain HTML strip over the game.
-  const hud = document.createElement('div');
-  Object.assign(hud.style, {
-    position: 'fixed', top: '12px', left: '50%', transform: 'translateX(-50%)', zIndex: '50', pointerEvents: 'none',
-    font: '16px var(--pixel, monospace)', color: '#fff', background: 'rgba(10,12,18,0.78)', padding: '8px 14px',
-    border: '2px solid #444a58', whiteSpace: 'pre', textAlign: 'center', display: 'none', letterSpacing: '0.06em',
-  } as Partial<CSSStyleDeclaration>);
-  document.body.appendChild(hud);
+  // The clock, best and medals: the arcade's strip over the game.
+  const hud = new Strip();
 
   const pad = (x: number, y: number, c: string) => at(x, y) === c;
-  let state: 'ready' | 'running' | 'done' = 'ready', t0 = 0, last = 0, best = Infinity, shown = '';
+  let state: 'ready' | 'running' | 'done' = 'ready', t0 = 0, last = 0, best = Infinity;
   const fmt = (s: number) => (Number.isFinite(s) ? s.toFixed(2) : '--.--');
   const medal = (s: number) => MEDALS.find(m => s <= m.time);
   const draw = () => {
     const m = state === 'done' ? medal(last) : undefined;
     const line1 = `TIME ${fmt(state === 'ready' ? 0 : last)}   BEST ${fmt(best)}`;
-    const line2 = MEDALS.map(x => `<span style="color:${x.color}">${x.name} ${x.time.toFixed(0)}</span>`).join('  ');
-    const line3 = state === 'done' ? (m ? `<span style="color:${m.color}">FINISH - ${m.name}</span>` : 'FINISH - NO MEDAL') : '<span style="color:#8a90a0">R RESTART</span>';
-    const html = `${line1}\n${line2}\n${line3}`;
-    if (html !== shown) { hud.innerHTML = html; shown = html; }
+    const line2 = MEDALS.map(x => ink(`${x.name} ${x.time.toFixed(0)}`, x.color)).join('  ');
+    const line3 = state === 'done' ? (m ? ink(`FINISH - ${m.name}`, m.color) : 'FINISH - NO MEDAL') : ink('R RESTART', INK.dim);
+    hud.set([line1, line2, line3]);
   };
 
   return {
     entry: { ...ENTRY, facing: 1 },
     camera: { hold: { x0: 0, y0: 0, x1: W * B, y1: H * B }, margin: 3 * B, bounds: { x0: -B, y0: -B, x1: (W + 1) * B, y1: (H + 1) * B } },
-    gauntlet: {
+    minigame: {
       champion: 'Vendetta',
-      regrow: REGROW,
-      restart() { state = 'ready'; last = 0; draw(); },
-      get status() { return { state, time: last, best }; },
+      combat: true,
+      breakables: { regrow: REGROW, spent: ['dash'] },
+      start() { state = 'ready'; last = 0; hud.show(true); draw(); },
+      stop() { hud.show(false); },
+      key(k, repeat) {
+        if (k !== 'r' && k !== 'backspace') return false;
+        if (!repeat) ctx.arcade.restart();
+        return true;
+      },
     },
+    // For scripted checks: the run.
+    gauntlet: { get status() { return { state, time: last, best }; } },
     // Pulled back, a little ahead of the player, so the next islands show.
     view: p => ({ x: Math.min(Math.max(p.x + 2 * B, 9 * B), (W - 9) * B), y: (H * B) / 2, zoom: 0.75 }),
-    enter(on) { hud.style.display = on ? 'block' : 'none'; if (on) { state = 'ready'; last = 0; } draw(); },
     update({ time, player }) {
       const x = Math.floor(player.x / B), y = Math.floor(player.y / B);
       if (state === 'ready' && !pad(x, y, 'S')) { state = 'running'; t0 = time; }
       if (state === 'running') {
         last = time - t0;
-        if (pad(x, y, 'G')) { state = 'done'; best = Math.min(best, last); }
+        if (pad(x, y, 'G')) { state = 'done'; best = Math.min(best, last); ctx.arcade.win(1); }
       }
       draw();
     },

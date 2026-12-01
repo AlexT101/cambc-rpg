@@ -29,7 +29,8 @@ import { Marker, type MarkerDirection } from './marker';
 import { BUILDINGS, ROOMS, VIEW_TILES, type MinigameFrame, type Rect, type RoomScene, type ViewRect } from './rooms';
 import type { ArenaPanel } from './arena/types';
 import type { CaveScene } from './rooms/cave';
-import { MINE } from './rooms/mine';
+import { Arcade } from './minigame/arcade';
+import type { Minigame } from './minigame/types';
 import { FISH_PLAQUE, fishMemento, type Memento } from './rooms/mementos';
 import { BattleCats } from './combat/battlecats';
 import { BUSH_HIDE, bushCluster, cheb, Foe, sees, type Arena, type Boss, type BossBar, type Reveal, type Target } from './combat/boss';
@@ -51,8 +52,6 @@ const SHOWCASE_TILES = 13, SHOWCASE_SPEED = 0.33;
 /** Sight is a circle, closer than the game's 17-tile square, so the fog shows on screen. */
 const SIGHT_RADIUS = 7.5;
 const STEP_MS = 200;
-/** The champion a twin room makes the player. */
-const TWINS = 'Cassi & Issac';
 /**
  * Every boss blow on the player's bodies is this much harder than its script's figure: raised 30% once the bosses kept
  * to the game's kits (game ranges, no dashes they don't have, bush sight), which made them easier.
@@ -248,8 +247,6 @@ export class Game {
   /** Issac, walking a step behind Cassi. */
   private partner: { unit: Unit; tile: { x: number; y: number }; facing: number; move: Move | null; breath: number } | null = null;
   private champ = 'Prism';
-  /** The champion before a twin room made the player Cassi & Issac, given back on leaving it. */
-  private champBefore: string | null = null;
   private tile = { x: 0, y: 0 };
   private facing = 1;
   private time = 0;
@@ -277,14 +274,21 @@ export class Game {
    */
   private sparkleGroups = new Map<Unit, Container>();
   private litSparkles = new Set<Graphics>();
-  /** Deep Mine monsters mid-step. */
+  /** A descent's monsters mid-step (the Deep Mine). */
   private mineSteps = new Map<Unit, Move>();
-  /** The mine's floor is clear, its ladder raised. */
+  /** The descent's floor is clear, its ladder raised. */
   private mineCleared = true;
-  /** The champion before a stealth room's, given back on leaving it. */
-  private stealthFrom: string | null = null;
-  /** The champion before the Dash Gauntlet's, given back on leaving it. */
-  private gauntletFrom: string | null = null;
+  /** The arcade's side of the minigames: overlays, leaving, results (`minigame/arcade.ts`). */
+  private arcade = new Arcade({
+    pause: on => this.setPaused(on, 'arcade'),
+    restart: () => this.restartMinigame(),
+    exit: to => this.exitMinigame(to),
+    play: id => this.travelTo(this.roomEntry(id)),
+  });
+  /** The champion before a minigame that forces its own, given back on leaving it. */
+  private minigameFrom: string | null = null;
+  /** A minigame's clock (s): the game's, stopped while play is held (an overlay, a menu, dialogue). */
+  private playClock = 0;
   /** Game time (s) each ability is ready again, by id. */
   private readyAt = new Map<string, number>();
   private shown: { character: string; steps: number[] } | null = null;
@@ -632,8 +636,8 @@ export class Game {
   setCharacter(name: string, force = false) {
     const c = champion(name);
     if (!c || !this.player || name === this.champ) return;
-    // A twin room keeps the player as Cassi & Issac.
-    if (this.level.room?.twin && !force) return;
+    // A minigame played as one champion keeps it.
+    if (this.minigame?.champion && !force) return;
     this.champ = name;
     // The lowest of its bodies' health: Cassi whole and Issac nearly down don't swap back as both whole.
     const old = this.player, was = this.champions().flatMap(u => (u.health ? [u.health] : [])).sort((a, b) => a.hp - b.hp)[0];
@@ -895,17 +899,17 @@ export class Game {
       shake: amount => { if (this.level === level) this.kick = Math.max(this.kick, amount); },
       refresh: () => { if (this.level === level) this.updatePrompt(); },
       playerTile: () => ({ ...this.tile }),
-      respawn: () => { if (this.level === level) this.switchLevel({ level: level.name, ...level.room!.entry }); },
       place: (a, b) => { if (this.level === level) this.placeTwins(a, b); },
       twins: () => (this.level === level && this.partner ? { a: this.player.sprite, b: this.partner.unit.sprite } : null),
+      arcade: this.arcade.api,
       marker: (at, dir) => {
         const key = {};
         this.addMarker(key, level, at, dir);
         return { dismiss: () => this.markers.get(key)?.dismiss(this.time) };
       },
     });
-    // The Dash Gauntlet's clusters are camps of its own world.
-    if (level.room.gauntlet) for (const e of world.entities) if (CAMPS.has(e.sprite)) level.units.push(this.addUnit(e.sprite, e.x, e.y, false, e, level));
+    // A minigame's breakable camps are units of its own world.
+    if (level.room.minigame?.breakables) for (const e of world.entities) if (CAMPS.has(e.sprite)) level.units.push(this.addUnit(e.sprite, e.x, e.y, false, e, level));
     // Rooms paint their own bodies, so their markers hang over the footprint's top edge.
     for (const e of world.entities) if (e.marker) this.addMarker(e, level, { x: (e.x + (e.w ?? 1) / 2) * B, y: e.y * B });
     this.makeBoss(level);
@@ -961,12 +965,17 @@ export class Game {
       this.keys.add(k);
       return;
     }
+    // In a minigame, Escape asks to leave it.
+    if (k === 'escape' && this.minigame) {
+      if (!e.repeat && !this.paused && !this.busy) this.arcade.leave();
+      return;
+    }
     // Not on auto-repeat, so holding the key that closed a dialogue doesn't reopen it.
     if ((k === 'e' || k === 'enter') && !e.repeat && !this.paused && !this.travel && this.prompt) {
       this.markers.get(this.prompt)?.dismiss(this.time);
       if (this.prompt.door) this.travelTo(this.roomEntry(this.prompt.door));
-      else if (this.level.room?.mine && this.prompt.sprite === 'mine-ladder') this.mineDescend();
-      else if (this.level.room?.mine && this.prompt.sprite === 'mine-altar') this.mineBank();
+      else if (this.minigame?.descent && this.prompt.sprite === 'mine-ladder') this.mineDescend();
+      else if (this.minigame?.descent && this.prompt.sprite === 'mine-altar') this.mineBank();
       else if (this.level === this.outdoor && this.strays?.owns(this.prompt)) this.strays.pet(this.prompt, this.time);
       else if (this.level === this.outdoor && this.ward?.owns(this.prompt) && this.ward.waiting) this.launchWard();
       else if (this.canTribute(this.prompt)) this.startTribute(this.prompt);
@@ -977,15 +986,7 @@ export class Game {
       else if (!this.level.room?.use?.(this.prompt)) this.callbacks.onInteract(this.prompt);
       return;
     }
-    if (k === 'r' && this.level.room?.stealth) {
-      if (!e.repeat && !this.paused && !this.busy) this.level.room.stealth.restart();
-      return;
-    }
-    if ((k === 'r' || k === 'backspace') && this.level.room?.gauntlet) {
-      if (!e.repeat && !this.paused && !this.busy) this.restartGauntlet();
-      return;
-    }
-    if (!this.paused && !this.busy && this.level.room?.twin?.key(k, e.repeat)) return;
+    if (!this.paused && !this.busy && this.minigame?.key?.(k, e.repeat)) return;
     const ability = abilitiesFor(this.sprite).find(a => a.key === k);
     if (ability) {
       if (!e.repeat && !this.paused && !this.travel) this.trigger(ability, this.keyTarget(ability));
@@ -1050,10 +1051,8 @@ export class Game {
 
   /** `at`, the exact point clicked, makes unit casts take only a camp near it; keyed casts take the nearest. */
   private trigger(ability: Ability, tile: Point, at?: Point) {
-    // A stealth room has no combat: attacks and spells do nothing.
-    if (this.level.room?.stealth) return;
-    // Attacks and spells do nothing in a twin room.
-    if (this.level.room?.twin) return;
+    // A minigame without combat: attacks and spells do nothing.
+    if (this.minigame && !this.minigame.combat) return;
     if (this.move) this.queued = { ability, tile, at };
     else this.cast(ability, tile, at);
   }
@@ -1103,8 +1102,14 @@ export class Game {
     this.strays?.update(dt, this.time, (x, y) => outdoors && !!ov[y * ow + x]);
     if (outdoors) {
       this.updatePrize(dt);
-    } else {
+    } else if (!this.minigame) {
       this.level.room!.update({ dt, time: this.time, view, player: { x: this.player.x, y: this.player.y } });
+      // Rubble comes and goes in a room with sight, so what the player sees is cast again each frame.
+      if (this.level.room!.sight) this.updateFov();
+    } else if (!this.paused) {
+      // A minigame holds still, its clock too, while play is held.
+      this.playClock += dt;
+      this.level.room!.update({ dt, time: this.playClock, view, player: { x: this.player.x, y: this.player.y } });
       // Rubble comes and goes in a room with sight, so what the player sees is cast again each frame.
       if (this.level.room!.sight) this.updateFov();
     }
@@ -1157,8 +1162,6 @@ export class Game {
     this.framing = null;
     const from = this.level, to = p.level === 'outdoor' ? this.outdoor : this.room(p.level);
     this.clearCombat(from);
-    // Into the Deep Mine from elsewhere: a fresh run, from the top.
-    if (from !== to && to.room?.mine) p = { ...p, ...this.mineFloor(to, 0) };
     if (from !== to && from.boss?.started && !from.boss.defeated) this.resetBoss(from);
     from.view.visible = false;
     to.view.visible = true;
@@ -1176,26 +1179,8 @@ export class Game {
       else this.setPartner(champion(this.champ)!.partner);
     }
     if (from !== to) {
-      // A stealth room is played as its champion; leaving it gives back the one before.
-      const s = to.room?.stealth;
-      if (s) { this.stealthFrom ??= this.champ; this.setCharacter(s.champion); }
-      else if (from.room?.stealth && this.stealthFrom) { this.setCharacter(this.stealthFrom); this.stealthFrom = null; }
-      // The Dash Gauntlet is run as its champion, with the dash spent; leaving it gives back the one before.
-      const g = to.room?.gauntlet;
-      if (g) { this.gauntletFrom ??= this.champ; this.setCharacter(g.champion); this.readyAt.set('dash', Infinity); }
-      else if (from.room?.gauntlet && this.gauntletFrom) { this.setCharacter(this.gauntletFrom); this.gauntletFrom = null; this.readyAt.delete('dash'); }
-      from.room?.enter?.(false);
-      to.room?.enter?.(true);
-    }
-    // A twin room makes the player Cassi & Issac, and stands them where its level starts; leaving gives the champion back.
-    const twin = to.room?.twin;
-    if (twin) {
-      if (this.champ !== TWINS) { this.champBefore = this.champ; this.setCharacter(TWINS, true); }
-      const at = twin.enter();
-      this.placeTwins(at.a, at.b);
-    } else if (from.room?.twin && this.champBefore) {
-      this.setCharacter(this.champBefore, true);
-      this.champBefore = null;
+      if (from.room?.minigame) this.endMinigame(from.room.minigame);
+      if (to.room?.minigame) this.beginMinigame(to);
     }
     this.roomZoom = this.roomView()?.zoom ?? 1;
     this.cam = this.cameraTarget();
@@ -1246,6 +1231,8 @@ export class Game {
   private checkExits() {
     const exit = this.exitAt(this.tile.x, this.tile.y);
     if (!exit) return;
+    // A minigame's ways out lead back to the arcade, asking first mid-run.
+    if (this.minigame) { this.arcade.leave(); return; }
     const name = this.level.name;
     this.travelTo(() => {
       if (exit.to) return exit.to;
@@ -1279,9 +1266,8 @@ export class Game {
    * does); or on the walk into Fish's clearing, facing it.
    */
   private destination(id: string): Portal | null {
-    if (id === 'mine') return this.roomEntry('mine')();
-    if (id === 'hedge') return this.roomEntry('hedge')();
-    if (id === 'dash') return this.roomEntry('dash')();
+    // The arcade has no door yet: it is reached only by teleport.
+    if (id === 'arcade') return this.roomEntry('arcade')();
     const w = this.outdoor.world, home = (this.lair ?? this.fishLair())?.home;
     const door = w.entities.find(e => e.door === id);
     const at = id === 'spawn' ? w.start : id === 'fish' ? this.fishSpot : door ? w.doorstep(door) : null;
@@ -1411,7 +1397,7 @@ export class Game {
       if (m.t >= 1) {
         this.move = null;
         if (this.level === this.outdoor) for (const fx of this.fx) fx.land?.({ x: p.x, y: p.y }, m.dash ? 'dash' : 'step');
-        this.level.room?.twin?.landed();
+        this.minigame?.landed?.();
         this.updateFov();
         this.updatePrompt();
         this.checkExits();
@@ -1421,12 +1407,12 @@ export class Game {
       }
       if (this.move) return;
     }
-    if (this.paused || this.busy || this.engaged || this.time < this.stunnedUntil || this.level.room?.stealth?.held()) return;
+    if (this.paused || this.busy || this.engaged || this.time < this.stunnedUntil || this.minigame?.held?.()) return;
     let [dx, dy] = this.heldDirection();
     if (!dx && !dy) return;
     const { x, y } = this.tile;
-    const twin = this.level.room?.twin;
-    if (twin) return this.stepTwins(twin.step(dx, dy), dx, dy);
+    const walk = this.minigame?.step;
+    if (walk) return this.stepTwins(walk(dx, dy), dx, dy);
     // Slide along walls when a diagonal is blocked.
     if (!this.world.walkable(x + dx, y + dy)) {
       if (dx && dy && this.world.walkable(x + dx, y)) dy = 0;
@@ -1448,7 +1434,7 @@ export class Game {
   }
 
   /**
-   * A twin room's step: Cassi and Issac each to where the room says, in time, a body that stays put standing flat for
+   * A minigame's own step (the Mirror Hall's): Cassi and Issac each to where the room says, in time, a body that stays put standing flat for
    * the step's length (so a held key waits for it).
    */
   private stepTwins(to: { a: Point; b: Point } | null, dx: number, dy: number) {
@@ -1466,7 +1452,7 @@ export class Game {
     f.move = { fx: f.unit.x, fy: f.unit.y, tx: (to.b.x + 0.5) * B, ty: (to.b.y + 0.72) * B, t: 0, dur, dash: fStay };
   }
 
-  /** Stands Cassi and Issac on two tiles at once (a twin room's start, undo or restart). */
+  /** Stands the player and its partner on two tiles at once (the Mirror Hall's start, undo or restart). */
   private placeTwins(a: Point, b: Point) {
     this.move = this.queued = null;
     this.tile = { ...a };
@@ -1787,7 +1773,7 @@ export class Game {
       : ability.kind === 'self' ? this.castSelf(ability)
       : this.dash(ability, tile);
     if (!done) return false;
-    this.readyAt.set(ability.id, this.time + (ability.kind === 'dash' && this.level.room?.gauntlet ? Infinity : ability.cooldown));
+    this.readyAt.set(ability.id, this.time + (this.minigame?.breakables?.spent.includes(ability.id) ? Infinity : ability.cooldown));
     this.level.room?.cheer?.();
     // A fight starting startles the strays near it.
     if (this.level === this.outdoor) this.strays?.disturb(this.tile, this.time);
@@ -1953,16 +1939,16 @@ export class Game {
     if (u.foe) { this.hitFoe(u, damage, false); return; }
     this.wake(u);
     this.hits.set(u, this.time);
-    const gauntlet = this.level.room?.gauntlet;
-    this.hurt(u, gauntlet ? 1 : (CAMP_HIT * scale) / (u.tough?.hp ?? 1));
+    const breakable = !!this.minigame?.breakables;
+    this.hurt(u, breakable ? 1 : (CAMP_HIT * scale) / (u.tough?.hp ?? 1));
     if (u.health!.hp > 0) return;
     u.dead = { at: this.time, unseen: 0 };
     this.callOff(u);
     this.world.vacate(u.entity!);
     this.stuns.get(u)?.orbit.destroy();
     this.stuns.delete(u);
-    // In the Dash Gauntlet a break readies the champion's spells, as Vendetta's passive does a kill, and pays nothing.
-    if (gauntlet) { for (const a of abilitiesFor(this.sprite)) if (a.kind !== 'attack') this.readyAt.delete(a.id); return; }
+    // A breakable camp readies the champion's spells, as Vendetta's passive does a kill, and pays nothing.
+    if (breakable) { for (const a of abilitiesFor(this.sprite)) if (a.kind !== 'attack') this.readyAt.delete(a.id); return; }
     // A group cleared pays out its gems and gold to the champion, as a capture would.
     const group = u.group ?? [u];
     if (group.every(m => m.dead)) this.takeRewards(group);
@@ -1970,7 +1956,7 @@ export class Game {
 
   /** Gems (pink diamonds) and gold (squares) flying from a cleared group's camps to the player. */
   private takeRewards(group: Unit[]) {
-    this.level.room?.mine?.loot(group.reduce((s, m) => s + (CAMP_GEMS[m.entity!.sprite] ?? 0), 0));
+    this.minigame?.descent?.loot(group.reduce((s, m) => s + (CAMP_GEMS[m.entity!.sprite] ?? 0), 0));
     for (const m of group) this.flyLoot({ x: m.x, y: m.y }, CAMP_GEMS[m.entity!.sprite] ?? 0, CAMP_GOLD[m.entity!.sprite] ?? 0);
   }
 
@@ -2032,7 +2018,7 @@ export class Game {
     if (u.tough) return;
     d.unseen = this.visible[e.y * this.world.width + e.x] ? 0 : d.unseen + dt;
     const taken = (t: Point) => t.x === e.x && t.y === e.y;
-    const regrow = this.level.room?.gauntlet?.regrow;
+    const regrow = this.minigame?.breakables?.regrow;
     if (fade > 0 || (regrow !== undefined ? this.time - d.at < regrow : d.unseen < CAMP_RESPAWN) || taken(this.tile) || (this.partner && taken(this.partner.tile))) return;
     this.revive(u);
   }
@@ -2045,15 +2031,6 @@ export class Game {
     this.world.occupy(u.entity!);
   }
 
-  /** The Dash Gauntlet run again: back on the start pad, every cluster whole, the dash spent and the clock reset. */
-  private restartGauntlet() {
-    const lvl = this.level, room = lvl.room!;
-    this.switchLevel({ level: lvl.name, ...room.entry });
-    for (const u of lvl.units) if (u.dead && u.entity) this.revive(u);
-    this.readyAt.clear();
-    this.readyAt.set('dash', Infinity);
-    room.gauntlet!.restart();
-  }
 
   private updateHealth(dt: number) {
     const w = this.world, units = this.units, champions = this.champions(), n = units.length + champions.length;
@@ -2074,7 +2051,7 @@ export class Game {
       // A boss body's shield is its foe's, which keeps its own time.
       if (!f && h.shield && this.time >= h.shieldUntil) h.shield = 0;
       // No healing back mid-fight.
-      if (h.hp < 1 && this.time - h.hitAt >= RECOVER && !f && !((this.fighting || this.level.room?.mine) && !u.entity)) h.hp = 1;
+      if (h.hp < 1 && this.time - h.hitAt >= RECOVER && !f && !((this.fighting || this.minigame?.descent) && !u.entity)) h.hp = 1;
       // In a fight every body wears its bar, full or not, as in the visualiser: red for the boss's, blue for ours, so a
       // boss body of the player's own champion still reads as the enemy.
       const marked = this.fighting && (!!f || !u.entity);
@@ -2205,9 +2182,17 @@ export class Game {
     if (this.dead) return;
     if (this.engaged) this.level.room?.leave?.();
     this.dead = true;
-    this.setPaused(true, 'death');
     // Caught carrying them: they are gone.
     if (this.gems) { this.gems = 0; this.showGems(); }
+    // In a minigame, the arcade's game-over overlay rather than the death screen; Restart starts the level again.
+    const mg = this.minigame;
+    if (mg) {
+      const v = verb ?? this.nextVerb(), article = proper ? '' : /^[aeiou]/i.test(name) ? 'an ' : 'a ';
+      mg.died?.();
+      this.arcade.api.fail('Game Over', `${this.champ} ${champion(this.champ)!.partner ? 'were' : 'was'} ${v} by ${article}${name}.`);
+      return;
+    }
+    this.setPaused(true, 'death');
     const c = champion(this.champ)!;
     this.deathScene?.view.destroy({ children: true });
     this.deathScene = new DeathScene(this.atlases, c.partner ? [c.sprite, c.partner] : [c.sprite], sprite, VOID_COLOR, BREATH_PERIOD);
@@ -2233,20 +2218,15 @@ export class Game {
     this.dead = false;
     this.deathScene?.leave();
     // A fight left half done waits, fresh, for the next visit.
-    const lvl = this.level, mine = lvl.room?.mine;
+    const lvl = this.level;
     if (lvl.boss?.started) this.resetBoss(lvl);
-    // In the Deep Mine, back at its top with the run lost.
-    if (lvl !== this.outdoor && !mine) this.switchLevel({ level: 'outdoor', ...this.spawn });
+    if (lvl !== this.outdoor) this.switchLevel({ level: 'outdoor', ...this.spawn });
     else this.clearCombat(lvl);
     this.empowered = false;
     this.readyAt.clear();
-    mine?.died();
-    this.tile = mine ? this.mineFloor(lvl, 0) : { ...this.spawn };
+    this.tile = { ...this.spawn };
     this.facing = 1;
-    const old = this.player;
-    this.player = this.addUnit(this.sprite, this.tile.x, this.tile.y);
-    this.dropUnit(old);
-    this.setPartner(champion(this.champ)!.partner);
+    this.newBody();
     for (const u of this.units) u.awake = undefined;
     this.roomZoom = this.roomView()?.zoom ?? 1;
     this.cam = this.cameraTarget();
@@ -2255,14 +2235,91 @@ export class Game {
     this.setPaused(false, 'death');
   }
 
-  // ------------------------------------------------------------------ the Deep Mine
+  /** A fresh body for the player's champion (and its partner) where it stands: after a death. */
+  private newBody() {
+    const old = this.player;
+    this.player = this.addUnit(this.sprite, this.tile.x, this.tile.y);
+    this.dropUnit(old);
+    this.setPartner(champion(this.champ)!.partner);
+  }
 
-  /** Past the Deep Mine's top: the champion can't be changed. */
-  get championLocked() { return !!this.level.room?.mine?.running; }
+  // ------------------------------------------------------------------ minigames
 
-  /** Lays out the mine's floor n and puts in its monsters, the last floor's gone: where the player stands. */
+  /** The level's minigame, if it is one. */
+  private get minigame(): Minigame | undefined { return this.level.room?.minigame; }
+  /** In a minigame: T asks to leave it rather than opening the teleport menu. */
+  get inMinigame() { return !!this.minigame; }
+  /** T in a minigame: as Escape. */
+  leaveMinigame() { if (this.minigame && !this.paused && !this.busy) this.arcade.leave(); }
+  /** Whether C may change champion: not over the arcade's overlays, and in a minigame only where it allows. */
+  get canChooseChampion() {
+    const mg = this.minigame;
+    return !this.arcade.holding && (!mg || (mg.canChoose ? mg.canChoose() : !mg.champion));
+  }
+
+  /** Into a minigame's room: its champion, its abilities spent, and its level from the start. */
+  private beginMinigame(level: Level) {
+    const mg = level.room!.minigame!;
+    if (mg.champion) { this.minigameFrom = this.champ; this.setCharacter(mg.champion, true); }
+    this.arcade.entered(level.name);
+    this.startMinigame(level, false);
+  }
+
+  /** Out of a minigame's room: its HUD away, and the champion and abilities as they were. */
+  private endMinigame(mg: Minigame) {
+    mg.stop();
+    this.arcade.exited();
+    if (this.minigameFrom) this.setCharacter(this.minigameFrom, true);
+    this.minigameFrom = null;
+    this.readyAt.clear();
+  }
+
+  /** The minigame's level from its start: bodies whole, abilities ready (its spent ones spent), the player placed. */
+  private startMinigame(level: Level, again: boolean) {
+    const mg = level.room!.minigame!;
+    this.empowered = false;
+    this.readyAt.clear();
+    for (const id of mg.breakables?.spent ?? []) this.readyAt.set(id, Infinity);
+    if (mg.breakables) for (const u of level.units) if (u.dead && u.entity) this.revive(u);
+    for (const u of this.champions()) if (u.health) Object.assign(u.health, { hp: 1, trail: 1, shield: 0 });
+    let at = mg.start(again) ?? { ...level.room!.entry };
+    if (mg.descent) at = { ...at, ...this.mineFloor(level, 0) };
+    // At a minigame's table, the player stays where it stands.
+    if (this.engaged) return;
+    this.move = this.queued = null;
+    if (at.facing) this.facing = at.facing;
+    if (at.partner) { this.placeTwins({ x: at.x, y: at.y }, at.partner); return; }
+    this.tile = { x: at.x, y: at.y };
+    this.carry(this.player, this.tile);
+    const f = this.partner, spot = f && this.partnerSpot();
+    if (f && spot) { f.move = null; f.tile = spot; this.carry(f.unit, spot); }
+  }
+
+  /** The arcade's Restart: the level again, a player that died standing again. */
+  private restartMinigame() {
+    const lvl = this.level;
+    if (!lvl.room?.minigame || this.busy) return;
+    this.clearCombat(lvl);
+    if (this.dead) { this.dead = false; this.newBody(); }
+    this.arcade.restarted();
+    this.startMinigame(lvl, true);
+    this.cam = this.cameraTarget();
+    this.updateCamera(0);
+    this.updateFov(true);
+    this.updatePrompt();
+  }
+
+  /** The arcade's Exit: back to it (a player that died standing again first), through the iris. */
+  private exitMinigame(to: Portal) {
+    if (this.dead) { this.dead = false; this.newBody(); }
+    this.travelTo(() => to);
+  }
+
+  // ------------------------------------------------------------------ a descent (the Deep Mine)
+
+  /** Lays out the descent's floor n and puts in its monsters, the last floor's gone: where the player stands. */
   private mineFloor(level: Level, n: number): Point {
-    const mine = level.room!.mine!;
+    const mine = level.room!.minigame!.descent!;
     for (const u of level.units) { this.mineSteps.delete(u); this.dropUnit(u); }
     level.units.length = 0;
     level.telegraphs.clear();
@@ -2284,15 +2341,15 @@ export class Game {
 
   /** Down the ladder: a little health back, and the next floor, through the iris. */
   private mineDescend() {
-    const lvl = this.level, mine = lvl.room?.mine;
+    const lvl = this.level, mine = this.minigame?.descent;
     if (!mine || this.busy || this.dead) return;
-    for (const u of this.champions()) { const h = this.health(u); h.hp = Math.min(1, h.hp + MINE.ladderHeal); }
+    for (const u of this.champions()) { const h = this.health(u); h.hp = Math.min(1, h.hp + mine.ladderHeal); }
     this.travelTo(() => ({ level: lvl.name, ...this.mineFloor(lvl, mine.floor + 1), facing: 1 }));
   }
 
   /** The altar: the run banked, and back to the top at full health. */
   private mineBank() {
-    const lvl = this.level, mine = lvl.room?.mine;
+    const lvl = this.level, mine = this.minigame?.descent;
     if (!mine || this.busy || this.dead) return;
     mine.bank();
     this.travelTo(() => {
@@ -2307,7 +2364,7 @@ export class Game {
    * every monster is dead, the floor's ladder rises.
    */
   private updateMine(dt: number) {
-    const mine = this.level.room?.mine;
+    const mine = this.minigame?.descent;
     if (!mine) return;
     let dist: Int32Array | null = null;
     const w = this.world, others = this.partner ? [this.tile, this.partner.tile] : [this.tile];
@@ -2326,7 +2383,7 @@ export class Game {
       }
       if (this.paused || this.busy || this.dead) continue;
       const d = Math.min(...others.map(t => Math.max(Math.abs(t.x - e.x), Math.abs(t.y - e.y))));
-      if (!u.awake) { if (d <= MINE.wake) this.wake(u); else continue; }
+      if (!u.awake) { if (d <= mine.wake) this.wake(u); else continue; }
       if (this.stuns.has(u) || d <= MONSTER_STATS[e.sprite].range) continue;
       dist ??= this.mineDistances();
       let next: Point | null = null, best = dist[e.y * w.width + e.x];
@@ -2337,7 +2394,7 @@ export class Game {
         next = { x, y };
       }
       if (!next) continue;
-      const dur = (MINE.step[e.sprite] ?? 0.5) * 1000 * (next.x !== e.x && next.y !== e.y ? 1.3 : 1);
+      const dur = (mine.step[e.sprite] ?? 0.5) * 1000 * (next.x !== e.x && next.y !== e.y ? 1.3 : 1);
       if (next.x !== e.x) u.sprite.scale.x = Math.sign(next.x - e.x) * Math.abs(u.sprite.scale.x);
       w.vacate(e);
       e.x = next.x;
@@ -2515,7 +2572,7 @@ export class Game {
   private updateAbilityBar() {
     const t = this.tile;
     if (!this.pastStart && (this.level !== this.outdoor || !this.startIslet.has(t.y * this.outdoor.world.width + t.x))) this.pastStart = true;
-    const wanted = (this.pastStart && (this.level === this.outdoor || !!this.level.boss)) || !!this.level.room?.mine || !!this.level.room?.gauntlet;
+    const wanted = (this.pastStart && (this.level === this.outdoor || !!this.level.boss)) || !!this.minigame?.combat;
     const change = this.travel ?? this.beaming;
     const shown = !change || this.barShown === null ? wanted : change.switched && !wanted ? false : this.barShown;
     if (shown === this.barShown) return;
@@ -2826,7 +2883,7 @@ export class Game {
   /** Walking into an unseen boss body shows it, as acting onto a hidden unit's tile does in the game. */
   private bump(x: number, y: number) {
     const id = this.world.entityAt(x, y);
-    if (this.level.room?.mine && id >= 0 && this.world.entities[id]?.sprite === 'mine-ladder') { this.mineDescend(); return; }
+    if (this.minigame?.descent && id >= 0 && this.world.entities[id]?.sprite === 'mine-ladder') { this.mineDescend(); return; }
     const u = this.units.find(u => u.foe && !u.foe.dead && u.foe.hidden && u.entity!.x === x && u.entity!.y === y);
     if (u) u.foe!.revealedUntil = this.fightTime + 2.5;
   }

@@ -1,0 +1,56 @@
+/*
+ * The minigames' HUD kit (hud.ts): one flat arcade look for every game. One font (Silkscreen), the palette below, and
+ * one panel: a solid dark fill, a light border and a hard drop shadow, no rounding, no gradients.
+ */
+:root {
+  --mg-bg: #0d0f17;
+  --mg-panel: #161a26;
+  --mg-line: #e9ecf5;
+  --mg-text: #f4f5fa;
+  --mg-dim: #8a90a0;
+  --mg-gold: #ffd23f;
+  --mg-red: #ff4d5e;
+  --mg-green: #6dff8e;
+  --mg-cyan: #5fd8ff;
+  --mg-pink: #ff9df2;
+}
+
+.mg-panel {
+  font-family: 'Silkscreen', ui-monospace, monospace; color: var(--mg-text); letter-spacing: 0.06em; line-height: 1.5;
+  background: var(--mg-panel); border: calc(2 * var(--px)) solid var(--mg-line);
+  box-shadow: calc(4 * var(--px)) calc(4 * var(--px)) 0 #000; text-align: center; white-space: pre;
+}
+
+/* The status strip, top middle: a few short lines. */
+.mg-strip {
+  position: fixed; top: calc(12 * var(--px)); left: 50%; transform: translateX(-50%); z-index: 50; pointer-events: none;
+  font-size: calc(14 * var(--px)); padding: calc(6 * var(--px)) calc(14 * var(--px));
+}
+
+/* The result banner, over the middle: the game goes on under it. */
+.mg-banner {
+  position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%); z-index: 50; pointer-events: none;
+  font-size: calc(24 * var(--px)); padding: calc(14 * var(--px)) calc(26 * var(--px)); border-color: var(--mg-gold);
+}
+.mg-banner .mg-sub { font-size: calc(14 * var(--px)); }
+
+/* The overlays (game over, exit, a cabinet's card, the scoreboard): the game waits behind them. */
+.mg-overlay {
+  position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center;
+  background: rgba(5, 6, 10, 0.6);
+}
+.mg-overlay .mg-panel { min-width: calc(320 * var(--px)); padding: calc(20 * var(--px)) calc(28 * var(--px)); }
+.mg-title { font-size: calc(28 * var(--px)); margin-bottom: calc(6 * var(--px)); color: var(--mg-gold); }
+.mg-title.fail { color: var(--mg-red); }
+.mg-lines { font-size: calc(13 * var(--px)); white-space: pre-wrap; max-width: calc(460 * var(--px)); margin: 0 auto; }
+.mg-lines p { margin: calc(4 * var(--px)) 0; }
+.mg-table { margin: calc(10 * var(--px)) auto 0; border-collapse: collapse; font-size: calc(14 * var(--px)); }
+.mg-table td { padding: calc(3 * var(--px)) calc(10 * var(--px)); text-align: left; }
+.mg-table td:last-child { text-align: right; color: var(--mg-gold); }
+.mg-buttons { display: flex; gap: calc(12 * var(--px)); justify-content: center; margin-top: calc(18 * var(--px)); }
+.mg-btn {
+  font: inherit; font-size: calc(14 * var(--px)); letter-spacing: 0.08em; cursor: pointer;
+  color: var(--mg-text); background: var(--mg-bg); border: calc(2 * var(--px)) solid var(--mg-dim);
+  padding: calc(6 * var(--px)) calc(16 * var(--px));
+}
+.mg-btn.focused { color: var(--mg-bg); background: var(--mg-gold); border-color: var(--mg-gold); }

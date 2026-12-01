@@ -1,0 +1,117 @@
+import type { Point } from '../rooms';
+
+/**
+ * The arcade's minigames: one interface for every game (`RoomScene.minigame`), the arcade's side of it
+ * (`RoomContext.arcade`), and each game's card. Game (`Game.ts`) and the arcade (`minigame/arcade.ts`) do the rest
+ * the same way for every game:
+ *
+ * - **Champion:** coming in, the player becomes `champion` (or keeps its own); leaving gives the one before back.
+ * - **C and combat:** `combat` turns attacks, spells and the ability bar on; C works only where `canChoose` says.
+ * - **Restart:** the game-over overlay's Restart button, or the game's own key calling `arcade.restart()`: the
+ *   player's bodies whole again at the level's start, abilities ready, and `start(true)`.
+ * - **Failure:** the game calls `arcade.fail` (dying in a fight does it for the game): the game-over overlay, never the
+ *   world's death screen.
+ * - **Leaving:** Escape, an exit tile or T mid-game asks "Exit minigame?" first; after `arcade.win`, or on the
+ *   game-over overlay, it leaves at once. Leaving lands in the arcade, in front of the game's cabinet.
+ * - **Results:** `arcade.win(levels)` and `arcade.progress(levels)` report levels completed; the scoreboard keeps each
+ *   game's best for the session.
+ *
+ * A game's own rules stay in its own files. Room-wide mechanics only Game can run (walking replaced, camps as
+ * breakable targets, monsters that chase) are the optional fields at the end, each used by one game today.
+ */
+
+/** A game as the arcade shows it before it is built: its cabinet's card and its scoreboard line. */
+export interface MinigameInfo {
+  /** Its room's name in `ROOMS` (and `?room=`). */
+  id: string;
+  title: string;
+  /** The cabinet's card: a few short lines on how to play. */
+  intro: string[];
+  /** What the scoreboard counts: "levels" unless the game says otherwise (the Deep Mine's "floors"). */
+  unit?: string;
+}
+
+/** Where the player stands at a level's start: a tile, its facing, and a partner's own tile (Issac's), if placed. */
+export interface Placement { x: number; y: number; facing?: number; partner?: Point }
+
+export interface Minigame {
+  /** The champion it is played as; none keeps the player's own. */
+  champion?: string;
+  /** Basic attacks and spells work, and the ability bar shows. */
+  combat: boolean;
+  /** Whether C may change champion now. By default, only where `champion` is unset. */
+  canChoose?(): boolean;
+  /**
+   * The level from its beginning, its HUD shown: on coming in (`again` false) and on every restart. Where the player
+   * stands, if not the room's entry.
+   */
+  start(again: boolean): Placement | void;
+  /** The player has left the room: the game hides its HUD. */
+  stop(): void;
+  /** The player died in a fight: the game may `fail` with its own words, or the overlay reads GAME OVER. */
+  died?(): void;
+  /** One of the game's own keys (lowercase), before the world's: whether it took it. */
+  key?(k: string, repeat: boolean): boolean;
+  /** The player can't step now (a caught player waiting for the overlay). */
+  held?(): boolean;
+
+  // ------------------------------------------------ room-wide mechanics, run by Game
+
+  /**
+   * Walking replaced (the Mirror Hall, as Cassi & Issac): for a held step (dx, dy), where the player's body (`a`) and
+   * its partner's (`b`) land, or null if neither moves; `landed` once the step is done. Place both at once with
+   * `RoomContext.place`.
+   */
+  step?(dx: number, dy: number): { a: Point; b: Point } | null;
+  landed?(): void;
+  /**
+   * Camps in the room's world stand as targets (the Dash Gauntlet): each breaks in one hit, pays nothing, readies the
+   * champion's spells as Vendetta's passive does a kill, and regrows after `regrow` seconds. The `spent` abilities (by
+   * id) start spent and never come back on their own cooldown.
+   */
+  breakables?: { regrow: number; spent: string[] };
+  /**
+   * A descent (the Deep Mine): floors laid out one at a time in the room's own world, whose monsters Game puts in,
+   * wakes by nearness (`wake` tiles) and walks after the player (a step taking `step[sprite]` seconds). Clearing a
+   * floor's monsters calls `clear`; its ladder and altar are the world's entities `mine-ladder` and `mine-altar`, which
+   * Game takes on E (the ladder also by walking into it), the ladder healing `ladderHeal` of each body's health.
+   * Floor 0 is laid at every start.
+   */
+  descent?: {
+    readonly floor: number;
+    readonly wake: number;
+    readonly step: Record<string, number>;
+    readonly ladderHeal: number;
+    /** Floor n laid out, the world's tiles, entities and exits replaced: where the player stands, and the packs to put in. */
+    lay(n: number): { entry: Point; packs: MinePack[] };
+    /** Every monster on the floor is dead: the ladder, and on an altar floor the altar, rise away from the player. */
+    clear(player: Point): void;
+    /** Gems a cleared pack paid: the run's score. */
+    loot(gems: number): void;
+    /** The run's score banked into the session's best. */
+    bank(): void;
+  };
+}
+
+/** A pack of the Deep Mine's monsters: one sprite on joined tiles, health and damage over the camp's own. */
+export interface MinePack { sprite: string; tiles: Point[]; hp: number; dmg: number }
+
+/** The arcade, as a room sees it (`RoomContext.arcade`). */
+export interface ArcadeApi {
+  /** The game is lost: the game-over overlay, `text` in red with `detail` under it, and Restart. Once until a restart. */
+  fail(text: string, detail?: string): void;
+  /** The game is won, `levels` completed: leaving needs no confirmation until the next restart. */
+  win(levels: number): void;
+  /** `levels` completed so far in this run, still playing (the Deep Mine's floors cleared). */
+  progress(levels: number): void;
+  /** Starts the level again, as the game-over overlay's Restart does. */
+  restart(): void;
+  /** Asks to leave the game, as Escape does. */
+  leave(): void;
+  /** In the arcade: a cabinet's card (`MinigameInfo.id`), whose Play goes into the game. */
+  cabinet(id: string): void;
+  /** In the arcade: the scoreboard. */
+  scoreboard(): void;
+  /** Each game and its best levels completed this session (0 where none). */
+  scores(): { info: MinigameInfo; levels: number }[];
+}

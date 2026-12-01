@@ -627,7 +627,7 @@ export default function App() {
       // Kept from the game's own key handler even when it can't open the menu.
       e.stopPropagation();
       // Nor during the ward's cutscene or a change of level, as the teleport menu waits.
-      if (e.repeat || talking || tested || credits || choosing || placing || reveal || status || title || death || cutscene || game.current?.changingLevel || game.current?.championLocked) return;
+      if (e.repeat || talking || tested || credits || choosing || placing || reveal || status || title || death || cutscene || game.current?.changingLevel || game.current?.canChooseChampion === false) return;
       game.current?.setPaused(true, 'champions');
       setChoosing(true);
     };
@@ -642,6 +642,8 @@ export default function App() {
       e.stopPropagation();
       const g = game.current;
       if (e.repeat || !g || talking || tested || credits || choosing || placing || reveal || status || title || death || !g.canTeleport) return;
+      // In a minigame, T asks to leave it, back to the arcade.
+      if (g.inMinigame) { g.leaveMinigame(); return; }
       g.setPaused(true, 'teleport');
       setPlacing(true);
     };

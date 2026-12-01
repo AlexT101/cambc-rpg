@@ -2,6 +2,8 @@ import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import { bushCluster, cheb } from '../combat/boss';
 import { B } from '../foliage';
 import { computeFov } from '../fov';
+import { Banner, INK, ink, Strip } from '../minigame/hud';
+import type { MinigameInfo } from '../minigame/types';
 import { buildWalls, buildWallShadows } from '../terrain';
 import { Tile, World } from '../world';
 import type { Point, RoomContext, RoomScene } from './index';
@@ -11,7 +13,8 @@ import type { Point, RoomContext, RoomScene } from './index';
  * start pad. Each guard walks a fixed route and sees with the game's shadowcast square (walls and bushes block it),
  * drawn on the ground. A body that has stood BUSH_HIDE in one bush cluster can't be seen from outside it. A guard that
  * keeps the player in sight for GRACE spots them and gives chase; out of sight it searches where it last saw them,
- * then goes back to its route. Adjacent while chasing, it catches the player: a beat, then everything starts again.
+ * then goes back to its route. Adjacent while chasing, it catches the player: a beat, then the arcade's game-over
+ * overlay, whose Restart starts everything again.
  * Taking the cache opens the gate by the start and sends the middle guard to the north strip, the way in.
  * Placeholder looks: flat tiles and bushes, the outdoor walls.
  */
@@ -26,6 +29,17 @@ const ENTRY = { x: 1, y: 17 };
 const CACHE = { x: 28, y: 9 };
 const GATE = [{ x: 7, y: 16 }, { x: 7, y: 17 }];
 const isStart = (x: number, y: number) => x >= 1 && x <= 2 && y >= 17 && y <= 18;
+
+/** The cabinet's card. */
+export const info: MinigameInfo = {
+  id: 'hedge',
+  title: 'Hedge Garden',
+  intro: [
+    'Sneak past the guards as Tavi, take the gems at the far end, and get back to the start.',
+    'Guards see what walls and bushes leave open. Stand in a bush a moment to vanish into it.',
+    'A guard that catches you ends the run. R restarts.',
+  ],
+};
 
 interface Waypoint { x: number; y: number; wait: number }
 const wp = (x: number, y: number, wait = 0): Waypoint => ({ x, y, wait });
@@ -154,26 +168,13 @@ export function buildHedge(ctx: RoomContext): RoomScene {
   });
 
   // ------------------------------------------------ the HUD
-  const hud = document.createElement('div');
-  Object.assign(hud.style, {
-    position: 'fixed', top: '12px', left: '50%', transform: 'translateX(-50%)', zIndex: '50', pointerEvents: 'none',
-    font: '16px var(--pixel, monospace)', color: '#fff', background: 'rgba(10,12,18,0.78)', padding: '8px 14px',
-    border: '2px solid #444a58', whiteSpace: 'pre', textAlign: 'center', display: 'none', letterSpacing: '0.06em',
-  } as Partial<CSSStyleDeclaration>);
-  document.body.appendChild(hud);
-  const banner = document.createElement('div');
-  Object.assign(banner.style, {
-    position: 'fixed', top: '40%', left: '50%', transform: 'translate(-50%,-50%)', zIndex: '50', pointerEvents: 'none',
-    font: '28px var(--pixel, monospace)', color: '#fff', background: 'rgba(10,12,18,0.88)', padding: '18px 28px',
-    border: '3px solid #c9a24a', whiteSpace: 'pre', textAlign: 'center', display: 'none', letterSpacing: '0.06em', lineHeight: '1.5',
-  } as Partial<CSSStyleDeclaration>);
-  document.body.appendChild(banner);
+  const hud = new Strip(), banner = new Banner();
 
   // ------------------------------------------------ the run
   let phase: 'ready' | 'running' | 'caught' | 'won' = 'ready';
   let t0 = 0, clock = 0, spotted = 0, caughtAt = 0, taken = false, attempts = 1, best = Infinity;
   let bush = { cluster: -1, since: 0 };
-  let shown = '', shownBanner = '', hiddenNow = false;
+  let hiddenNow = false;
 
   const resetGuards = () => {
     for (const gd of guards) {
@@ -185,12 +186,11 @@ export function buildHedge(ctx: RoomContext): RoomScene {
     for (const p of GATE) world.set(p.x, p.y, open ? Tile.Ground : Tile.Wall);
     gate.alpha = open ? 0.25 : 1;
   };
-  const restart = (again: boolean, respawn = true) => {
+  const restart = (again: boolean) => {
     phase = 'ready'; clock = 0; spotted = 0; taken = false; gem.visible = true; bush = { cluster: -1, since: 0 };
     if (again) attempts++;
     setGate(false);
     resetGuards();
-    if (respawn) ctx.respawn();
   };
 
   /** A king-step path's first step toward `goal` (to within `within`), over walkable tiles; bushes only if `bushes`. */
@@ -246,16 +246,17 @@ export function buildHedge(ctx: RoomContext): RoomScene {
 
   const fmt = (s: number) => s.toFixed(1);
   const drawHud = (hidden: boolean, inBush: boolean, time: number) => {
-    const status = phase === 'caught' ? '<span style="color:#ff5050">CAUGHT</span>'
-      : hidden ? '<span style="color:#9dff7a">HIDDEN</span>'
-      : inBush ? `<span style="color:#c8e0a0">HIDING ${fmt(Math.max(0, BUSH_HIDE - (time - bush.since)))}</span>`
-      : guards.some(gd => gd.state === 'chase') ? '<span style="color:#ff5050">SPOTTED!</span>' : '<span style="color:#8a90a0">UNSEEN</span>';
-    const html = `GEMS ${taken ? '<span style="color:#ff9df2">TAKEN</span> - GET OUT' : 'AT THE FAR END'}   TIME ${fmt(clock)}   SPOTTED ${spotted}\n${status}   <span style="color:#8a90a0">TRY ${attempts}   R RESTART</span>`;
-    if (html !== shown) { hud.innerHTML = html; shown = html; }
-    const b = phase === 'won'
-      ? `<span style="color:#f2c94c">ESCAPED WITH THE GEMS</span>\nTIME ${fmt(clock)}   SPOTTED ${spotted}\nBEST ${fmt(best)}   TRIES ${attempts}\n<span style="color:#8a90a0">R TO PLAY AGAIN</span>`
-      : phase === 'caught' ? '<span style="color:#ff5050">CAUGHT!</span>' : '';
-    if (b !== shownBanner) { banner.innerHTML = b; banner.style.display = b ? 'block' : 'none'; shownBanner = b; }
+    const status = phase === 'caught' ? ink('CAUGHT', INK.red)
+      : hidden ? ink('HIDDEN', INK.green)
+      : inBush ? ink(`HIDING ${fmt(Math.max(0, BUSH_HIDE - (time - bush.since)))}`, '#c8e0a0')
+      : guards.some(gd => gd.state === 'chase') ? ink('SPOTTED!', INK.red) : ink('UNSEEN', INK.dim);
+    hud.set([
+      `GEMS ${taken ? `${ink('TAKEN', INK.pink)} - GET OUT` : 'AT THE FAR END'}   TIME ${fmt(clock)}   SPOTTED ${spotted}`,
+      `${status}   ${ink(`TRY ${attempts}   R RESTART`, INK.dim)}`,
+    ]);
+    if (phase === 'won') banner.set('ESCAPED WITH THE GEMS', [`TIME ${fmt(clock)}   SPOTTED ${spotted}`, `BEST ${fmt(best)}   TRIES ${attempts}`, ink('R TO PLAY AGAIN', INK.dim)]);
+    else if (phase === 'caught') banner.set('CAUGHT!', [], INK.red);
+    else banner.set(null);
   };
 
   resetGuards();
@@ -266,14 +267,17 @@ export function buildHedge(ctx: RoomContext): RoomScene {
     camera: { hold: { x0: 0, y0: 0, x1: W * B, y1: H * B }, margin: 3 * B, bounds: { x0: -B, y0: -B, x1: (W + 1) * B, y1: (H + 1) * B } },
     // The whole garden in view: the guards' sight is the information.
     view: () => ({ x: (W * B) / 2, y: (H * B) / 2 - 0.4 * B, zoom: 0.53 }),
-    stealth: {
+    minigame: {
       champion: 'Tavi',
+      combat: false,
       held: () => phase === 'caught' || phase === 'won',
-      restart: () => restart(true),
-    },
-    enter(on) {
-      hud.style.display = on ? 'block' : 'none';
-      if (!on) { banner.style.display = 'none'; shownBanner = ''; } else restart(false, false);
+      start(again) { restart(again); hud.show(true); },
+      stop() { hud.show(false); banner.set(null); },
+      key(k, repeat) {
+        if (k !== 'r') return false;
+        if (!repeat) ctx.arcade.restart();
+        return true;
+      },
     },
     // For scripted checks: the run and the guards.
     hedge: {
@@ -292,8 +296,8 @@ export function buildHedge(ctx: RoomContext): RoomScene {
       const hidden = cluster >= 0 && time - bush.since >= BUSH_HIDE;
       hiddenNow = hidden;
 
-      // The beat over, everything starts again; the player's tile is the start's from the next frame.
-      if (phase === 'caught' && time - caughtAt >= CAUGHT_BEAT) { restart(true); return; }
+      // The beat over, the game-over overlay (once: it holds the game until Restart).
+      if (phase === 'caught' && time - caughtAt >= CAUGHT_BEAT) { banner.set(null); ctx.arcade.fail('Caught!', `Time ${fmt(clock)}. Spotted ${spotted} ${spotted === 1 ? 'time' : 'times'}.`); return; }
       if (phase === 'ready' && !isStart(p.x, p.y)) { phase = 'running'; t0 = time; }
       if (phase === 'running') clock = time - t0;
 
@@ -302,7 +306,7 @@ export function buildHedge(ctx: RoomContext): RoomScene {
         taken = true; gem.visible = false; setGate(true);
         for (const gd of guards) if (gd.def.after) { gd.route = gd.def.after; if (gd.state === 'patrol') gd.state = 'return'; rejoin(gd); }
       }
-      if (phase === 'running' && taken && isStart(p.x, p.y)) { phase = 'won'; best = Math.min(best, clock); }
+      if (phase === 'running' && taken && isStart(p.x, p.y)) { phase = 'won'; best = Math.min(best, clock); ctx.arcade.win(1); }
 
       const live = phase === 'running' || phase === 'ready';
       for (const gd of guards) {

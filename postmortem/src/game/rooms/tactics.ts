@@ -1,5 +1,7 @@
 import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import { B } from '../foliage';
+import { Banner } from '../minigame/hud';
+import type { MinigameInfo } from '../minigame/types';
 import { Tile, World, type Entity } from '../world';
 import type { MinigameFrame, RoomContext, RoomScene } from './index';
 import { PUZZLE } from '../tactics/puzzle';
@@ -13,8 +15,21 @@ import {
  * (`tactics/rules.ts`), the one puzzle in `tactics/puzzle.ts`. E at the table steps up to it; then the board takes the
  * pointer. Click one of ours to see its reach; on its turn, click a green tile to walk, a red foe to attack, an
  * ability's button (then its target), and End Turn. Undo takes back this turn's actions; Restart starts again.
- * Hovering a piece names its stats. The enemy's turns play out one action at a time.
+ * Hovering a piece names its stats. The enemy's turns play out one action at a time. A win shows the arcade's
+ * banner; a loss, its game-over overlay. Restart (the button, or the overlay's) is the arcade's restart.
  */
+
+/** The cabinet's card. */
+export const info: MinigameInfo = {
+  id: 'tactics',
+  title: 'Tactics Table',
+  intro: [
+    "A turn-based puzzle under the game's rules. Step up to the table and press E.",
+    'Click one of ours to see its reach, then walk, attack or cast, and end the turn.',
+    'Beat all of theirs within the rounds you have.',
+  ],
+};
+
 const b = makeBoard(PUZZLE);
 /** The room, in tiles. */
 const W = 19, H = 14;
@@ -115,10 +130,9 @@ export function buildTactics(ctx: RoomContext): RoomScene {
   const endB = button('end', PX0 + 12, row(1), PW - 24, 30);
   const undoB = button('undo', PX0 + 12, row(2), bw, 30), restartB = button('restart', PX0 + 24 + bw, row(2), bw, 30);
   undoB.t.text = 'Undo'; restartB.t.text = 'Restart'; endB.t.text = 'End Turn';
-  const banner = label(30);
-  banner.anchor.set(0.5);
-  banner.position.set(OX + (b.w * C) / 2, OY + (b.h * C) / 2);
-  panel.addChild(banner);
+  const banner = new Banner();
+  /** The result has gone to the arcade (once a run). */
+  let reported = false;
 
   // ------------------------------------------------ play
   let s: State = start(b), undo: State[] = [], sel = -1, aim: 0 | 1 | null = null, hoverTile: { x: number; y: number } | null = null;
@@ -175,7 +189,7 @@ export function buildTactics(ctx: RoomContext): RoomScene {
   };
   const end = () => { if (mine()) { say(`${SPECS[s.units[actor(b, s)].k].name} ends the turn`); next(s); } };
   const restart = () => {
-    s = start(b); undo = []; aim = null; playing = null; log = [];
+    s = start(b); undo = []; aim = null; playing = null; log = []; reported = false;
     for (const f of floats) f.t.destroy();
     floats.length = 0;
     sel = actor(b, s);
@@ -254,8 +268,12 @@ export function buildTactics(ctx: RoomContext): RoomScene {
     paintButton(undoB, acting && undo.length > 0, false);
     paintButton(restartB, true, false);
     logText.text = log.join('\n');
-    banner.text = s.over === 'win' ? 'VICTORY' : s.over === 'lose' ? 'DEFEAT' : '';
-    banner.style.fill = s.over === 'win' ? 0xffe27a : 0xff6a5a;
+    banner.set(s.over === 'win' ? 'VICTORY' : null);
+    if (s.over && !reported) {
+      reported = true;
+      if (s.over === 'win') ctx.arcade.win(1);
+      else ctx.arcade.fail('Defeat', turnText.text);
+    }
   }
   function paintButton(bt: Button, on: boolean, lit: boolean) {
     bt.on = on;
@@ -291,7 +309,7 @@ export function buildTactics(ctx: RoomContext): RoomScene {
     if (button === 2) { aim = null; show(); return; }
     const bt = buttons.find(bt => wx >= bt.x && wx < bt.x + bt.w && wy >= bt.y && wy < bt.y + bt.h);
     if (bt) {
-      if (bt.id === 'restart') return restart();
+      if (bt.id === 'restart') return ctx.arcade.restart();
       if (!bt.on) return;
       if (bt.id === 'end') return end();
       if (bt.id === 'undo') return takeBack();
@@ -342,6 +360,11 @@ export function buildTactics(ctx: RoomContext): RoomScene {
       hold: { x0: (W / 2) * B, y0: (H / 2) * B, x1: (W / 2) * B, y1: (H / 2) * B },
       margin: 2 * B,
       bounds: { x0: -B, y0: -B, x1: (W + 1) * B, y1: (H + 1) * B },
+    },
+    minigame: {
+      combat: false,
+      start() { restart(); },
+      stop() { banner.set(null); },
     },
     use(e: Entity) {
       if (e.sprite !== 'tactics-table') return false;

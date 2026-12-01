@@ -18,7 +18,9 @@ import { buildWarRoom, warRoomBuilding, warRoomWorld } from './warroom';
 import { buildWorkshop, workshopBuilding, workshopWorld } from './workshop';
 import { buildMechanic, mechanicBuilding, mechanicWorld } from './mechanic';
 import { koiPond } from './pond';
-import { buildMine, type MinePack, mineWorld } from './mine';
+import type { ArcadeApi, Minigame } from '../minigame/types';
+import { arcadeWorld, buildArcade } from './arcade';
+import { buildMine, mineWorld } from './mine';
 import { buildHedge, hedgeWorld } from './hedge';
 import { buildDash, dashWorld } from './dash';
 import { buildMirror, mirrorWorld } from './mirror';
@@ -66,16 +68,16 @@ export interface RoomContext {
   present(change: Change): boolean;
   /** The player's tile: where it stands, or the one it is stepping onto. */
   playerTile(): Point;
-  /** Puts the player back at the room's entry, as on coming in. */
-  respawn(): void;
   /** An arrow at a world point (`marker.ts`), until dismissed: pointing up from under a way through, say. */
   marker(at: Point, dir: MarkerDirection): { dismiss(): void };
   /** Shows the fight pit's card, fight or result over the game, or none. */
   panel(p: ArenaPanel | null): void;
-  /** In a twin room: stands Cassi and Issac on these tiles at once, any step in flight called off. */
+  /** Stands the player's body on `a` and its partner's on `b` at once, any step in flight called off (the Mirror Hall). */
   place(a: Point, b: Point): void;
-  /** In a twin room: Cassi's and Issac's sprites, for the room to fade or tint, or null elsewhere. */
+  /** The player's and its partner's sprites, for the room to fade or tint, or null without a partner. */
   twins(): { a: Container; b: Container } | null;
+  /** The arcade: a minigame's failure, win and results, restart and leaving; in the arcade, the cards and scoreboard. */
+  arcade: ArcadeApi;
 }
 
 export interface RoomScene {
@@ -138,53 +140,8 @@ export interface RoomScene {
   talked?(e: Entity): void;
   /** At the minigame: a choice made in its panel over the game (a side backed, the next fight, leaving). */
   act?(action: string): void;
-  /** The player came into the room (true) or left it (false). */
-  enter?(on: boolean): void;
-  /**
-   * A descent (the Deep Mine): floors laid out one at a time in the room's own world, whose monsters Game puts in,
-   * wakes by nearness and walks after the player. Clearing a floor's monsters calls `clear`; its ladder and altar are
-   * the world's entities `mine-ladder` and `mine-altar`, which Game takes on E (the ladder also by walking into it).
-   */
-  mine?: {
-    readonly floor: number;
-    /** Past the top: the champion is locked. */
-    readonly running: boolean;
-    readonly status: { floor: number; run: number; best: number; message: string };
-    /** Floor n laid out, the world's tiles, entities and exits replaced: where the player stands, and the packs to put in. */
-    lay(n: number): { entry: Point; packs: MinePack[] };
-    /** Every monster on the floor is dead: the ladder, and on an altar floor the altar, rise away from the player. */
-    clear(player: Point): void;
-    /** Gems a cleared pack paid: the run's score. */
-    loot(gems: number): void;
-    /** The run's score banked into the session's best; returns it. */
-    bank(): number;
-    died(): void;
-  };
-  /**
-   * A sneaking minigame (the Hedge Garden): the player is `champion` while here, attacks and spells do nothing, it
-   * can't step while `held`, and R calls `restart`.
-   */
-  stealth?: { champion: string; held(): boolean; restart(): void };
-  /**
-   * A course where the dash comes back only on breaking a camp (the Dash Gauntlet): its world's camps stand as units,
-   * break in one hit, pay nothing, ready the champion's spells as Vendetta's passive does, and regrow after `regrow`
-   * seconds. The player is `champion` while here; R or Backspace calls `restart` after putting it back at the entry.
-   */
-  gauntlet?: { champion: string; regrow: number; restart(): void; readonly status: { state: string; time: number; best: number } };
-  /**
-   * A room where the player is Cassi & Issac walking mirrored (the Mirror Hall): it takes each held step in place of
-   * the usual walking, and keys of its own; attacks and spells do nothing there.
-   */
-  twin?: {
-    /** On entry: the level starts again, and where the two stand. */
-    enter(): { a: Point; b: Point };
-    /** Cassi's step (dx, dy): where both land, or null if neither moves. */
-    step(dx: number, dy: number): { a: Point; b: Point } | null;
-    /** The step has landed. */
-    landed(): void;
-    /** A key pressed (lowercase): whether the room took it. */
-    key(k: string, repeat: boolean): boolean;
-  };
+  /** An arcade minigame (`minigame/types.ts`): the arcade runs its champion, failure, restart, leaving and results. */
+  minigame?: Minigame;
 }
 
 /** A minigame's framing, world pixels: what must show, and what a screen large enough frames instead. */
@@ -204,6 +161,7 @@ export const ROOMS: Record<string, { world(): World; build(ctx: RoomContext): Ro
   arena: { world: arenaWorld, build: buildArena },
   workshop: { world: workshopWorld, build: buildWorkshop },
   mechanic: { world: mechanicWorld, build: buildMechanic },
+  arcade: { world: arcadeWorld, build: buildArcade },
   mine: { world: mineWorld, build: buildMine },
   hedge: { world: hedgeWorld, build: buildHedge },
   dash: { world: dashWorld, build: buildDash },

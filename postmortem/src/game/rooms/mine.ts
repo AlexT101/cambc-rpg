@@ -1,6 +1,8 @@
 import { Container, Graphics, Sprite } from 'pixi.js';
 import { B } from '../foliage';
 import { buildWalls, buildWallShadows } from '../terrain';
+import { INK, ink, Strip } from '../minigame/hud';
+import type { MinePack, MinigameInfo } from '../minigame/types';
 import { Tile, World } from '../world';
 import type { Point, RoomContext, RoomScene } from './index';
 
@@ -9,8 +11,9 @@ import type { Point, RoomContext, RoomScene } from './index';
  * floor, a wall round it, and a few pillars and holes, every floor tile reachable, holding packs of the game's camps,
  * which here wake when the player comes near (or hits them) and walk after it (Game.updateMine). Clearing every
  * monster raises the ladder down; every ALTAR_EVERY floors an altar as well, where E banks the run's score (the gems
- * its camps paid) into the session's best and goes back to the top. Death loses the run. Placeholder looks: flat
- * tiles, the outdoor walls, a drawn ladder and the islands' altar.
+ * its camps paid) into the session's best and goes back to the top. Death loses the run: the arcade's game-over
+ * overlay, whose Restart goes back to the top, the banked best kept. The scoreboard counts floors cleared. C works
+ * only at the top. Placeholder looks: flat tiles, the outdoor walls, a drawn ladder and the islands' altar.
  */
 const W = 24, H = 18;
 /** The floors' play area, inside a wall ring: about 20 by 14. */
@@ -41,7 +44,20 @@ export const MINE = {
   cluster: 0.5,
 };
 
-export interface MinePack { sprite: string; tiles: Point[]; hp: number; dmg: number }
+export type { MinePack };
+
+/** The cabinet's card. */
+export const info: MinigameInfo = {
+  id: 'mine',
+  title: 'Deep Mine',
+  unit: 'floors',
+  intro: [
+    'Go down floor by floor. Beat every monster on a floor to open the ladder down.',
+    'Each floor is deeper and tougher. Only the ladder heals.',
+    'Every 5th floor, an altar banks your gems and takes you back to the top.',
+    'Dying loses the gems since the last altar.',
+  ],
+};
 
 const rand = (n: number) => Math.floor(Math.random() * n);
 const cheb = (a: Point, b: Point) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -68,7 +84,7 @@ export function mineWorld(): World {
   return w;
 }
 
-export function buildMine(ctx: RoomContext): RoomScene {
+export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
   const { world } = ctx;
   const g = new Graphics(), props = new Container();
   props.sortableChildren = true;
@@ -200,69 +216,65 @@ export function buildMine(ctx: RoomContext): RoomScene {
     return { entry, packs };
   };
 
-  const hud = document.createElement('div');
-  Object.assign(hud.style, {
-    position: 'fixed', top: '12px', left: '50%', transform: 'translateX(-50%)', zIndex: '50', pointerEvents: 'none',
-    font: '16px var(--pixel, monospace)', color: '#fff', background: 'rgba(10,12,18,0.78)', padding: '8px 14px',
-    border: '2px solid #444a58', whiteSpace: 'pre', textAlign: 'center', display: 'none', letterSpacing: '0.06em',
-  } as Partial<CSSStyleDeclaration>);
-  document.body.appendChild(hud);
-  let shown = '';
+  const hud = new Strip();
   const nextAltar = () => Math.max(MINE.altarEvery, Math.ceil(floor / MINE.altarEvery) * MINE.altarEvery);
   const drawHud = () => {
     const where = floor === 0 ? 'THE TOP' : `FLOOR ${floor}`;
     const line1 = `${where}   RUN ${run}   BEST ${best}`;
-    const line2 = `<span style="color:#8a90a0">SCORE = GEMS   ALTAR AT ${nextAltar()}</span>`;
-    const line3 = now < messageUntil ? `\n<span style="color:#f2c94c">${message}</span>` : '';
-    const html = `${line1}\n${line2}${line3}`;
-    if (html !== shown) { hud.innerHTML = html; shown = html; }
+    const line2 = ink(`SCORE = GEMS   ALTAR AT ${nextAltar()}`, INK.dim);
+    hud.set(now < messageUntil ? [line1, line2, ink(message, INK.gold)] : [line1, line2]);
   };
 
   return {
     entry: { ...TOP_ENTRY, facing: 1 },
     camera: { hold: { x0: 0, y0: 0, x1: W * B, y1: H * B }, margin: 3 * B, bounds: { x0: -B, y0: -B, x1: (W + 1) * B, y1: (H + 1) * B } },
     view: p => ({ x: (W * B) / 2 + (p.x - (W * B) / 2) * 0.35, y: (H * B) / 2 + (p.y - (H * B) / 2) * 0.35, zoom: 0.72 }),
-    enter(on) { hud.style.display = on ? 'block' : 'none'; drawHud(); },
-    mine: {
-      get floor() { return floor; },
-      get running() { return floor > 0; },
-      get status() { return { floor, run, best, message: now < messageUntil ? message : '' }; },
-      lay(n) {
-        floor = n;
-        if (n === 0) { run = 0; layTop(); draw(); return { entry: { ...TOP_ENTRY }, packs: [] }; }
-        const plan = layFloor(n);
-        draw();
-        say(`FLOOR ${n}`, 1.5);
-        return plan;
-      },
-      clear(player) {
-        if (floor === 0) return;
-        const centre = { x: (X0 + X1) / 2, y: (Y0 + Y1) / 2 };
-        const ladder = freeTile(centre, [player], 2);
-        if (!ladder) return;
-        world.add({ sprite: 'mine-ladder', x: ladder.x, y: ladder.y, label: 'Ladder down' });
-        let altar = false;
-        if (floor % MINE.altarEvery === 0) {
-          const at = freeTile({ x: ladder.x + 3, y: ladder.y }, [player, ladder], 2);
-          if (at) { world.add({ sprite: 'mine-altar', x: at.x, y: at.y, label: `Altar: bank ${run} gems` }); altar = true; }
-        }
-        draw();
-        say(altar ? `CLEARED: BANK ${run} AT THE ALTAR, OR GO DEEPER` : 'CLEARED: THE LADDER IS OPEN', altar ? 8 : 3);
-      },
-      loot(gems) {
-        run += gems;
-        for (const e of world.entities) if (e.sprite === 'mine-altar') e.label = `Altar: bank ${run} gems`;
-      },
-      bank() {
-        const banked = run;
-        best = Math.max(best, run);
-        say(`BANKED ${banked} FROM FLOOR ${floor}`, 6);
-        return banked;
-      },
-      died() {
-        if (floor > 0) say(`DIED ON FLOOR ${floor}: ${run} GEMS LOST`, 6);
+    minigame: {
+      combat: true,
+      canChoose: () => floor === 0,
+      start() { messageUntil = 0; hud.show(true); drawHud(); },
+      stop() { hud.show(false); },
+      died() { if (floor > 0) ctx.arcade.fail(`Died on Floor ${floor}`, `${run} gems lost. Your best stays banked.`); },
+      descent: {
+        get floor() { return floor; },
+        wake: MINE.wake,
+        step: MINE.step,
+        ladderHeal: MINE.ladderHeal,
+        lay(n) {
+          floor = n;
+          if (n === 0) { run = 0; layTop(); draw(); return { entry: { ...TOP_ENTRY }, packs: [] }; }
+          const plan = layFloor(n);
+          draw();
+          say(`FLOOR ${n}`, 1.5);
+          return plan;
+        },
+        clear(player) {
+          if (floor === 0) return;
+          const centre = { x: (X0 + X1) / 2, y: (Y0 + Y1) / 2 };
+          const ladder = freeTile(centre, [player], 2);
+          if (!ladder) return;
+          world.add({ sprite: 'mine-ladder', x: ladder.x, y: ladder.y, label: 'Ladder down' });
+          let altar = false;
+          if (floor % MINE.altarEvery === 0) {
+            const at = freeTile({ x: ladder.x + 3, y: ladder.y }, [player, ladder], 2);
+            if (at) { world.add({ sprite: 'mine-altar', x: at.x, y: at.y, label: `Altar: bank ${run} gems` }); altar = true; }
+          }
+          draw();
+          ctx.arcade.progress(floor);
+          say(altar ? `CLEARED: BANK ${run} AT THE ALTAR, OR GO DEEPER` : 'CLEARED: THE LADDER IS OPEN', altar ? 8 : 3);
+        },
+        loot(gems) {
+          run += gems;
+          for (const e of world.entities) if (e.sprite === 'mine-altar') e.label = `Altar: bank ${run} gems`;
+        },
+        bank() {
+          best = Math.max(best, run);
+          say(`BANKED ${run} FROM FLOOR ${floor}`, 6);
+        },
       },
     },
+    // For scripted checks: the run.
+    mine: { get floor() { return floor; }, get running() { return floor > 0; }, get status() { return { floor, run, best, message: now < messageUntil ? message : '' }; } },
     update({ time }) {
       now = time;
       drawHud();

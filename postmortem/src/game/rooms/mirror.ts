@@ -1,5 +1,7 @@
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
 import { B } from '../foliage';
+import { Banner, INK, ink, Strip } from '../minigame/hud';
+import type { MinigameInfo } from '../minigame/types';
 import { Tile, World } from '../world';
 import type { RoomContext, RoomScene } from './index';
 import { MIRROR_LEVEL } from './mirror-level';
@@ -7,9 +9,21 @@ import { isHole, mirrorStep, parseLevel, solve, won, type Pt } from './mirror-ru
 
 /**
  * The Mirror Hall (an MVP, placeholder art): Cassi walks, Issac takes the mirrored step across the seam, and each
- * wall stops only the body it is in front of. Both on their own pads at once wins; either in a hole and both fall.
- * R starts again, Z takes a step back.
+ * wall stops only the body it is in front of. Both on their own pads at once wins; either in a hole and both fall,
+ * and the arcade's game-over overlay follows. R starts again, Z takes a step back.
  */
+
+/** The cabinet's card. */
+export const info: MinigameInfo = {
+  id: 'mirror',
+  title: 'Mirror Hall',
+  intro: [
+    'You walk Cassi. Issac takes the mirrored step.',
+    'A wall stops only the one in front of it. A hole drops both.',
+    'Get both onto their own pads at once. Z undoes a step, R restarts.',
+  ],
+};
+
 const L = parseLevel(MIRROR_LEVEL);
 const PAR = solve(L)?.length ?? 0;
 const CASSI = 0xc57cff, ISSAC = 0xffa64a;
@@ -57,32 +71,29 @@ function paint(ground: Container) {
 
 export function buildMirror(ctx: RoomContext): RoomScene {
   paint(ctx.ground);
-  const label = (size: number) => new Text({ text: '', resolution: 2, style: { fontFamily: 'Silkscreen', fontSize: size, fill: 0xf2eefc, align: 'center', stroke: { color: 0x14101c, width: 4 } } });
-  const counter = label(18), banner = label(30), flash = new Graphics().rect(0, 0, L.w * B, L.h * B).fill(0xff2030);
-  counter.anchor.set(0.5, 1);
-  counter.position.set((L.w / 2) * B, B * 0.85);
-  banner.anchor.set(0.5);
-  banner.position.set((L.w / 2) * B, (L.h / 2) * B);
+  const hud = new Strip(), banner = new Banner(), flash = new Graphics().rect(0, 0, L.w * B, L.h * B).fill(0xff2030);
   flash.alpha = 0;
-  ctx.over.addChild(flash, counter, banner);
+  ctx.over.addChild(flash);
 
   let a = L.a, b = L.b, steps = 0, phase: 'play' | 'fell' | 'won' = 'play', at = 0, moving = false;
   const history: { a: Pt; b: Pt; steps: number }[] = [];
 
   const show = () => {
-    counter.text = `STEPS ${steps}`;
-    banner.text = phase === 'won' ? `BOTH HOME IN ${steps} STEPS\nPAR ${PAR}\nR TO PLAY AGAIN` : phase === 'fell' ? 'FELL!' : '';
+    hud.set([`STEPS ${steps}`]);
+    if (phase === 'won') banner.set(`BOTH HOME IN ${steps} STEPS`, [`PAR ${PAR}`, ink('R TO PLAY AGAIN', INK.dim)]);
+    else if (phase === 'fell') banner.set('FELL!', [], INK.red);
+    else banner.set(null);
   };
   const bodies = (alphaA: number, alphaB: number) => {
     const t = ctx.twins();
     if (t) { t.a.alpha = alphaA; t.b.alpha = alphaB; }
   };
+  /** The level from the start; Game stands the two on their tiles. */
   const restart = () => {
     a = L.a; b = L.b; steps = 0; phase = 'play'; moving = false;
     history.length = 0;
     flash.alpha = 0;
     bodies(1, 1);
-    ctx.place(a, b);
     show();
   };
   const undo = () => {
@@ -95,7 +106,6 @@ export function buildMirror(ctx: RoomContext): RoomScene {
     ctx.place(a, b);
     show();
   };
-  show();
 
   return {
     entry: { x: L.a.x, y: L.a.y, facing: 1 },
@@ -104,8 +114,11 @@ export function buildMirror(ctx: RoomContext): RoomScene {
       margin: B,
       bounds: { x0: -2 * B, y0: -2 * B, x1: (L.w + 2) * B, y1: (L.h + 2) * B },
     },
-    twin: {
-      enter() { restart(); return { a, b }; },
+    minigame: {
+      champion: 'Cassi & Issac',
+      combat: false,
+      start() { restart(); hud.show(true); return { ...a, facing: 1, partner: b }; },
+      stop() { hud.show(false); banner.set(null); },
       step(dx, dy) {
         if (phase !== 'play' || moving) return null;
         const n = mirrorStep(L, a, b, dx, dy);
@@ -123,11 +136,11 @@ export function buildMirror(ctx: RoomContext): RoomScene {
         if (isHole(L, a) || isHole(L, b)) {
           phase = 'fell'; at = ctx.time();
           ctx.shake(0.15);
-        } else if (won(L, a, b)) { phase = 'won'; at = ctx.time(); }
+        } else if (won(L, a, b)) { phase = 'won'; at = ctx.time(); ctx.arcade.win(1); }
         show();
       },
       key(k, repeat) {
-        if (k === 'r') { if (!repeat) restart(); return true; }
+        if (k === 'r') { if (!repeat) ctx.arcade.restart(); return true; }
         if (k === 'z') { undo(); return true; }
         return false;
       },
@@ -138,13 +151,11 @@ export function buildMirror(ctx: RoomContext): RoomScene {
         const k = Math.min(1, t / 0.5);
         flash.alpha = 0.35 * (1 - k);
         bodies(isHole(L, a) ? 1 - k : 1, isHole(L, b) ? 1 - k : 1);
-        if (t > FALL_BEAT) restart();
+        if (t > FALL_BEAT) { banner.set(null); ctx.arcade.fail('Fell!', `A hole after ${steps} ${steps === 1 ? 'step' : 'steps'}.`); }
       } else if (phase === 'won') {
-        banner.scale.set(1 + 0.04 * Math.sin(t * 4));
         const t2 = ctx.twins();
         if (t2) { t2.a.tint = t2.b.tint = Math.sin(t * 8) > 0 ? 0xffffff : 0xfff2a0; }
       } else {
-        banner.scale.set(1);
         const t2 = ctx.twins();
         if (t2) t2.a.tint = t2.b.tint = 0xffffff;
       }
