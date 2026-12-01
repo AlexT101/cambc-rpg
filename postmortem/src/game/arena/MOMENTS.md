@@ -9,7 +9,7 @@ Sketch key: capitals are blue fighters, lower case red, at their start tiles (no
 - octovibers, International qualifiers, upper bracket round 2; 04bridges (lavender); game 3-04bridges.repl26a, rounds 171-182 (12)
 - 1v1, upset; score 15.0 (kills 3.0, underdog 3.0, pressed 6.0, swing 3.0)
 - winner: **blue**
-- Our Marcella alone against Ryth: it took their Ryth, left on 1% health.
+- Our Marcella, alone against Ryth, took their Ryth and was left on 1% health.
 
 ```
 oooo............
@@ -57,7 +57,7 @@ a=Ryth 1200/1200, b=Vesper Vale 1000/1000, A=Vesper Vale (27 gems) 848/1100, B=H
 - octovibers, International qualifiers, upper bracket round 2; 04wheel (lavender); game 14-04wheel.repl26a, rounds 322-336 (15)
 - 1v2, outnumbered, wipe; score 14.9 (crowd 2.0, kills 6.0, outnumbered 2.0, pressed 4.7, swing 0.1)
 - winner: **blue**
-- Our Vesper Vale alone against two: it took both.
+- Our Vesper Vale, alone against two, took both.
 
 ```
 ...............#
@@ -81,7 +81,7 @@ a=Prism 700/700, b=Ryth (15 gems) 828/1800, A=Vesper Vale (43 gems) 1275/1500
 - Nine Lives, International qualifiers, upper bracket round 3; 04passageway (lavender); game 6-04passageway.repl26a, rounds 96-115 (20)
 - 1v2, outnumbered, upset, wipe; score 14.8 (crowd 2.0, kills 6.0, outnumbered 2.0, underdog 1.6, pressed 3.2)
 - winner: **blue**
-- Our Marcella alone against two: it took both.
+- Our Marcella, alone against two, took both.
 
 ```
 .xx..cc.........
@@ -129,7 +129,7 @@ A=Issac 1060/1380, B=Marcella 1700/1700, a=Heart of Ruin (12 gems) 685/1000, b=M
 - JukeFall, International qualifiers, upper bracket quarterfinal; 04spiral_moat (lavender); game 6-04spiral_moat.repl26a, rounds 529-542 (14)
 - 1v1, upset; score 13.4 (kills 3.0, underdog 3.0, pressed 6.0, swing 1.4)
 - winner: **blue**
-- Our Cassi & Issac alone against Vendetta: we took their Vendetta.
+- Our Cassi & Issac, alone against Vendetta, took their Vendetta.
 
 ```
 "....##---..o..c
@@ -177,7 +177,7 @@ a=Heart of Ruin (200 gems) 3600/3600, b=Vendetta 3500/3500, A=Cassi (12 gems) 92
 - Mite, International qualifiers, upper bracket final; 04sanctum (lavender); game 16-04sanctum.repl26a, rounds 472-485 (14)
 - 4v1, trade, bag-swing; score 12.8 (crowd 6.0, kills 6.0, favourite -3.0, pressed 2.8, bag 1.0)
 - winner: **blue**
-- Their Marcella alone against four: we took their Marcella for our Prism, and 278 gems with it.
+- Their Marcella alone against four: we took their Marcella, carrying 278 gems, but lost our Prism.
 
 ```
 ...x.x.xx.cc....
@@ -201,7 +201,7 @@ a=Marcella 2200/2200, A=Vesper Vale 1000/1000, B=Vendetta 1400/1400, C=Prism (27
 - NEETCoders, International qualifiers, lower bracket quarterfinal; 04two_kingdoms (lavender); game 6-04two_kingdoms.repl26a, rounds 418-427 (10)
 - 2v2, trade, wipe, bag-swing; score 12.3 (crowd 4.0, kills 7.5, favourite -2.2, pressed 2.0, bag 1.0)
 - winner: **red**
-- Two against two: they took both for their Ren, and 210 gems with them.
+- Two against two: they took both, one carrying 210 gems, but lost their Ren.
 
 ```
 ."""""..........
@@ -225,7 +225,7 @@ a=Ren (127 gems) 418/1400, b=Vesper Vale (100 gems) 3200/3200, A=Vendetta (47 ge
 - NEETCoders, International qualifiers, lower bracket quarterfinal; 04meander (lavender); game 19-04meander.repl26a, rounds 506-517 (12)
 - 2v1, outnumbered, upset, wipe; score 14.6 (crowd 2.0, kills 6.0, outnumbered 2.0, underdog 0.5, pressed 4.1)
 - winner: **red**
-- Their Marcella alone against two: it took both.
+- Their Marcella, alone against two, took both.
 
 ```
 oooo..oooooo..xx
@@ -249,7 +249,7 @@ A=Vendetta 1244/1500, B=Issac 680/900, a=Marcella (26 gems) 2590/2800
 - Mite, International qualifiers, lower bracket final; 04horseshoes (lavender); game 17-04horseshoes.repl26a, rounds 889-916 (28)
 - 4v1, outnumbered, upset, wipe; score 29.6 (crowd 6.0, kills 12.0, outnumbered 6.0, underdog 0.6, pressed 5.0)
 - winner: **red**
-- Their Marcella alone against four: it took all four.
+- Their Marcella, alone against four, took all four.
 
 ```
 ................
@@ -297,7 +297,7 @@ a=Vendetta 2780/3100, b=Heart of Ruin (41 gems) 1544/2000, A=Vesper Vale 2370/30
 - Intercontinental Fish, International qualifiers, grand final; 04fault_lines (lavender); game 15-04fault_lines.repl26a, rounds 675-692 (18)
 - 2v1, outnumbered, comeback, wipe, bag-swing; score 17.6 (crowd 2.0, kills 6.0, outnumbered 2.0, favourite -0.2, pressed 6.0, swing 1.9, bag 1.0, lull -1.0)
 - winner: **red**
-- Their Marcella alone against two: it took both, and 537 gems with them.
+- Their Marcella, alone against two, took both, one carrying 537 gems.
 
 ```
 ..."..oo......."
@@ -345,7 +345,7 @@ a=Ryth 1500/1500, b=Heart of Ruin 945/1000, A=Issac (22 gems) 1620/1620, B=Prism
 - VeryGood, Upper bracket round 1; 06blocks (snow); game 8-06blocks.repl26a, rounds 707-716 (10)
 - 3v1, trade, bag-swing; score 13.0 (crowd 4.0, kills 6.0, favourite -2.1, pressed 3.4, swing 0.7, bag 1.0)
 - winner: **blue**
-- Their Marcella alone against three: we took their Marcella for our Cassi & Issac, and 102 gems with it.
+- Their Marcella alone against three: we took their Marcella, carrying 102 gems, but lost our Cassi & Issac.
 
 ```
 xxxx.....cccc...
@@ -417,7 +417,7 @@ a=Ryth 1300/1300, b=Vesper Vale 1440/1500, c=Marcella (50 gems) 1640/2000, d=Hea
 - Mite, Upper bracket semifinal; 06thicket (autumn); game 11-06thicket.repl26a, rounds 368-385 (18)
 - 4v2, trade, wipe, bag-swing; score 19.4 (crowd 6.0, kills 9.0, favourite -0.1, pressed 3.3, swing 0.2, bag 1.0)
 - winner: **blue**
-- Three against two: we took both for our Cassi & Issac, and 284 gems with them.
+- Three against two: we took both, one carrying 284 gems, but lost our Cassi & Issac.
 
 ```
 "."....."."x...x
@@ -465,7 +465,7 @@ A=Stellar 1040/1040, B=Prism (755 gems) 2065/2065, C=Willow (23 gems) 600/700, a
 - test4, Lower bracket quarterfinal; 06summoners_rift (rift); game 11-06summoners_rift.repl26a, rounds 928-949 (22)
 - 1v2, outnumbered, upset, wipe; score 15.8 (crowd 2.0, kills 4.5, outnumbered 2.0, underdog 1.7, pressed 5.5, swing 0.1)
 - winner: **blue**
-- Our Heart of Ruin alone against two: it took both.
+- Our Heart of Ruin, alone against two, took both.
 
 ```
 ##..#######.....
@@ -537,7 +537,7 @@ a=Marcella (17 gems) 1700/1700, b=Vendetta 2400/2400, c=Tavi 1275/1275, A=Cassi 
 - Claudus Maximus, Lower bracket semifinal; 06glacier (snow); game 18-06glacier.repl26a, rounds 815-831 (17)
 - 5v4, stomp, wipe, bag-swing; score 25.6 (crowd 14.0, kills 10.5, pressed 1.2, stomp -1.1, swing 0.0, bag 1.0)
 - winner: **blue**
-- Five against four: we took all four without a loss, and 105 gems with them.
+- Five against four: we took all four, one carrying 105 gems, without a loss.
 
 ```
 o...........oooo
@@ -561,7 +561,7 @@ a=Varg (105 gems) 2000/2000, b=Vendetta (56 gems) 2400/2400, c=Cassi (25 gems) 1
 - Mite, Grand final; 06flanks (barren); game 14-06flanks.repl26a, rounds 199-210 (12)
 - 1v3, outnumbered, wipe, grand-final; score 20.3 (crowd 4.0, kills 9.0, outnumbered 4.0, pressed 1.8, final 1.5)
 - winner: **blue**
-- Our Prism alone against three: it took all three.
+- Our Prism, alone against three, took all three.
 
 ```
 ................
@@ -585,7 +585,7 @@ A=Prism (601 gems) 2325/2325, a=Cassi 735/795, b=Prism (50 gems) 1045/1285, c=Wi
 - Mite, Grand final; 06blocks (snow); game 21-06blocks.repl26a, rounds 736-747 (12)
 - 1v2, outnumbered, upset, wipe, grand-final; score 18.9 (crowd 2.0, kills 6.0, outnumbered 2.0, underdog 3.0, pressed 4.4, swing 0.0, final 1.5)
 - winner: **blue**
-- Our Prism alone against two: it took both.
+- Our Prism, alone against two, took both.
 
 ```
 .#####....#####.
@@ -609,7 +609,7 @@ a=Vesper Vale 10800/10800, b=Varg 1200/1200, A=Prism (1652 gems) 5372/6940
 - Mite, Grand final reset; 06amphitheatre (autumn); game 10-06amphitheatre.repl26a, rounds 534-545 (12)
 - 1v2, outnumbered, upset, wipe, bag-swing, grand-final; score 19.8 (crowd 2.0, kills 6.0, outnumbered 2.0, underdog 0.9, pressed 5.4, bag 1.0, final 2.5)
 - winner: **blue**
-- Our Prism alone against two: it took both, and 378 gems with them.
+- Our Prism, alone against two, took both, one carrying 378 gems.
 
 ```
 ...............#
@@ -633,7 +633,7 @@ a=Prism (378 gems) 2859/5705, b=Willow 700/700, A=Prism (482 gems) 3118/4470
 - Mite, Grand final reset; 06brawl (meadow); game 11-06brawl.repl26a, rounds 344-354 (11)
 - 1v4, outnumbered, upset, wipe, grand-final; score 22.5 (crowd 4.0, kills 9.0, outnumbered 4.0, underdog 1.0, pressed 1.9, swing 0.1, final 2.5)
 - winner: **blue**
-- Our Prism alone against three: it took all three.
+- Our Prism, alone against three, took all three.
 
 ```
 ................

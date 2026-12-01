@@ -65,36 +65,36 @@ const TX_KEYING = '1010111011100000000000000000';
  */
 const EXHIBITS: Exhibit[] = [
   {
-    x: 7, y: 14, label: 'Gem cluster', show: { kind: 'sprite', name: 'gem-cluster' },
+    x: 7, y: 14, label: 'Gem Cluster', show: { kind: 'sprite', name: 'gem-cluster' },
     lines: [
-      'Prism gains 1.5 Focus for every gem she carries, and her spells scale with Focus. So we stopped tributing her gems.',
-      'Allies give her their camp captures, and she carries the team\'s gems until there are enough to win outright. That one change won 56.8% of 40,960 games against our previous bot.',
+      'Prism gains 1.5 Focus for every gem she carries, and her spells scale with Focus. So we stopped having her tribute them.',
+      'Allies leave their gem captures to her, and she carries the team\'s gems until there are enough to win outright. That one change won 56.8% of 40,960 games against our previous bot.',
       'In half our games she ends up holding the winning bag: a median of 542 gems, which takes about 57 turns to tribute.',
-      'Capping her bag lost 9 to 22 points. Losing it still hurts, though: we won 92.9% of games where she never died, and 60.4% where she did.',
+      'Every cap on her bag we tried lost or broke even. Losing it still hurts, though: we won 92.9% of games where she never died, and 60.4% where she did.',
     ],
   },
   {
-    x: 13, y: 14, label: 'Gold cluster', show: { kind: 'sprite', name: 'gold-cluster' },
+    x: 13, y: 14, label: 'Gold Cluster', show: { kind: 'sprite', name: 'gold-cluster' },
     lines: [
       'Early on, 16 of the top 18 teams were buying Treasure emblems. We weren\'t, and that\'s where almost all their extra gold came from.',
       'So we built an emblem lab that plays our bot against itself with random emblem choices. Its second run played 800,000 games and changed 42% of our choices.',
       'Our Prism buys Health shards first. A Focus shard only gives her 8 Focus, about five gems\' worth, and she already has the gems.',
-      'Greed never paid for itself. Making it our sixth emblem lost 8.5 points.',
+      'Greed never paid for itself. In our emblem lab, making it our seventh emblem cost 8.5 points of win rate.',
     ],
   },
   {
     x: 3, y: 14, label: 'Hourglass', show: { kind: 'hourglass' },
     lines: [
       'Every turn gets 100,000 fuel. Run out and you lose the rest of the turn.',
-      'A fifth of our Prism\'s deaths came from her turns running out of fuel.',
+      'A fifth of our Prism\'s deaths came from her turns running short of fuel. One cause was a needless fuel check, which had also cost her about 8% of her gems.',
       'Starting a new goal with under 4,000 fuel left ran out 98% of the time, so we stopped doing it.',
-      'Our escape planner looks five turns ahead in a 15x15 area. With 43,000 fuel per plan it won 33.9% of games. With 10,000, it won 51.9%.',
+      'Our escape planner looks five turns ahead in a 15x15 area. With 43,000 fuel per plan it won 33.9% of games. With 10,000, it won about 51%.',
       'In the finals our champions still ran out on 603 of 686,031 turns, about 3.6 a game. We ran pass after pass of fuel optimizations with GPT-6 Astra, but never got it down to zero.',
       'Intercontinental Fish found that bots written in OCaml got more favorable fuel limits. We didn\'t know about that until after the final submission deadline.',
     ],
   },
   {
-    x: 5, y: 14, label: 'Rules manual', show: { kind: 'manual' },
+    x: 5, y: 14, label: 'Rules Manual', show: { kind: 'manual' },
     lines: [
       'On the first day we wrote one file with every rule of the game and every engine behavior we could find.',
       'Whenever an AI agent wasn\'t sure how something worked, it tested the engine and wrote the answer into the file.',
@@ -115,30 +115,30 @@ const EXHIBITS: Exhibit[] = [
   {
     x: 17, y: 14, label: 'Ward', show: { kind: 'item', row: 7, column: 0 },
     lines: [
-      'Our draft plans our wards before the game starts: one tile for each camp group and altar.',
+      'Before the game starts, our draft picks a ward tile for each camp group and altar, and our champions favor those tiles when they ward.',
       'With the plan, each champion placed 28 wards a game instead of 18, and surprise deaths fell by a quarter.',
-      'When something we can\'t see hits us, we ward the bush covering at least a quarter of the spots it could be standing in.',
+      'When something we can\'t see hits us, we ward the bush covering about a quarter or more of the spots it could be standing in.',
     ],
   },
   {
     x: 3, y: 10, label: 'Ghost', show: { kind: 'ghost' },
     lines: [
       'Our first rule for staying alive: never step onto a tile we\'d have to run from right away. Deaths fell by about 29%.',
-      'A bush won\'t hide you if there\'s an enemy ward in it you can\'t see. Accounting for that prevented 196 deaths we\'d traced.',
+      'A bush won\'t hide you if there\'s an enemy ward in it you can\'t see. In our ladder games, 196 deaths came from bushes like that. Accounting for it cut our deaths stepping into bushes from 81 to 63.',
       'We now count a fight as lost if our champion falls before any of theirs. Deaths went from 5.41 a game to 4.93.',
-      'But making our Prism any more careful always lost. The farming she gave up cost more than the deaths she avoided.',
+      'But most of the ways we tried to make our Prism more careful lost, because she spent less time farming.',
     ],
   },
   {
     x: 7, y: 10, label: 'Monolith', show: { kind: 'sprite', name: 'monolith', low: true },
     lines: [
       '200 gems and 20,000 health. On maps with one, the top teams captured it in more than half their games. We managed 17%.',
-      'Now we only attack a Monolith when the team can clear it within 20 rounds. Our captures went from 121 to 208.',
-      'If one is in reach of our spawn, we attack it from there and heal at the end of every turn. On one test map it fell in about 660 rounds instead of 1,400.',
+      'Then we started attacking a Monolith whenever the team could clear it fast. Our captures went from 121 to 208.',
+      'If one is in reach of our spawn, we attack it from there and heal at the end of every turn. On one test map, we won in about 660 rounds instead of 1,400.',
     ],
   },
   {
-    x: 5, y: 10, label: 'Sword and axe', show: { kind: 'weapons' },
+    x: 5, y: 10, label: 'Sword and Axe', show: { kind: 'weapons' },
     lines: [
       'Within a team, higher priority acts first, and the two teams take turns one champion at a time.',
       'Before a fight, acting first only hands the enemy the reply. So our champions nearest an enemy took the latest turns.',
@@ -158,27 +158,26 @@ const EXHIBITS: Exhibit[] = [
     ],
   },
   {
-    x: 13, y: 10, label: 'Teleport crystal', show: { kind: 'item', row: 7, column: 2 },
+    x: 13, y: 10, label: 'Teleport Crystal', show: { kind: 'item', row: 7, column: 2 },
     lines: [
       'On a test map with every altar walled off by holes, our champions once stood still from round 150 on. The game ended 0 to 0.',
       'Now, when no altar can be reached on foot, we buy a crystal first. That map now ends in a 1,000-gem win at round 1,506.',
-      'Mite used crystals to hop walls 5 to 12 times a game. Our own crystal shortcuts never beat walking.',
+      'On one map walled into a ring, Mite hopped the wall with crystals 5 to 12 times a game. Our own crystal shortcuts never paid off overall.',
     ],
   },
   {
-    x: 17, y: 10, label: 'Altar lock', show: { kind: 'item', row: 7, column: 1 },
+    x: 17, y: 10, label: 'Altar Lock', show: { kind: 'item', row: 7, column: 1 },
     lines: [
-      'Costs 10 gold, and you can carry one at a time. We buy one on every trip to the shop.',
-      'In local tests, locks looked useless: never buying one scored 51%. On the live ladder, dropping our early locks cost about 2.7 points, and 6.6 on one-altar maps.',
-      'We timed locks to land just before an enemy\'s tribute finished. It happened 53 times live, and they broke the lock in a median of 13 rounds and banked anyway.',
+      'An altar lock costs 10 gold, and a champion can carry only one at a time. We buy one on every trip to the shop.',
+      'In local tests, locks looked useless: never buying one scored 51%. On the live ladder, dropping our early locks cost about 2.7 points of win rate, and 6.6 on one-altar maps.',
+      'We timed locks to land just before an enemy\'s tribute finished. It happened 53 times live, and they broke the lock in a median of 13 rounds and finished their tribute anyway. So we dropped the timed lock.',
     ],
   },
   {
     x: 6, y: 5, label: 'Prism Statue', show: { kind: 'statue', name: 'prism' },
     lines: [
-      'Our draft picked her in 90% of three-pick teams, 94% of four-pick teams and 95% of five.',
-      'Our draft is a model trained on about a million self-play games with random drafts. It looks at 92 features of the map and the picks.',
-      'Retraining it on our current bot\'s games was worth about 3 points. Old data hurt more than missing features.',
+      'Our draft picked her in 90% of three-pick teams, 94% of four-pick teams and 95% of five-pick teams.',
+      'The draft is a model trained on games our bot played in a lab, against itself and stand-ins for our rivals. One retraining was worth about 3 points of win rate, but the gain came from that mix of opponents, not from fresher games.',
     ],
   },
   {
@@ -193,18 +192,18 @@ const EXHIBITS: Exhibit[] = [
   {
     x: 14, y: 5, label: 'Vesper Vale Statue', show: { kind: 'statue', name: 'xayah' },
     lines: [
-      'The champion we feared most. Intercontinental Fish fed theirs gold until she could kill Prisms carrying hundreds of gems.',
+      'The champion we feared most. Intercontinental Fish fed theirs gold until she could kill Prisms carrying a hundred gems or more.',
       'When she got those kills, she had a median of 465 Strength and 6,200 health. Our Prism had 2,300.',
-      'In games where Fish\'s Vesper died even once, we won 76.3%.',
+      'In games where Fish\'s Vesper died even once, we won 76.3%. When she didn\'t, 44.8%.',
       'Mite drafted her 86% of the time and gave her more than half their gold.',
     ],
   },
 ];
 
 const CURATOR_LINES = [
-  'Welcome to the museum! Each exhibit is something our bot learned this season, and every number on the plaques was measured in real games.',
-  'We tested changes on 20,000 games or more. At a thousand, the noise is bigger than most gains.',
-  'To make that possible, we built our own game runner. It plays 4.7 times as many games an hour, with replays identical to the official engine\'s.',
+  'Welcome to the museum! Each exhibit is something our bot learned this season. Almost every number on the plaques was measured, most of them in our own test games.',
+  'Later in the season we tested each change on 10,000 games or more. At a thousand, the noise is bigger than most gains.',
+  'To make that possible, we built our own game runner, much faster than the official one and with identical replays. It\'s on display in the garage.',
   'We shipped over 500 changes this season. Here are a few of them.',
 ];
 

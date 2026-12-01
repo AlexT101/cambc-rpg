@@ -55,29 +55,31 @@ const EASEL_TILES = { x: 10, y: 8, w: 3 };
  */
 const PLAQUES: { x: number; label: string; lines: string[] }[] = [
   {
-    x: 8, label: 'A ladder map and a look-alike',
+    x: 8, label: 'A Ladder Map and a Look-Alike',
     lines: [
-      'Left of the easel: a map from the ladder. Right: one our generator painted for a Ladder suite. Both are 30 by 30 and turned half round.',
-      'A classifier given 130 measures of each map told an earlier version\'s maps from the 168 published ones at an AUC of 0.63, where 0.50 is chance. The ladder left its two-tile frame open on 41% of maps; that version, on 19%.',
-      'The version in the Ladder book fixes that. On seeds it was never fitted on, the classifier scores 0.54 to 0.55, against a null of 0.50 ± 0.04.',
+      'Left of the easel is a real map from the ladder. On the right is one our generator painted to look like it. Both are 30 by 30, with rotational symmetry.',
+      'To check how close our maps were, we trained a classifier on 130 measurements of each map to tell them apart from the 168 published maps. On an earlier version of our generator, it scored 0.63, where 0.50 means it can\'t tell the two apart.',
+      'One giveaway: 41% of ladder maps leave the two tiles along their edges open, but only 19% of ours did.',
+      'The version in the Ladder book fixes that. On new maps, the classifier now scores 0.54 to 0.55, close to what it gets by chance (0.50, give or take 0.04).',
     ],
   },
   {
-    x: 16, label: 'Why paint maps',
+    x: 16, label: 'Why Paint Maps',
     lines: [
-      'The final tournament plays fresh maps, drawn from the same distribution as the ladder\'s. A change that only fits the ladder\'s own maps gains nothing there.',
-      'Four changes we tested gained on the 128 ladder maps: +1.34, +0.91, +0.47 and +0.37 points of win rate. On fresh maps they read +0.27, +0.15, −0.10 and −0.04, about level. The chart: ladder in blue, fresh in red.',
-      'So our generator painted fresh maps by the thousand, and our gate decided on the fresh ones only: a gain that held only on the ladder\'s maps could not pass.',
-      'Some maps aren\'t meant to look like the ladder. The Paradigms book holds twelve layouts the ladder mixes never draw, such as a ring road round an impassable core; the Designed book eleven scenarios, each pinning one test, such as an island reached only by dash or crystal. They test robustness to unfamiliar layouts and never judge a change.',
+      'The final tournament is played on new maps, made the same way as the ladder\'s. A change that only fits the ladder\'s own maps gains nothing there.',
+      'Four changes we tested gained on the 128 ladder maps: +1.34, +0.91, +0.47 and +0.37 points of win rate. On new maps the same changes scored +0.27, +0.15, −0.10 and −0.04, close to nothing. The chart shows ladder maps in blue and new maps in red.',
+      'So our generator painted new maps by the thousand, and from 9 November we judged changes on new maps alone. A gain that showed up only on the ladder\'s maps didn\'t count.',
+      'Some of our maps aren\'t meant to look like the ladder. The Paradigms book holds twelve layouts the ladder never uses, such as a ring road around a core you can\'t cross.',
+      'The Designed book holds eleven scenarios that each test one thing, such as an island you can reach only by dash or crystal. Early on, our test maps mixed these in. Later we used both books only to check that our bot held up on strange maps, not to decide whether a change shipped.',
     ],
   },
   {
     x: 19, label: 'Calibration',
     lines: [
-      'The generator\'s rates are fitted to the ladder. Calibration 2 was fitted to the 128 ladder maps of 5 November, each map weighted equally: sizes and aspects, picks by area, the altars\' make-ups, the camp groups\'.',
-      'The chart is the long side it draws, in bands, as a share of the ladder\'s maps: from 28 to 100 tiles, a fifth of them 50 to 54.',
-      'Picks follow the area. On maps under 1,600 tiles, 3, 4 or 5 picks come up 37, 42 and 21 times in 100; on maps of 4,900 tiles or more, 5 picks come up 93 times in 100.',
-      'Calibration 3 shows no mismatch with the ladder at p < 0.01 on 41 numeric and 33 share metrics. Switching between the ladder mixes moved our bots\' fresh-map win rates by under half a point, and their order held.',
+      'Our generator copies the ladder\'s numbers. We measured the 128 ladder maps of 5 November (their sizes and shapes, how many picks each size gets, where the altars go and how the camps are grouped) and tuned the generator to match.',
+      'The chart shows how long the ladder maps\' longer side is. It runs from 28 to 100 tiles, and about one in six of the maps are 50 to 54 tiles long.',
+      'Bigger maps get more picks. In our generator, a map under 1,600 tiles gets 3 picks 37% of the time, 4 picks 42% and 5 picks 21%. A map of 4,900 tiles or more gets 5 picks 93% of the time.',
+      'In the end, none of the 74 statistics we compared showed a real difference from the ladder. Switching between versions of the generator moved our bots\' win rates by under half a point, and never changed which bot was better.',
     ],
   },
 ];

@@ -46,7 +46,7 @@ export const TEAMS: FinalsTeam[] = [
   },
   {
     name: 'Mite', rating: 2863, place: [2, 2], seed: 3, out: 'reset', charge: 'heart_of_ruin',
-    vsUs: [{ round: 'upper semifinal', us: 10, them: 11 }, { round: 'grand final', us: 12, them: 9 }, { round: 'bracket reset', us: 14, them: 7 }],
+    vsUs: [{ round: 'upper semifinal', us: 10, them: 11 }, { round: 'grand final', us: 12, them: 9 }, { round: 'grand final reset', us: 14, them: 7 }],
   },
   {
     name: 'Intercontinental Fish', rating: 3034, place: [3, 3], seed: 1, out: 'l6-0', charge: 'heart_of_ruin',
@@ -59,7 +59,7 @@ export const TEAMS: FinalsTeam[] = [
   { name: 'BattleCats', rating: 2742, place: [5, 6], seed: 4, out: 'l4-0', charge: 'heart_of_ruin', vsUs: [] },
   {
     name: 'test4', rating: 2640, place: [5, 6], seed: 8, out: 'l4-1', charge: 'willow',
-    vsUs: [{ round: 'lower bracket round 4', us: 18, them: 3 }],
+    vsUs: [{ round: 'lower quarterfinal', us: 18, them: 3 }],
   },
   { name: 'Trzy Kwaterki', rating: 2721, place: [7, 8], seed: 5, out: 'l3-1', charge: 'heart_of_ruin', vsUs: [] },
   { name: 'NEETCoders', rating: 2715, place: [7, 8], seed: 6, out: 'l3-0', charge: 'vesper_vale', vsUs: [] },

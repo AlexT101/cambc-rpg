@@ -49,8 +49,8 @@ const SPRITES: Record<string, string> = {
 /** The tray's pieces, west to east, and what each is called. */
 const PIECES: (Piece | 'clear')[] = ['wall', 'hole', 'bush', 'altar', 'wolf', 'elk', 'golem', 'gem_cluster', 'gold_cluster', 'monolith', 'spawn', 'erase', 'clear'];
 const PIECE_NAMES: Record<string, string> = {
-  wall: 'Wall', hole: 'Hole', bush: 'Bush', altar: 'Altar', wolf: 'Wolf', elk: 'Elk', golem: 'Golem', gem_cluster: 'Gem cluster',
-  gold_cluster: 'Gold cluster', monolith: 'Monolith', spawn: 'Our spawn', erase: 'Eraser', clear: 'Clear map',
+  wall: 'Wall', hole: 'Hole', bush: 'Bush', altar: 'Altar', wolf: 'Wolf', elk: 'Elk', golem: 'Golem', gem_cluster: 'Gem Cluster',
+  gold_cluster: 'Gold Cluster', monolith: 'Monolith', spawn: 'Our Spawn', erase: 'Eraser', clear: 'Clear Map',
 };
 
 /** Where things are on screen, art pixels (the table's top is `PLAN.table.h` above its ground). */
@@ -82,9 +82,9 @@ export function warRoomWorld(): World {
   floor(1, W - 1, 4, 23);
   floor(11, 14, 23, 24);
   w.exits.push({ x0: 11, y0: 23, width: 3, height: 1 });
-  w.add({ sprite: 'map-table', x: 6, y: 6, w: 13, h: 14, label: 'Map table', lines: TABLE_LINES });
+  w.add({ sprite: 'map-table', x: 6, y: 6, w: 13, h: 14, label: 'Map Table', lines: TABLE_LINES });
   // After the table, so the dais's prompt wins where both are in reach.
-  w.add({ sprite: 'dais', x: 6, y: 4, w: 13, h: 1, label: 'The draft', lines: ['Drafting…'] });
+  w.add({ sprite: 'dais', x: 6, y: 4, w: 13, h: 1, label: 'The Draft', lines: ['Drafting…'] });
   w.add({ sprite: 'map-rack', x: 1, y: 11, w: 4, h: 2 });
   w.add({ sprite: 'stand', x: 20, y: 11, w: 4, h: 2 });
   w.add({ sprite: 'stella', x: 21, y: 14, label: 'Stellar', lines: STELLAR_LINES });
@@ -97,14 +97,14 @@ export function warRoomWorld(): World {
  * against the same draft without them; re-ranking changed the team on ~11% of maps); the draft's model as `why.ts`.
  */
 const TABLE_LINES = [
-  'Our draft is a model, not a fixed list. We fitted it to about a million games with random teams, and it scores every team we could pick from 92 features of the map.',
-  "It doesn't counter the other team's picks. We tried: counter-picks changed our team on about 1 map in 9, and won no more games.",
+  'Our draft is a model, not a fixed list. We fitted it to about a million games with all kinds of teams, and it scores every team we could pick from 92 features of the map.',
+  "It doesn't counter the other team's picks. We tried, and a counter-picking version won no more games than the same draft without it.",
   'Pick a map from the rack, or design your own, and see how our draft changes.',
 ];
 
 const STELLAR_LINES = [
   'Build a map on the table and our bot will draft for it. The statues by the wall are its picks.',
-  "It's the same draft code our bot ran in its matches, running here in your browser.",
+  "It's the same draft model our bot used in its matches, running here in your browser.",
   'It reads things like how far apart the spawns are, where the gems and gold are, and how open the ground is.',
   'Prism makes it into nine teams out of ten. Take the gems off the map and see what happens.',
 ];

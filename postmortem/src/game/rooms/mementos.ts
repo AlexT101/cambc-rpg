@@ -31,8 +31,7 @@ export const FISH_PLAQUE = {
     'Intercontinental Fish: 3rd place at Cambridge Battlecode Autumn 2026.',
     'On 6 November they were top of the ladder, rated 2722, with 2,406 wins and 732 losses.',
     'They played Cassi & Issac in 97% of the ranked games we sampled.',
-    'They fought as a group. Just before their first hit, an average of 1.65 of their champions were within four tiles of the target. Ours: 0.83.',
-    'They also fed their Vesper Vale. When she died even once, we won 76.3% of games. When she didn\'t, 44.8%.',
+    'They fought as a group. Just before their first hit, an average of 1.65 of their champions were within four tiles of the target. Our bot at the time: 0.83.',
     'We copied their turn order. Once an enemy is in reach, a champion takes the last turn of one round and the first of the next: two turns in a row. It won 52.9% of 40,960 games against our bot without it.',
   ],
 };
@@ -40,10 +39,10 @@ export const FISH_PLAQUE = {
 export const CAT_PLAQUE = {
   label: 'BattleCats Monument',
   lines: [
-    'BattleCats\' Prism kept every gem the team gave her, 476 a game, and only went to the altar once she had enough to win outright.',
-    'That tribute took a median of 57 turns, starting around round 702, with one escort. Against us it finished 19% of the time. Against everyone else, half the time.',
-    'Their draft was a fixed table for each map and side, used in 99.4% of their ranked games.',
-    'They won 29.5% of 2,100 games against us. In those wins we died 10.3 times a game, mostly to their Prism.',
+    'BattleCats\' Prism kept every gem she collected, 476 a game, and only went to the altar once she had enough to win outright.',
+    'That tribute took a median of 57 turns, starting around round 702, with one escort. Against us it finished 19% of the time, against Fish 28%, against Mite 38%, and against other teams half the time.',
+    'Their draft was a fixed table for each map and side, used in 99.4% of their latest version\'s ranked games.',
+    'They won 29.5% of 2,100 games against us. In those wins we died 10.3 times a game.',
   ],
 };
 

@@ -158,13 +158,13 @@ function Result({ panel, act }: { panel: Extract<ArenaPanel, { kind: 'reveal' }>
   return (
     <div className="pit-result-wrap">
       <div className={`pit-result ${panel.won ? 'won' : 'lost'}`}>
-        <div className="pit-verdict">{panel.won ? 'Bet won' : 'Bet lost'}</div>
+        <div className="pit-verdict">{panel.won ? 'Bet Won' : 'Bet Lost'}</div>
         <div className={`pit-winner ${m.winner}`}><span className={`pit-chip ${m.winner}`} />{winner} win</div>
         <p className="pit-summary">{m.summary}</p>
         <div className="pit-meta">{[m.stage, `${OURS} vs ${m.opponent}`, m.map].filter(Boolean).join(' · ')}</div>
         <div className="pit-foot">
           <TallyLine tally={panel.tally} />
-          <button className="pit-next focused" onClick={() => act('next')}>Next fight</button>
+          <button className="pit-next focused" onClick={() => act('next')}>Next Fight</button>
         </div>
       </div>
     </div>

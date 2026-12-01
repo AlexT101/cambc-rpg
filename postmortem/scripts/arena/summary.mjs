@@ -33,21 +33,31 @@ export function summarise(m, ft) {
   const fallen = s => picks(ft.f[s].filter(f => ft.lostIds.has(f.id) || ft.f[s].some(g => ft.lostIds.has(g.id) && (g.type === 'Cassi' || g.type === 'Issac') && (f.type === 'Cassi' || f.type === 'Issac'))));
   const lost = { blue: fallen('blue'), red: fallen('red') };
 
-  const setup = side.blue.length === 1 ? `Our ${side.blue[0]} alone against ${side.red.length === 1 ? side.red[0] : WORDS[side.red.length]}`
-    : side.red.length === 1 ? `Their ${side.red[0]} alone against ${WORDS[side.blue.length]}`
-    : `${cap(WORDS[side.blue.length])} against ${WORDS[side.red.length]}`;
+  // A lone winner is the sentence's subject by name ("Our Prism, alone against three, took all three"), so no champion
+  // is ever "it"; otherwise the sides are counted and "we" or "they" took the fallen.
+  const count = s => (side[s].length === 1 ? side[s][0] : WORDS[side[s].length]);
   const lone = side[w].length === 1, pair = lone && side[w][0].includes('&');
-  const subject = lone && !pair ? 'it' : w === 'blue' ? 'we' : 'they';
   const all = lost[l].length === side[l].length && side[l].length > 1;
   const taken = all ? (side[l].length === 2 ? 'both' : `all ${WORDS[side[l].length]}`) : `${own(l)} ${list(lost[l])}`;
-  let result = `${subject} took ${taken}`;
-  if (lost[w].length) result += ` for ${own(w)} ${list(lost[w])}`;
-  else if (!lone && lost[l].length >= 3) result += ' without a loss';
+  let result;
+  if (lone) result = `${cap(own(w))} ${side[w][0]}, alone against ${count(l)}, took ${taken}`;
+  else {
+    const setup = side.blue.length === 1 ? `Our ${side.blue[0]} alone against ${count('red')}`
+      : side.red.length === 1 ? `Their ${side.red[0]} alone against ${count('blue')}`
+      : `${cap(WORDS[side.blue.length])} against ${WORDS[side.red.length]}`;
+    result = `${setup}: ${w === 'blue' ? 'we' : 'they'} took ${taken}`;
+  }
   // One thing more: a big bag taken, else a winner left standing on almost nothing.
   const bag = Math.max(0, ...ft.deaths.filter(d => d.by !== undefined && ft.sideOf(d.v) === l).map(d => ft.killGems.get(d.v) ?? d.gems));
   const lastFrame = m.rounds[m.rounds.length - 1].end, standing = ft.f[w].filter(f => lastFrame[f.id].alive);
   const worst = standing.length === 1 ? Math.round(100 * lastFrame[standing[0].id].hp / standing[0].maxHp) : 100;
-  if (bag >= BIG_BAG) result += `, and ${bag} gems with ${lost[l].length > 1 || lost[l][0].includes('&') ? 'them' : 'it'}`;
-  else if (worst < 15) result += `, ${lone ? 'left' : `the last of ${w === 'blue' ? 'ours' : 'theirs'} left`} on ${Math.max(1, worst)}% health`;
-  return `${setup}: ${result}.`;
+  const several = lost[l].length > 1 || lost[l][0].includes('&');
+  if (bag >= BIG_BAG) result += `, ${several ? 'one carrying' : 'carrying'} ${bag} gems`;
+  // The winner's losses, if any.
+  if (lost[w].length) result += pair ? ', losing one of the pair' : `, but lost ${own(w)} ${list(lost[w])}`;
+  else if (!lone && lost[l].length >= 3) result += bag >= BIG_BAG ? ', without a loss' : ' without a loss';
+  if (bag < BIG_BAG && worst < 15) {
+    result += lone ? ` and was left on ${Math.max(1, worst)}% health` : `, with the last of ${w === 'blue' ? 'ours' : 'theirs'} left on ${Math.max(1, worst)}% health`;
+  }
+  return `${result}.`;
 }

@@ -561,7 +561,10 @@ function heartland(w: World, r: Island, seed: number) {
   // Tavi on the neck three tiles past the west stone, facing the path out, so the way to the heartland passes her.
   place('tavi', S.x - 2, isletTop - 2, {
     label: 'Tavi', marker: true,
-    lines: ['Welcome to the islands, champion.', "There's gold and gems up ahead, but watch out for monsters and bosses."],
+    lines: [
+      'Welcome to the islands, champion. Every building here tells part of how team Pantheon won Cambridge Battlecode Autumn 2026.',
+      "There's gold and gems up ahead, and three of our toughest rivals waiting as bosses: Mite, Intercontinental Fish and BattleCats.",
+    ],
   });
   // A signpost beside the spawn, naming the keys nothing else on screen does; across from it, the credits' tome on its altar.
   w.add({ sprite: 'signpost', x: P.x - 3, y: P.y - 1 });
@@ -635,7 +638,7 @@ function mesa(w: World, r: Island, seed: number) {
     const d = Math.hypot(i - 1.5, j - 1);
     if (pillars && open && (!bay || d < bay.d)) bay = { x, y, d };
   }
-  if (bay) w.add({ sprite: 'arena', x: bay.x, y: bay.y, w: 2, h: 2, label: 'Cellar', door: 'arena' });
+  if (bay) w.add({ sprite: 'arena', x: bay.x, y: bay.y, w: 2, h: 2, label: 'Combat Arena', door: 'arena' });
 }
 
 /**

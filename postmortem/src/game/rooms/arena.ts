@@ -48,7 +48,7 @@ const RESULT_AFTER = 1.1;
 const FANS = ['cassi', 'issac', 'ryth', 'xayah', 'prism', 'stella', 'vendetta', 'marcella', 'willow', 'ren', 'tavi', 'varg'];
 /** The bookie, behind the crate counter by the east rail; the counter's tiles; what she says the first time. */
 const BOOKIE = { sprite: 'vendetta', label: 'Vendetta' }, COUNTER = { x: 27, y: 21, w: 2 };
-const GREETING = 'So you found the fight arena, huh? Place your bets and enjoy the show.';
+const GREETING = 'So you found the Combat Arena, huh? Place your bets and enjoy the show.';
 /** Where the crowd stands on the walkway, tiles: below the cut-off stands either side, and along the near rail with gaps. */
 const STANDING: [number, number][] = [
   [1, 20], [3, 19], [2, 22], [4, 21], [1, 24],
@@ -508,7 +508,7 @@ export function buildArena(ctx: RoomContext): RoomScene {
       ctx.panel(null);
       ctx.engage(false);
     },
-    leaveLabel: 'Exit Arena',
+    leaveLabel: 'Exit Combat Arena',
     frame: () => (engaged ? FRAME : null),
     cheer() { if (cheerAt < 0) cheerAt = ctx.time(); },
     roar() { roarAt = ctx.time(); cheerAt = roarAt; ctx.shake(0.05); },

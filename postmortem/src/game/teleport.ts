@@ -6,7 +6,7 @@ import { HEALTH_BAR } from './health';
 
 /** The teleport menu's places, by section: each lands outdoors (Game.destination). */
 export const TELEPORTS: { section: string; places: { id: string; name: string }[] }[] = [
-  { section: 'Explore', places: [{ id: 'spawn', name: 'Spawn' }, { id: 'museum', name: 'Museum' }, { id: 'warroom', name: 'War Room' }, { id: 'lab', name: 'Laboratory' }, { id: 'arena', name: 'Fight Pit' }, { id: 'workshop', name: 'Workshop' }, { id: 'mechanic', name: 'Garage' }] },
+  { section: 'Explore', places: [{ id: 'spawn', name: 'Spawn' }, { id: 'museum', name: 'Museum' }, { id: 'warroom', name: 'War Room' }, { id: 'lab', name: 'Laboratory' }, { id: 'arena', name: 'Combat Arena' }, { id: 'workshop', name: 'Workshop' }, { id: 'mechanic', name: 'Garage' }] },
   { section: 'Boss Fights', places: [{ id: 'coliseum', name: 'Mite' }, { id: 'fish', name: 'Intercontinental Fish' }, { id: 'cave', name: 'BattleCats' }] },
 ];
 

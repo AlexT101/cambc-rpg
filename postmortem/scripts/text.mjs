@@ -203,7 +203,7 @@ const ROOM_FILES = {
 const KIND = {
   exhibit: 'Museum exhibit', plaque: 'Plaque', banner: 'Banner', stray: 'Stray cat', cat: 'Cat', ward: 'Ward', altar: 'Altar',
   tome: 'Tome', signpost: 'Signpost (painted words)', brainvat: 'Brain in a vat', 'fish-memento': 'Monument', 'cat-memento': 'Monument',
-  trophy: 'Trophy', 'map-table': 'Map table', dais: 'Dais (the draft)', easel: 'Easel', apparatus: 'Machine', desk: 'NPC (at the desk)',
+  trophy: 'Trophy', 'map-table': 'Map Table', dais: 'Dais (the draft)', easel: 'Easel', apparatus: 'Machine', desk: 'NPC (at the desk)',
   book: 'NPC (at the betting book)', radio: 'Garage bench', server: 'Garage bench', engine: 'Garage bench',
 };
 /** What E does where the pages alone don't say. */
@@ -213,7 +213,7 @@ const NOTES = {
   altar: 'With gems carried, the prompt reads "Tribute" and E gives them. Once any have been given, one more page is added at the end counting them (see "Other text", Game.ts).',
   'map-table': 'The first E each session shows these pages, then the table opens; later, E opens it at once.',
   dais: 'Before the draft has run it reads "Drafting…". Its real pages are the draft for the map on the table: see "The draft, map by map" below.',
-  book: 'The first E shows this greeting; closing it opens the betting book (see "Fight pit panels" below).',
+  book: 'The first E shows this greeting; closing it opens the betting book (see "Combat Arena panels" below).',
   easel: 'No dialogue: E paints another map of the last family (see "The map painter\'s sign").',
   apparatus: 'No dialogue: E runs the machine, which shows one lab card (see "Laboratory experiments").',
   tome: 'No dialogue: E opens the credits (see "Credits").',
@@ -340,7 +340,7 @@ function render(d, scans) {
       say('**Doors:**', '');
       for (const e of doors) say(`- **${keep(e.label)}**, tile (${e.x}, ${e.y}), ${near(e)}: E goes in (see [Rooms](#rooms))`);
     }
-    if (cats.length) say('', `**${keep(cats[0].label)}** ×${cats.length}, asleep round ${near(cats[0]).replace(/^.* of /, '')}: no dialogue, E pets one.`);
+    if (cats.length) say('', `**${keep(cats[0].label)}** ×${cats.length}, asleep around ${near(cats[0]).replace(/^.* of /, '')}: no dialogue, E pets one.`);
     for (const e of ents) {
       if (e.door || e.sprite === 'stray') continue;
       if (e.sprite === 'signpost') { head(4, 'Signpost'); say(`**Signpost (painted words)** · tile (${e.x}, ${e.y}), ${near(e)}`, '', 'See [Signpost by the spawn](#signpost-by-the-spawn).'); continue; }
@@ -403,7 +403,7 @@ function render(d, scans) {
   }
 
   function arena() {
-    head(4, 'Fight pit panels');
+    head(4, 'Combat Arena panels');
     const u = d.ui;
     say(`- Fight card: a box per side headed **${u.pitCard.teams.map(keep).join('** and **')}**, each fighter with ${u.pitCard.statLabels.map(keep).join(' and ')}; buttons **${u.pitCard.bets.map(keep).join('** and **')}**.`);
     say(`- While the fight plays: **${keep(u.pitWatch.blue)}** or **${keep(u.pitWatch.red)}**.`);
@@ -414,7 +414,7 @@ function render(d, scans) {
     for (const r of u.results.filter(r => r.won)) {
       say(`- **${keep(r.winner)}** · ${keep(r.meta)}`, `  > ${keep(r.summary)}`);
     }
-    say(SLOT(['src/game/rooms/arena.ts', 'src/arena-ui.tsx', 'src/game/arena/bout.ts', 'src/game/arena/stage.ts'], 'Other Fight Pit text'));
+    say(SLOT(['src/game/rooms/arena.ts', 'src/arena-ui.tsx', 'src/game/arena/bout.ts', 'src/game/arena/stage.ts'], 'Other Combat Arena text'));
   }
 
   // ------------------------------------------------ bosses

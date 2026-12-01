@@ -301,7 +301,7 @@ export class BattleCats implements Boss {
     const time = arena.time, p = this.prism;
     this.banking = true;
     p.channel = { from: time, until: time + BANK_TURN * Math.ceil(this.bag / 10), color: 0xff8ae6 };
-    arena.banner('Prism banks', `${this.bag} gems`);
+    arena.banner('Prism tributes', `${this.bag} gems`);
     arena.shake(0.05);
   }
 
@@ -312,13 +312,13 @@ export class BattleCats implements Boss {
     this.banking = false;
     this.over = true;
     arena.loot(p.tile, this.bag, 0, this.cave.plan.altar);
-    this.later(p, 0.9, () => arena.defeat(p, 'outbanked'), arena.time);
+    this.later(p, 0.9, () => arena.defeat(p, 'outscored'), arena.time);
   }
 
   /** A stun ends a bank or a mining channel; the gems stay carried. */
   private cancelChannel(arena: Arena) {
     const p = this.prism;
-    if (this.banking) { this.banking = false; this.ready.bank = arena.time + 4; arena.banner('Bank stopped'); }
+    if (this.banking) { this.banking = false; this.ready.bank = arena.time + 4; arena.banner('Tribute stopped'); }
     this.mining = null;
     p.channel = null;
   }

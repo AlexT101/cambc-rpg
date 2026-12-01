@@ -75,38 +75,40 @@ const ENGINE_LINES = [
 const SERVER_LINES = [
   'Our EC2 box: one 96-core AMD EPYC machine on AWS, where nearly all of our test games were played.',
   'Every game took one of 94 CPU slots, shared fairly between whatever jobs were running, so many experiments could share the box at once. Caching each bot\'s compiled WebAssembly cut a full A/B test there from about 154 seconds to about 25.',
-  'It ran draft labs of a million games and more, tuning runs of up to 6.5 million, and our gate\'s batches of 21,504 games on 2,560 fresh maps and 128 ladder maps.',
-  'Its disk held 993 GB. Once, replays saved without a limit, about 140 GB an hour, filled it and took down about 25 runs.',
+  'It ran draft labs of a million games and more, and tuning runs of up to 6.5 million. From 11 November it also ran the test batches our changes had to pass: 21,504 games each, on 2,560 new maps and the 128 ladder maps.',
+  'Its disk held 993 GB. Once, replays were saved with no limit. At about 140 GB an hour, they filled the disk and took down about 25 runs.',
 ];
 const RADIO_LINES = [
-  'Our line to the ladder. We booked unranked scrims against the teams we chose, on maps and sides we chose, with each opponent\'s bot held at one version: by the end, up to 100 groups of 5 games an hour, shared by the team.',
+  'Our line to the ladder. We booked unranked scrims against teams we chose, on maps and sides we chose, against one fixed version of each opponent\'s bot. By the end the team could run up to 100 sets of 5 games an hour.',
   'From 6 to 13 November we played 39,330 of them: 16,175 against Mite, 13,835 against Intercontinental Fish and 2,320 against BattleCats. Re-running 10 live games reproduced all 10 exactly.',
   'We downloaded the replays, and the ladder\'s ranked games between the top teams. Mite\'s retreat rules came out of 495 ranked replays and 375 scrims; BattleCats\' fixed drafts, out of 3,564 replays.',
-  'We kept the whole ladder too: 762,746 games between 808 teams from 4 to 7 November. That is how we knew counter-picks don\'t matter: of 66 pairs of champions, none beat the other by more than chance.',
-  'From those we built local stand-ins that play each rival\'s live drafts map by map. With them, how well our local results matched live ones, map by map, rose from a correlation of 0.06 to 0.34.',
+  'We kept the whole ladder too: 762,746 games between 808 teams from 4 to 7 November. That is how we knew counter-picks barely matter: of 66 pairs of champions, none countered the other by more than chance.',
+  'From those we built local stand-ins that play each rival\'s live drafts map by map. With them, our local results matched live ones better: map by map, the correlation rose from 0.06 to 0.34.',
 ];
 /** Each head's version, read off the shelf: our main bots in the order they came. */
 const VERSION = (name: string, k: number) => `V${k + 1}: ${name[0].toUpperCase()}${name.slice(1)}`;
 const HEAD_LINES: Record<string, string[]> = {
   aphelios: [
-    'Our first bot, put together on 13 October. It was our first two submissions to the ladder, on 14 and 15 October.',
+    'Our first bot, put together on 13 October. It was behind our first two ladder submissions, on 14 and 15 October.',
     'Within the week a sparring bot built to beat it won 89.9% of their games.',
   ],
   hyperion: [
-    'From 18 October. It began as a sparring bot, built to beat every bot we had, and did: by 59% to 71% of games against each.',
-    'Renamed on 21 October, it was our main bot until V3, Astraeus, grew out of it two days later.',
+    'From 18 October. It began as a sparring bot built to beat every bot we had, and it did, winning at least 57% of games against each.',
+    'It became our main bot on 21 October. Two days later, V3, Astraeus, grew out of it.',
   ],
   astraeus: [
-    'From 23 October into November. Its draft came from the draft lab\'s model, and its team always took Cassi & Issac and never Stellar.',
-    'Its new macro read 59.9% against the bot before it, and 83.3% against V2, Hyperion.',
+    'From 23 October into November. It drafted with a model trained on self-play games, and from 3 November it always took Cassi & Issac and never Stellar.',
+    'Its rebuilt game plan (what to farm, when to tribute, when to retreat) won 59.9% of games against its own earlier version, and 83.3% against V2, Hyperion.',
   ],
   ocean: [
-    'From 5 November: V3, Astraeus, with its constants tuned by SPSA, an escape planner, and feinted tributes.',
-    'It beat Astraeus in 69.0% of 40,192 games, and went live on 6 November.',
+    'From 5 November: V3, Astraeus, with a new draft model and 61 of its constants retuned automatically over 2 million games.',
+    'It went live on 6 November and kept improving. By 9 November it had an escape planner and feinted tributes, and by 11 November it beat Astraeus in 69.0% of 40,192 games.',
   ],
   charybdis: [
-    'From 11 November to the end: V4, Ocean, with our gems carried by Prism, who gains 1.5 Focus for each one she holds.',
-    'It beat Ocean in 56.8% of 40,960 games, and Astraeus in 75.9% of 40,192. With a book of 40 drafts recorded against Mite and Fish, it was the bot we sent to the finals, and it won them: 1st of 831.',
+    'From 11 November to the end: V4, Ocean, with Prism holding the team\'s gems. Allies left their gem captures to her, and each gem she holds gives her 1.5 Focus.',
+    'Its first build beat Ocean in 56.8% of 40,960 games. A later build beat Astraeus in 75.9% of 40,192.',
+    'It also carried 40 of our recorded wins against Mite and Fish. When a game\'s map and picks matched one, it replayed that game move for move until something went differently.',
+    'It was the bot we sent to the finals, and it won them: 1st of 831.',
   ],
 };
 

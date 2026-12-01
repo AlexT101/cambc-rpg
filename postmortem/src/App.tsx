@@ -98,7 +98,7 @@ function ChampionMenu({ current, onPick, onClose }: { current: string; onPick: (
 
   return (
     <div className="champ-menu" onClick={onClose}>
-      <div className="champ-title">Choose your champion</div>
+      <div className="champ-title">Choose Your Champion</div>
       <div className="champ-grid" ref={grid} onClick={e => e.stopPropagation()}>
         {CHAMPIONS.map((c, i) => (
           <button key={c.name} className={`champ${i === focus ? ' focused' : ''}${c.name === current ? ' current' : ''}`}
@@ -514,7 +514,7 @@ function DeathScreen({ death, onRetry }: { death: Death; onRetry: () => void }) 
       <p className="death-line">
         <b>{death.champion}</b> {death.plural ? 'were' : 'was'} <em>{death.verb}</em> by {article}<b>{death.monster}</b>.
       </p>
-      <div className="death-retry">Try again</div>
+      <div className="death-retry">Try Again</div>
     </div>
   );
 }
@@ -533,9 +533,9 @@ function AwayScreen() {
     <div className="away">
       <div className="away-panel">
         <div className="tp-head">Pantheon</div>
-        <h1 className="away-title">Play on a computer</h1>
+        <h1 className="away-title">Play on a Computer</h1>
         <p className="away-text">Our postmortem is an RPG built for keyboard and mouse. Visit on a computer to play our game.</p>
-        <button className="tp-item away-share" onClick={share}>{copied ? 'Link copied' : 'Share link'}</button>
+        <button className="tp-item away-share" onClick={share}>{copied ? 'Link Copied' : 'Share Link'}</button>
       </div>
     </div>
   );
