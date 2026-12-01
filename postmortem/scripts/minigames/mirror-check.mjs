@@ -51,8 +51,15 @@ check(items.includes('Arcade'), 'the T menu lists the Arcade');
 await page.evaluate(() => [...document.querySelectorAll('.tp-item')].find(e => e.textContent.trim() === 'Arcade')?.click());
 await page.waitForTimeout(4000);
 await shot('arcade');
-// Stand in front of the hall's cabinet (no walking: the room's layout is the arcade branch's) and press E.
-await page.evaluate(() => window.game.switchLevel({ level: 'arcade', x: 12, y: 3 }));
+// The T menu lands at the arcade's door outdoors. Inside (no walking), stand on the tile in front of the hall's
+// cabinet, found by its sprite in the arcade's world, and press E.
+await page.evaluate(() => { const g = window.game; g.switchLevel(g.roomEntry('arcade')()); });
+await page.waitForFunction(() => window.game.level.world.entities.some(e => e.sprite === 'arcade-cabinet:mirror'), null, { timeout: 8000 });
+const front = await page.evaluate(() => {
+  const g = window.game, cab = g.level.world.entities.find(e => e.sprite === 'arcade-cabinet:mirror');
+  g.switchLevel({ level: 'arcade', x: cab.x, y: cab.y + 1 });
+  return { x: cab.x, y: cab.y + 1 };
+});
 await page.waitForTimeout(1200);
 await page.keyboard.press('e');
 await waitOverlay();
@@ -151,7 +158,7 @@ if (detour) {
 await page.keyboard.press('Escape');
 await page.waitForTimeout(2500);
 const spot = await page.evaluate(() => ({ ...window.game.tile }));
-check(spot.x === 12 && spot.y === 3 && !(await page.evaluate(() => window.game.partner)), `left to the arcade in front of the cabinet (${spot.x},${spot.y})`);
+check(spot.x === front.x && spot.y === front.y && !(await page.evaluate(() => window.game.partner)), `left to the arcade in front of the cabinet (${spot.x},${spot.y})`);
 await page.keyboard.press('e');
 await waitOverlay();
 o = await overlay();

@@ -18,7 +18,7 @@ All five games and the arcade room run from one checkout of `pm-arcade` (worktre
 | [Tactics Table](#tactics-table) | Kept; second round done | 5 | `31621efd` | `pm-tactics-2` | `pm-tactics` | `?room=tactics` |
 | [Monster Pit](#monster-pit-scrapped) | **Scrapped** (the Deep Mine was preferred) | | | | `pm-pit` | `?room=pit` (on `pm-pit` only) |
 
-History: `pm-arcade` was cut from `postmortem` at `3e1190f8`. It merges the five MVP branches (each one commit on `postmortem`), adds the scaffold (`9cdd5747`) and its follow-ups, then one squashed commit per second-round agent, whose message lists the agent's own commits. The MVP branches, the agents' branches and `pm-pit` stay on the private remote unchanged, for reference.
+History: `pm-arcade` was cut from `postmortem` at `3e1190f8`. It merges the five MVP branches (each one commit on `postmortem`), adds the scaffold (`9cdd5747`) and its follow-ups, then one squashed commit per second-round agent, whose message lists the agent's own commits. The private remote keeps only `postmortem` and `pm-arcade`. The MVP branches, the agents' branches and `pm-pit` are kept unchanged as local branches in the main checkout, for reference.
 
 ## The arcade
 
@@ -96,7 +96,7 @@ History: `pm-arcade` was cut from `postmortem` at `3e1190f8`. It merges the five
   | Tactics Table | `pm-tactics-2` | `.claude/worktrees/tactics-2` | 5185 |
   | The arcade room | `pm-arcade-room` | `.claude/worktrees/arcade-room` | 5187 |
 
-- **This file while branches run in parallel:** each branch edits only its own game's section (the arcade room's: [The arcade](#the-arcade) and the scaffold's arcade paragraph), so the branches merge cleanly. The Status table is updated when the branches are merged. The second round's six merged with no conflicts, and the merged tree passed `tsc -b`.
+- **This file while branches run in parallel:** each branch edits only its own game's section (the arcade room's: [The arcade](#the-arcade) and the scaffold's arcade paragraph), so the branches merge cleanly. The Status table is updated when the branches are merged. The second round's six merged with no conflicts. On the merged tree, `tsc -b` passed, and so did every checker: `hedge-check.mjs`, `mine-check.mjs`, `dash-design.mjs` and `dash-run.mjs` on both levels, `mirror-check.mjs` (29 checks), and the tactics solver and replay on all five levels (the winning line wins, the greedy line loses). `mirror-check.mjs` had stood the player at the stub arcade's cabinet tile; it now finds the cabinet in the arcade room by its sprite.
 - **Checkers:** `scripts/minigames/` holds each game's checkers, each taking `PORT`: `hedge-check.mjs`, `mine-check.mjs`, `mine-bot.mjs` (the mine's balance runs), `dash-design.mjs` (solves a course and writes `.tmp/route-<level>.json`, no server needed), `dash-run.mjs` (plays that route) and `mirror-check.mjs`. The Tactics Table's are `scripts/tactics-solve.ts` and `scripts/tactics-replay.mjs`. Each game's section says how to run its own.
 - **Art:** the MVPs use placeholder tiles and plain HTML panels and banners, some with instruction text. The site's principles ([README](README.md#principles)) still apply to a finished room, except where a game below is marked to keep a deliberately simple look.
 
