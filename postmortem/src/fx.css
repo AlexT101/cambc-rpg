@@ -4,7 +4,7 @@
 /* ---------------------------------------------------------------- frames
  * Pixel-art panels: a 9-slice of 2 px pixels (outline, gold, inner shadow) with notched corners and a lit stud in
  * each, drawn as a border image so nothing inside is clipped. The panel's fill stops inside it (padding-box), so the
- * notches show the world behind. Entrances step instead of easing.
+ * notches show the world behind. Entrances step instead of easing. Sized in --px, as all the UI is, so they scale with it.
  */
 .fx-frames {
   --fx-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 9 9' shape-rendering='crispEdges'%3E%3Cpath fill='%230b0c10' d='M1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM7 0h1v1h-1zM0 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM8 4h1v1h-1zM0 5h1v1h-1zM8 5h1v1h-1zM0 6h1v1h-1zM8 6h1v1h-1zM0 7h1v1h-1zM8 7h1v1h-1zM1 8h1v1h-1zM2 8h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1z'/%3E%3Cpath fill='%237d6741' d='M1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM4 1h1v1h-1zM5 1h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1zM1 2h1v1h-1zM7 2h1v1h-1zM1 3h1v1h-1zM7 3h1v1h-1zM1 4h1v1h-1zM7 4h1v1h-1zM1 5h1v1h-1zM7 5h1v1h-1zM1 6h1v1h-1zM7 6h1v1h-1zM1 7h1v1h-1zM2 7h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1zM7 7h1v1h-1z'/%3E%3Cpath fill='%23c9a86a' d='M2 2h1v1h-1zM6 2h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z'/%3E%3Cpath fill='%231a1710' d='M3 2h1v1h-1zM4 2h1v1h-1zM5 2h1v1h-1zM2 3h1v1h-1zM6 3h1v1h-1zM2 4h1v1h-1zM6 4h1v1h-1zM2 5h1v1h-1zM6 5h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1z'/%3E%3C/svg%3E");
@@ -12,39 +12,39 @@
 }
 .fx-frames .prompt, .fx-frames .ability, .fx-frames .dialogue, .fx-frames .portrait, .fx-frames .champ-art,
 .fx-frames .champ-name, .fx-frames .speaker, .fx-frames .tp-item {
-  border: 6px solid transparent; border-image: var(--fx-frame) 6 / 6px; border-radius: 0;
+  border: calc(6 * var(--px)) solid transparent; border-image: var(--fx-frame) 6 / calc(6 * var(--px)); border-radius: 0;
   background-clip: padding-box; box-shadow: none; image-rendering: pixelated;
 }
-.fx-frames .prompt { padding: 8px 14px; animation: fx-rise 0.24s steps(4) both; }
-.fx-frames .ability { padding: 6px 15px 6px 10px; }
+.fx-frames .prompt { padding: calc(8 * var(--px)) calc(14 * var(--px)); animation: fx-rise 0.24s steps(4) both; }
+.fx-frames .ability { padding: calc(6 * var(--px)) calc(15 * var(--px)) calc(6 * var(--px)) calc(10 * var(--px)); }
 .fx-frames .ability:not(.cooling) { animation: fx-ready 0.36s steps(3) both; }
-.fx-frames .ability-icon { box-shadow: 0 0 0 2px #0b0c10, 0 0 0 4px #7d6741; margin-left: 4px; margin-right: 14px; }
-.fx-frames .ability .cooldown { border-top: 2px solid rgba(201, 168, 106, 0.7); }
-.fx-frames kbd { border: 0; box-shadow: inset 0 0 0 2px var(--gold); padding: 2px 7px; }
+.fx-frames .ability-icon { box-shadow: 0 0 0 calc(2 * var(--px)) #0b0c10, 0 0 0 calc(4 * var(--px)) #7d6741; margin-left: calc(4 * var(--px)); margin-right: calc(14 * var(--px)); }
+.fx-frames .ability .cooldown { border-top: calc(2 * var(--px)) solid rgba(201, 168, 106, 0.7); }
+.fx-frames kbd { border: 0; box-shadow: inset 0 0 0 calc(2 * var(--px)) var(--gold); padding: calc(2 * var(--px)) calc(7 * var(--px)); }
 
-.fx-frames .dialogue { padding: 14px 18px 14px 14px; animation: fx-rise 0.3s steps(5) both; overflow: visible; }
-.fx-frames .portrait { flex-basis: 124px; height: 124px; background: #1a1710; }
+.fx-frames .dialogue { padding: calc(14 * var(--px)) calc(18 * var(--px)) calc(14 * var(--px)) calc(14 * var(--px)); animation: fx-rise 0.3s steps(5) both; overflow: visible; }
+.fx-frames .portrait { flex-basis: calc(124 * var(--px)); height: calc(124 * var(--px)); background: #1a1710; }
 /* The speaker's name on a plate set into the top edge. */
-.fx-frames .speech { padding-top: 10px; }
+.fx-frames .speech { padding-top: calc(10 * var(--px)); }
 .fx-frames .speaker {
-  position: absolute; top: -40px; left: -6px; padding: 4px 12px 3px; background: #14120d;
-  border-image: var(--fx-frame-lit) 6 / 6px;
+  position: absolute; top: calc(-40 * var(--px)); left: calc(-6 * var(--px)); padding: calc(4 * var(--px)) calc(12 * var(--px)) calc(3 * var(--px)); background: #14120d;
+  border-image: var(--fx-frame-lit) 6 / calc(6 * var(--px));
 }
 .fx-frames .next { animation: fx-bob 0.8s steps(2) infinite; }
 
-.fx-frames .champ-art { border-image: var(--fx-frame) 6 / 6px; }
-.fx-frames .champ.focused .champ-art, .fx-frames .champ.focused .champ-name { border-image: var(--fx-frame-lit) 6 / 6px; box-shadow: none; }
-.fx-frames .champ.focused .champ-art { outline: 2px solid rgba(201, 168, 106, 0.35); outline-offset: 2px; }
-.fx-frames .tp-item.focused { border-image: var(--fx-frame-lit) 6 / 6px; box-shadow: none; outline: 2px solid rgba(201, 168, 106, 0.35); outline-offset: 2px; }
+.fx-frames .champ-art { border-image: var(--fx-frame) 6 / calc(6 * var(--px)); }
+.fx-frames .champ.focused .champ-art, .fx-frames .champ.focused .champ-name { border-image: var(--fx-frame-lit) 6 / calc(6 * var(--px)); box-shadow: none; }
+.fx-frames .champ.focused .champ-art { outline: calc(2 * var(--px)) solid rgba(201, 168, 106, 0.35); outline-offset: calc(2 * var(--px)); }
+.fx-frames .tp-item.focused { border-image: var(--fx-frame-lit) 6 / calc(6 * var(--px)); box-shadow: none; outline: calc(2 * var(--px)) solid rgba(201, 168, 106, 0.35); outline-offset: calc(2 * var(--px)); }
 .fx-frames .tp-item.focused::before { animation: fx-bob 0.8s steps(2) infinite; }
 .fx-frames .champ-grid { animation: fx-pop 0.3s steps(5) both; }
 .fx-frames .hotbar.arrive > * { animation: fx-pop 0.3s steps(5) both; }
 .fx-frames .champ { transition: transform 0.1s steps(2); }
 .fx-frames .champ.focused::before { animation: fx-bob 0.8s steps(2) infinite; }
 
-@keyframes fx-rise { from { opacity: 0; transform: translate(-50%, 12px); } }
-@keyframes fx-pop { from { opacity: 0; transform: translateY(12px); } }
-@keyframes fx-bob { 50% { translate: 0 3px; } }
+@keyframes fx-rise { from { opacity: 0; transform: translate(-50%, calc(12 * var(--px))); } }
+@keyframes fx-pop { from { opacity: 0; transform: translateY(calc(12 * var(--px))); } }
+@keyframes fx-bob { 50% { translate: 0 calc(3 * var(--px)); } }
 @keyframes fx-ready { from { filter: brightness(1.9); } }
 
 /* ---------------------------------------------------------------- title
@@ -72,14 +72,14 @@
 
 /* The lab's card in the frames' 9-slice: lit for a success, plain for a dud (whose ash border stays drawn). */
 .fx-frames .lab-card.pass, .fx-frames .lab-stamp {
-  border: 6px solid transparent; border-image: var(--fx-frame-lit) 6 / 6px; border-radius: 0; background-clip: padding-box; image-rendering: pixelated;
+  border: calc(6 * var(--px)) solid transparent; border-image: var(--fx-frame-lit) 6 / calc(6 * var(--px)); border-radius: 0; background-clip: padding-box; image-rendering: pixelated;
 }
-.fx-frames .lab-card.pass { box-shadow: 0 0 40px rgba(252, 134, 255, 0.16); outline: 2px solid rgba(201, 168, 106, 0.35); outline-offset: 2px; }
+.fx-frames .lab-card.pass { box-shadow: 0 0 calc(40 * var(--px)) rgba(252, 134, 255, 0.16); outline: calc(2 * var(--px)) solid rgba(201, 168, 106, 0.35); outline-offset: calc(2 * var(--px)); }
 .fx-frames .lab-stamp { box-shadow: none; }
 .fx-frames .lab-card.fail .lab-stamp { border: calc(2 * var(--px)) solid #8c412e; border-image: none; background-clip: border-box; }
 /* The fight pit's panels and buttons, framed as the rest. */
 .fx-frames .pit-card, .fx-frames .pit-result, .fx-frames .pit-watch, .fx-frames .pit-bet, .fx-frames .pit-next {
-  border: 6px solid transparent; border-image: var(--fx-frame) 6 / 6px; border-radius: 0;
+  border: calc(6 * var(--px)) solid transparent; border-image: var(--fx-frame) 6 / calc(6 * var(--px)); border-radius: 0;
   background-clip: padding-box; box-shadow: none; image-rendering: pixelated;
 }
-.fx-frames .pit-bet.focused, .fx-frames .pit-next.focused { border-image: var(--fx-frame-lit) 6 / 6px; outline: 2px solid currentColor; outline-offset: 2px; }
+.fx-frames .pit-bet.focused, .fx-frames .pit-next.focused { border-image: var(--fx-frame-lit) 6 / calc(6 * var(--px)); outline: calc(2 * var(--px)) solid currentColor; outline-offset: calc(2 * var(--px)); }

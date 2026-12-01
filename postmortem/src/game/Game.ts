@@ -313,6 +313,8 @@ export class Game {
   private frameT = 0;
   private framing: MinigameFrame | null = null;
   private arenas = new Map<Level, Arena>();
+  /** The level whose room is showing what it presented (the lab's card), until it is closed. */
+  private presenter: Level | null = null;
   /** Rooms whose boss has had its reveal: a retry skips it. */
   private revealed = new Set<string>();
   /** What the HUD's boss bar last showed: unset, so a new game clears a bar left from an old one. */
@@ -483,6 +485,9 @@ export class Game {
       if (this.destroyed) return;
       this.app.renderer.on('resize', () => { for (const m of this.fx) m.resize?.(); });
     }
+    // Pixi renders as soon as the window resizes, before the next frame's update: the view is laid out for the new
+    // size first, so that frame shows no land the fog hasn't reached.
+    this.app.renderer.on('resize', this.relayout);
 
     if (this.options.showcase) this.startShowcase();
     else {
@@ -545,8 +550,12 @@ export class Game {
   private get visible() { return this.level.visible; }
   private get fog() { return this.outdoor.fog!; }
 
-  /** What the room presented was closed. */
-  dismissed() { this.level.room?.dismissed?.(); }
+  /** What a room presented was closed: that room hears it, wherever the player is now. */
+  dismissed() {
+    const level = this.presenter;
+    this.presenter = null;
+    level?.room?.dismissed?.();
+  }
   /** An entity's dialogue was closed: a room may follow it up, and the ward's brings the view back. */
   talked(e: Entity) {
     if (this.ward?.owns(e)) this.ward.dismiss(this.time);
@@ -809,7 +818,7 @@ export class Game {
     level.view.visible = false;
     level.room = def.build({
       atlases: this.atlases, world, ground, shadows: level.shadows, sorted: level.sorted, over,
-      renderer: this.app.renderer, time: () => this.time,
+      renderer: this.app.renderer, time: () => this.time, fightTime: () => this.fightTime,
       engage: on => {
         if (this.level !== level || on === this.engaged) return;
         this.engaged = on;
@@ -819,7 +828,13 @@ export class Game {
         if (!on) this.callbacks.onHint?.(null);
       },
       hint: text => { if (this.level === level && this.engaged) this.callbacks.onHint?.(text); },
-      present: change => { if (this.level === level) this.callbacks.onPresent?.(change); },
+      present: change => {
+        // Not over a menu, dialogue, the iris or a beam, nor as a step lands on a way out.
+        if (this.level !== level || this.paused || this.busy || this.exitAt(this.tile.x, this.tile.y)) return false;
+        this.presenter = level;
+        this.callbacks.onPresent?.(change);
+        return true;
+      },
       panel: p => { if (this.level === level || !p) this.callbacks.onPanel?.(p); },
       bodies: () => {
         const mine = this.level === level ? this.champions() : [];
@@ -880,7 +895,8 @@ export class Game {
 
   private onKeyDown = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
-    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+    // Tab advances dialogue: a spare one would take the focus out of the page, and the keys with it.
+    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'tab'].includes(k)) e.preventDefault();
     // Beaming, the player has no say until it lands.
     if (this.beaming) return;
     // At a minigame, E, Enter or Escape steps back from it; a walking key steps back and walks.
@@ -1038,7 +1054,7 @@ export class Game {
 
   /** Through the iris to a portal, resolved once the view is covered (a room is built then, out of sight). */
   private travelTo(to: () => Portal) {
-    if (this.travel || this.beaming || this.dead) return;
+    if (this.travel || this.beaming || this.dead || this.level.boss?.lost) return;
     this.travel = { to, t: 0, switched: false };
     this.queued = null;
   }
@@ -1143,17 +1159,17 @@ export class Game {
 
   // ------------------------------------------------------------------ teleport
 
-  /** Whether the teleport menu may open: in play, and not already changing level. */
-  get canTeleport() { return !!this.player && !this.dead && !this.paused && !this.busy; }
-  /** The player is beaming out or in. */
-  get teleporting() { return !!this.beaming; }
+  /** Whether the teleport menu may open: in play, not already changing level, and not out of a fight already lost. */
+  get canTeleport() { return !!this.player && !this.dead && !this.paused && !this.busy && !this.level.boss?.lost; }
+  /** The player is changing level: through the iris, or beaming out or in. */
+  get changingLevel() { return this.busy; }
 
   /**
    * Beams the player to one of the teleport menu's places (`TELEPORTS`' ids), from any level: out where it stands,
    * then in outdoors at the place. A fight it leaves waits again, fresh, as one walked away from does.
    */
   teleport(id: string): boolean {
-    if (!this.player || this.dead || this.busy || !this.destination(id)) return false;
+    if (!this.player || this.dead || this.busy || this.level.boss?.lost || !this.destination(id)) return false;
     this.queued = null;
     // Out of view (at the war room's table, framed on it), there is nothing to watch go: it lands at once.
     const v = this.viewRect(), p = this.player, seen = p.x >= v.x0 + B && p.x <= v.x1 - B && p.y >= v.y0 + B && p.y <= v.y1 - 2 * B;
@@ -1353,7 +1369,7 @@ export class Game {
   private cameraTarget(): Point {
     if (this.tour) return this.tour.at(this.time * SHOWCASE_SPEED * B);
     const view = this.roomView();
-    if (view) return { x: view.x, y: view.y };
+    if (view) return this.steered(view);
     let px = this.player.x, py = this.player.y - B * 0.4;
     const c = this.level.room?.camera, foe = this.focus();
     // In a fight the view holds the boss too, over the middle of the two.
@@ -1370,6 +1386,28 @@ export class Game {
     x = b.x1 - b.x0 <= 2 * hw ? (b.x0 + b.x1) / 2 : clamp(x, b.x0 + hw, b.x1 - hw);
     y = b.y1 - b.y0 <= 2 * hh ? (b.y0 + b.y1) / 2 : clamp(y, b.y0 + hh, b.y1 - hh);
     return { x, y };
+  }
+
+  /**
+   * A room's own view (`RoomScene.view`), laid out for the player's zoom of 1, at the player's zoom. Zoomed in, on each
+   * axis where the room outspans the view, it closes on the point of the player's body that sits where the body sits
+   * in the room's view (its feet when low on the screen, its head when high), so the body stays where the room put
+   * it, and keeps inside the room's bounds. Zoomed out, the room's view already holds the player, and is kept as it is
+   * (the hall's edges each move one way as the player walks, which keeping to its bounds would break).
+   */
+  private steered(v: Point): Point {
+    const b = this.level.room!.camera.bounds, { width, height } = this.app.screen, scale = this.viewScale(), z = this.zoom, p = this.player;
+    if (z <= 1) return { x: v.x, y: v.y };
+    // `lo` to `hi`: the body's extent on the axis, in world pixels.
+    const axis = (want: number, lo: number, hi: number, half: number, b0: number, b1: number) => {
+      if (b1 - b0 < 2 * half) return want;
+      const f = clamp(((lo + hi) / 2 - (want - half * z)) / (2 * half * z), 0, 1), at = lo + (hi - lo) * f;
+      return clamp(at + (want - at) / z, b0 + half, b1 - half);
+    };
+    return {
+      x: axis(v.x, p.x - B / 2, p.x + B / 2, width / 2 / scale, b.x0, b.x1),
+      y: axis(v.y, p.y - 1.6 * B, p.y, height / 2 / scale, b.y0, b.y1),
+    };
   }
 
   /** Where a room that steers the view by place wants it for where the player stands; never in a fight. */
@@ -1464,6 +1502,21 @@ export class Game {
       this.host.style.transform = `translate(${x - Math.round(x)}px, ${y - Math.round(y)}px) scale(${k})`;
     }
   }
+
+  /**
+   * What depends on the screen's size, laid out again at once with no time passing: the camera, and outdoors the
+   * blades and walls culled to the view, the fog's quad and its edge.
+   */
+  private relayout = () => {
+    if (!this.player || this.destroyed) return;
+    this.updateCamera(0);
+    if (this.level !== this.outdoor) return;
+    const view = this.viewRect();
+    this.foliage.update(this.time, 0, { x: this.player.x, y: this.player.y }, view);
+    this.fog.update(0, this.time, view);
+    const f = { dt: 0, time: this.time, view, scale: this.camera.scale.x, player: { x: this.player.x, y: this.player.y } };
+    for (const m of this.fx) if (m.name === 'fogedge') m.update(f);
+  };
 
   private viewRect() {
     const s = this.camera.scale.x, { width, height } = this.app.screen;
@@ -1737,7 +1790,8 @@ export class Game {
 
   /** A camp struck: it shakes, monsters flinch, and it loses a share of its health, dying at none. */
   private hit(u: Unit, damage = 0, scale = 1) {
-    if (u.dead) return;
+    // A dead champion's blows land on nothing.
+    if (u.dead || this.dead) return;
     if (u.foe) { this.hitFoe(u, damage, false); return; }
     this.wake(u);
     this.hits.set(u, this.time);
@@ -1917,7 +1971,8 @@ export class Game {
     const name = target === this.player ? this.sprite : champion(this.champ)!.partner!;
     const damage = MONSTER_STATS[u.entity!.sprite].strength / BASE_HEALTH[name];
     const slow = SLOW_ATTACKS[u.entity!.sprite];
-    if (slow) { this.slowAttack(u, target === this.player ? this.tile : this.partner!.tile, slow); return; }
+    // Their warnings run on the fight clock, which P's freeze stops: frozen, they would pile up unlanded.
+    if (slow) { if (!this.bossFrozen) this.slowAttack(u, target === this.player ? this.tile : this.partner!.tile, slow); return; }
     this.effects.push({
       effect: CAMP_ATTACKS[u.entity!.sprite](this.effectContext, this.centre(u), this.centre(target, true)), t: 0, owner: target,
       onImpact: () => {
@@ -2108,6 +2163,9 @@ export class Game {
     for (let i = this.effects.length - 1; i >= 0; i--) {
       const e = this.effects[i];
       e.t += dt * 1000;
+      // While play is held (a menu, dialogue, a reveal, the death screen), a blow in flight waits just short of
+      // landing, as the boss's warnings wait on the fight's clock: nothing lands on or for a player who can't play.
+      if (e.onImpact && this.paused) e.t = Math.min(e.t, e.effect.impactMs - 1e-3);
       e.effect.sample(e.t);
       if (e.onImpact && e.t >= e.effect.impactMs) { e.onImpact(); e.onImpact = undefined; }
       if (e.t >= e.effect.durationMs) { e.effect.dispose(); this.effects.splice(i, 1); }
@@ -2367,7 +2425,7 @@ export class Game {
   /** A blow on a boss's body: its shield first, then health; its boss decides what follows. */
   private hitFoe(u: Unit, damage: number, stun: boolean) {
     const f = u.foe!, boss = this.level.boss;
-    if (f.dead || f.invulnerable) return;
+    if (f.dead || f.invulnerable || this.dead) return;
     if (damage > 0) {
       this.hits.set(u, this.time);
       const d = damage / f.maxHealth, absorbed = Math.min(f.shield, d);
@@ -2454,7 +2512,7 @@ export class Game {
   private dropFoe(f: { u: Unit; level: Level }) {
     const units = f.level.units, i = units.indexOf(f.u);
     if (i >= 0) units.splice(i, 1);
-    if (f.u.foe) { this.rings.get(f.u.foe)?.destroy(); this.rings.delete(f.u.foe); }
+    if (f.u.foe) { this.rings.get(f.u.foe)?.destroy(); this.rings.delete(f.u.foe); f.level.world.release(f.u.foe.entity); }
     this.dropUnit(f.u);
   }
 

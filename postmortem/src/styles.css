@@ -155,6 +155,8 @@ kbd {
   background: rgba(5, 6, 9, 0.66); animation: fade 0.2s ease-out;
   /* The UI's scale, but only as far up as the column still fits (about 572 px tall at scale 1). */
   --px: min(calc(1px * var(--ui)), max(1px, calc(88vh / 572)));
+  /* Shorter than that at scale 1, the column scrolls, the focused place kept in view, its rings clear of the edges. */
+  align-items: safe center; overflow-y: auto; scrollbar-width: none; padding: calc(16 * var(--px)) 0; scroll-padding: calc(16 * var(--px)) 0;
 }
 .tp-list {
   display: flex; flex-direction: column; gap: calc(20 * var(--px)); width: calc(330 * var(--px));

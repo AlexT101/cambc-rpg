@@ -133,8 +133,14 @@ export async function buildStage(moment: Moment, atlases: Atlases): Promise<Stag
   // The window only: the padding and the coast round it are cut off.
   const win = { x: cx * B, y: cy * B, w: Math.min(STAGE.w, mw) * B, h: Math.min(STAGE.h, mh) * B };
   const mask = new Graphics().rect(win.x, win.y, win.w, win.h).fill(0xffffff);
-  const inner = new Container();
-  inner.addChild(buildCliffs(world, land), g, buildWallShadows(world));
+  const inner = new Container(), cliffs = buildCliffs(world, land), wallShadows = buildWallShadows(world);
+  inner.addChild(cliffs, g, wallShadows);
+  // The textures the set painted for itself, given back with it (not the atlases' its decals, walls and camps draw
+  // from, nor the foot shadows' shared ones).
+  const owned: Texture[] = [g.texture];
+  const own = (c: Container) => { if (c instanceof Sprite) owned.push(c.texture); for (const ch of c.children) own(ch); };
+  own(cliffs);
+  own(wallShadows);
   // The spawns' decals, in their team's colour.
   const decal = atlases.sprite('tiles', 'decal-spawntile');
   for (const s of moment.spawns ?? []) for (const p of s.tiles) {
@@ -156,6 +162,8 @@ export async function buildStage(moment: Moment, atlases: Atlases): Promise<Stag
   buildWalls(world, atlases, w => walls.addChild(w));
   drainSprites(walls);
   const foliage = new Foliage(world, atlases, shrubImage, blades, 3 + (x0 * 31 + y0) % 97);
+  // Its blades' sheet is the set's own too.
+  const sheets = new Set(foliage.blades.map(b => b.sprite.texture.source));
   const sorted: Container[] = [];
   const adopt = (c: Container) => {
     for (const ch of [...c.children]) {
@@ -220,6 +228,8 @@ export async function buildStage(moment: Moment, atlases: Atlases): Promise<Stag
       ground.destroy({ children: true });
       shadows.destroy({ children: true });
       for (const s of sorted) if (!s.destroyed) s.destroy({ children: true });
+      for (const t of owned) t.destroy(true);
+      for (const s of sheets) s.destroy();
     },
   };
 }

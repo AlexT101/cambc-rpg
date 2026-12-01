@@ -758,8 +758,8 @@ export function buildLab(ctx: RoomContext): RoomScene {
       const sources: FireLight[] = lamps.map(l => ({ gx: l.l.x * PX, gy: l.l.gy * PX, power: l.k * 0.8, flick: l.k }));
       night.update(dt, bodies, sources, 1);
 
-      // Show the result once the run's done.
-      if (run && !run.shown && u >= RUN) { run.shown = true; ctx.present(run.change); }
+      // Show the result once the run's done, and the screen is free for it.
+      if (run && !run.shown && u >= RUN) run.shown = ctx.present(run.change);
       void view; void hash; void AMBER; void GREEN;
     },
   };

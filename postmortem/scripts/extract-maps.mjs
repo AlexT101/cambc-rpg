@@ -64,7 +64,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const maps = PRESETS.map(p => {
     const bytes = fs.readFileSync(path.join(REPO, 'maps', `${p.map}.map26a`)), m = stored(engine.decode(bytes), p.name);
     if (p.gold) m.camps = m.camps.map(([type, x, y]) => [type === 'gem_cluster' ? 'gold_cluster' : type, x, y]);
-    return { ...m, theme: themeOf(engine, bytes), source: p.map.slice(2) };
+    return { ...m, theme: themeOf(engine, bytes), source: p.map.slice(2), ...(p.gold && { gold: true }) };
   });
   const out = path.join(ROOT, 'src', 'game', 'table', 'presets.json');
   fs.writeFileSync(out, JSON.stringify(maps) + '\n');

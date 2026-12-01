@@ -73,15 +73,20 @@ const STEPS: Record<string, [number, number]> = {
 function ChampionMenu({ current, onPick, onClose }: { current: string; onPick: (name: string) => void; onClose: () => void }) {
   const [focus, setFocus] = useState(() => Math.max(0, CHAMPIONS.findIndex(c => c.name === current)));
   const grid = useRef<HTMLDivElement>(null);
+  const pressed = useRef(new Set<string>());
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      // Every key stops here, so none reaches the game while the menu is up.
+      // Every key stops here, so none reaches the game while the menu is up; Tab moves no focus behind the menu's own.
       e.stopPropagation();
       const k = e.key.toLowerCase(), step = STEPS[k];
+      if (!e.repeat) pressed.current.add(k);
+      if (k === 'tab') e.preventDefault();
       if (step) {
         e.preventDefault();
+        // A walk key still held from before the menu opened steps nothing until pressed again.
+        if (!pressed.current.has(k)) return;
         // The grid's columns follow the window's width (styles.css), so the arrows read them off it.
         const n = CHAMPIONS.length, cols = grid.current ? getComputedStyle(grid.current).gridTemplateColumns.split(' ').length : 6;
         const rows = Math.ceil(n / cols);
@@ -118,15 +123,23 @@ const PLACES = TELEPORTS.flatMap(s => s.places);
 /** A column of places to teleport to under their sections' headings, each boxed as a champion card's name. */
 function TeleportMenu({ onPick, onClose }: { onPick: (id: string) => void; onClose: () => void }) {
   const [focus, setFocus] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
+  // In a window too short for the whole column, it scrolls to keep the focused place in view.
+  useEffect(() => { list.current?.querySelector('.tp-item.focused')?.scrollIntoView({ block: 'nearest' }); }, [focus]);
+  const pressed = useRef(new Set<string>());
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      // Every key stops here, so none reaches the game while the menu is up.
+      // Every key stops here, so none reaches the game while the menu is up; Tab moves no focus behind the menu's own.
       e.stopPropagation();
       const k = e.key.toLowerCase(), step = STEPS[k]?.[1];
+      if (!e.repeat) pressed.current.add(k);
+      if (k === 'tab') e.preventDefault();
       if (step) {
         e.preventDefault();
+        // A walk key still held from before the menu opened steps nothing until pressed again.
+        if (!pressed.current.has(k)) return;
         setFocus(i => (i + step + PLACES.length) % PLACES.length);
         return;
       }
@@ -140,7 +153,7 @@ function TeleportMenu({ onPick, onClose }: { onPick: (id: string) => void; onClo
 
   return (
     <div className="tp-menu" onClick={onClose}>
-      <div className="tp-list" onClick={e => e.stopPropagation()}>
+      <div className="tp-list" ref={list} onClick={e => e.stopPropagation()}>
         {TELEPORTS.map(({ section, places }) => (
           <div key={section} className="tp-section">
             <div className="tp-head">{section}</div>
@@ -407,6 +420,8 @@ function RevealCard({ reveal, onDone }: { reveal: Reveal; onDone: () => void }) 
     const skip = (e: Event) => {
       e.stopPropagation();
       e.preventDefault();
+      // Not a key's auto-repeat: the walking key that brought the player to the boss is usually still held.
+      if ((e as KeyboardEvent).repeat) return;
       if (performance.now() - start > REVEAL_SKIP * 1000) finish();
     };
     window.addEventListener('keydown', skip, true);
@@ -611,13 +626,14 @@ export default function App() {
       if (TOUCH_ONLY || e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey) return;
       // Kept from the game's own key handler even when it can't open the menu.
       e.stopPropagation();
-      if (e.repeat || talking || tested || credits || choosing || placing || reveal || status || title || death || game.current?.teleporting) return;
+      // Nor during the ward's cutscene or a change of level, as the teleport menu waits.
+      if (e.repeat || talking || tested || credits || choosing || placing || reveal || status || title || death || cutscene || game.current?.changingLevel) return;
       game.current?.setPaused(true, 'champions');
       setChoosing(true);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [talking, tested, credits, choosing, placing, reveal, status, title, death]);
+  }, [talking, tested, credits, choosing, placing, reveal, status, title, death, cutscene]);
 
   // T opens the teleport menu, wherever the player is, unless something else holds the screen or it is mid-change.
   useEffect(() => {

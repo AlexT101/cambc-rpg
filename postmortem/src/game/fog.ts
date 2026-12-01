@@ -414,22 +414,30 @@ export class FogOfWar {
       // Distance from hidden land and the void right round it, where the outline bulges past the tiles and
       // cliffs hang below them.
       dist.fill(1e9);
+      // Pad into explored land so the soft edge lies outside hidden tiles, more to the north, where walls, grass
+      // and sprites on a hidden tile stick up.
+      const pad = (gx: number, gy: number) => {
+        let p = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
+          if ((dx || dy) && hiddenAt(gx + dx, gy + dy)) p = Math.max(p, dy === 1 ? 0.8 : 0.55);
+        return p;
+      };
       for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
         const i = gy * gw + gx;
         if (land[i]) {
           if (hidden[i]) { t[i] = 1; dist[i] = 0; continue; }
-          // Pad into explored land so the soft edge lies outside hidden tiles, more to the north, where
-          // walls, grass and sprites on a hidden tile stick up.
-          let pad = 0;
-          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
-            if ((dx || dy) && hiddenAt(gx + dx, gy + dy)) pad = Math.max(pad, dy === 1 ? 0.8 : 0.55);
-          t[i] = pad;
+          t[i] = pad(gx, gy);
           continue;
         }
-        // Hidden land within two tiles across, three up or two down.
-        let near = 0;
-        for (let dy = Math.max(-3, -gy); dy <= 2 && gy + dy < gh && !near; dy++) near = rows[i + dy * gw];
-        if (near) { t[i] = 1; dist[i] = 0; }
+        // Hidden land within two tiles across, three up (its cliffs hang down) or two down (what stands on it rises).
+        let near = 0, above = 0;
+        for (let dy = Math.max(-3, -gy); dy <= 2 && gy + dy < gh && !near; dy++) { near = rows[i + dy * gw]; if (dy < 0) above = near; }
+        if (!near) continue;
+        // Right over explored land, with none hidden above: what stands on the land below (the player, a wall) rises
+        // into this cell, so it is padded as that land is rather than covered.
+        if (!above && gy + 1 < gh && land[i + gw] && !hidden[i + gw]) { t[i] = pad(gx, gy); continue; }
+        t[i] = 1;
+        dist[i] = 0;
       }
       chamfer(dist, gw, gh);
       // The band: unexplored void, fading with distance.

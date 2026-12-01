@@ -124,13 +124,24 @@ export class World {
     return (t === Tile.Ground || t === Tile.Bush) && this.entityAt(x, y) < 0;
   }
 
-  /** A camp that died frees its tile until it returns. */
-  vacate(e: Entity) { this.occupied[e.y * this.width + e.x] = -1; }
-  occupy(e: Entity) { this.occupied[e.y * this.width + e.x] = e.id; }
+  /** A camp that died frees its tile until it returns. An entity released (and its id perhaps taken) holds none. */
+  vacate(e: Entity) { if (this.held(e)) this.occupied[e.y * this.width + e.x] = -1; }
+  occupy(e: Entity) { if (this.held(e)) this.occupied[e.y * this.width + e.x] = e.id; }
+  private held(e: Entity) { return this.entities[e.id] === e && !this.spare.has(e.id); }
+
+  /** Ids of entities gone for good, for `add` to give out again, so a world refought in doesn't grow without end. */
+  private spare = new Set<number>();
+  /** An entity gone for good (a boss's body faded out): its tiles are freed and its id is the next added's. */
+  release(e: Entity) {
+    if (!this.held(e)) return;
+    for (let i = 0; i < this.occupied.length; i++) if (this.occupied[i] === e.id) this.occupied[i] = -1;
+    this.spare.add(e.id);
+  }
 
   add(e: Omit<Entity, 'id'>): Entity {
-    const entity = { ...e, id: this.entities.length };
-    this.entities.push(entity);
+    const id = this.spare.values().next().value ?? this.entities.length, entity = { ...e, id };
+    this.spare.delete(id);
+    this.entities[id] = entity;
     for (let y = entity.y; y < entity.y + (entity.h ?? 1); y++)
       for (let x = entity.x; x < entity.x + (entity.w ?? 1); x++) this.occupied[y * this.width + x] = entity.id;
     return entity;

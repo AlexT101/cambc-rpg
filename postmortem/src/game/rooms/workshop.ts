@@ -272,6 +272,8 @@ export function buildWorkshop(ctx: RoomContext): RoomScene {
   // ------------------------------------------------ commissions
   const painter = new Painter();
   let token = 0, last: Family = 'ladder', engaged = false;
+  /** The last commission failed: the sign says so until the next. */
+  let failed = false;
   /** Canvases lifted off the easel, going aside as they fade. */
   const leaving: { c: Canvas; at: number }[] = [];
 
@@ -291,10 +293,11 @@ export function buildWorkshop(ctx: RoomContext): RoomScene {
     last = family;
     clearEasel(time);
     const me = ++token;
+    failed = false;
     run = { token: me, family, painting: null, palette: Math.floor(Math.random() * PALETTES.length), index: 0, phase: 'wait', since: time, speed: 1, canvas: null };
     painter.commission(family).then(p => { if (run?.token === me) run.painting = p; }, err => {
       console.error('workshop: the painter failed', err);
-      if (run?.token === me) { run = null; board.show(['PAINTER FAILED', ''], 'red', ctx.time()); }
+      if (run?.token === me) { run = null; failed = true; board.show(['PAINTER FAILED', ''], 'red', ctx.time()); }
     });
   };
 
@@ -333,7 +336,7 @@ export function buildWorkshop(ctx: RoomContext): RoomScene {
 
   const updateRun = (time: number) => {
     const r = run;
-    if (!r) { board.show(['CUSTOM MAP', 'GENERATOR'], 'amber', time); pushTo = 0; return; }
+    if (!r) { if (!failed) board.show(['CUSTOM MAP', 'GENERATOR'], 'amber', time); pushTo = 0; return; }
     const p = r.painting;
     if (r.phase === 'wait') {
       // The try is set on once the last canvas is clear of the easel.
@@ -448,7 +451,8 @@ export function buildWorkshop(ctx: RoomContext): RoomScene {
       clamp.position.y = Math.round(clampY) * PX;
       for (let i = leaving.length - 1; i >= 0; i--) {
         const l = leaving[i], u = (time - l.at) / LIFT;
-        if (u >= 1) { l.c.sprite.destroy({ children: true }); l.c.sketch?.texture.destroy(true); leaving.splice(i, 1); continue; }
+        // Its texture is its sketch's, or the ladder map's that waited before the first commission.
+        if (u >= 1) { const t = l.c.sprite.texture; l.c.sprite.destroy({ children: true }); t.destroy(true); leaving.splice(i, 1); continue; }
         const e = smooth(u);
         l.c.sprite.position.set(Math.round(l.c.x0 + 26 * e) * PX, Math.round(l.c.y0 - 6 * Math.sin(Math.PI * Math.min(1, u * 1.4))) * PX);
         l.c.sprite.alpha = 1 - e;

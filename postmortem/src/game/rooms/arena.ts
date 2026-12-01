@@ -295,8 +295,9 @@ export function buildArena(ctx: RoomContext): RoomScene {
   chalk.zIndex = board.foot * PX + 1;
   sorted.addChild(chalk);
   const drawTally = (t: Tally) => {
-    const marks = chalkTally(t.won, t.placed - t.won, board.w - 8);
+    const marks = chalkTally(t.won, t.placed - t.won, board.w - 8), was = chalk.texture;
     chalk.texture = pixelTexture(board.w - 8, board.h - 8, img => { for (const m of marks) if (m.x >= 0 && m.y >= 0 && m.x < board.w - 8 && m.y < board.h - 8) setPixel(img, m.x, m.y, m.c); });
+    if (was !== Texture.EMPTY) was.destroy(true);
   };
 
   // ------------------------------------------------ the crowd
@@ -388,7 +389,7 @@ export function buildArena(ctx: RoomContext): RoomScene {
   const tally: Tally = { won: 0, placed: 0 };
   drawTally(tally);
   let state: State = 'idle', engaged = false, bet: Side | null = null, won = false, overAt = -1;
-  type Fight = { moment: Moment; stage: StageSet | null; bout: Bout | null };
+  type Fight = { moment: Moment; stage: StageSet | null; bout: Bout | null; struck?: boolean };
   /**
    * The fight on the set now; the one going up next, once the spots are down and it is built; and one built ahead
    * while a result shows.
@@ -404,7 +405,8 @@ export function buildArena(ctx: RoomContext): RoomScene {
 
   const prepare = (moment: Moment) => {
     const f: Fight = { moment, stage: null, bout: null };
-    buildStage(moment, atlases).then(s => { f.stage = s; }).catch(e => console.error('fight pit: set failed', moment.id, e));
+    // A fight struck before its set is built gives the set back as it arrives.
+    buildStage(moment, atlases).then(s => { if (f.struck) s.destroy(); else f.stage = s; }).catch(e => console.error('fight pit: set failed', moment.id, e));
     return f;
   };
   /** Puts a fight's set on the floor and its fighters on their marks, once built; the spots come up on it. */
@@ -416,7 +418,7 @@ export function buildArena(ctx: RoomContext): RoomScene {
     f.bout = new Bout(host, f.moment, s);
     spotsTo = 1;
   };
-  const strike = (f: Fight) => { f.bout?.destroy(); f.stage?.destroy(); f.bout = null; f.stage = null; };
+  const strike = (f: Fight) => { f.bout?.destroy(); f.stage?.destroy(); f.bout = null; f.stage = null; f.struck = true; };
   swap = prepare(deck.next());
   /** The fight the book is on: the one going up, if one is. */
   const booked = () => (swap ?? current)!;
@@ -443,6 +445,15 @@ export function buildArena(ctx: RoomContext): RoomScene {
       : state === 'reveal' ? { kind: 'reveal', moment: m, bet: bet!, won, tally: { ...tally }, art }
       : null;
     ctx.panel(p);
+  };
+  /** The bet's fight has played out: its result is counted and the next set is built while it shows. */
+  const settle = () => {
+    overAt = -1;
+    won = bet === current!.moment.winner;
+    if (won) tally.won++;
+    drawTally(tally);
+    state = 'reveal';
+    upcoming = prepare(deck.next());
   };
   /** The next fight: the spots go down, the set is struck and the next put up. */
   const nextFight = () => {
@@ -495,12 +506,16 @@ export function buildArena(ctx: RoomContext): RoomScene {
     leave() {
       if (!engaged) return;
       engaged = false;
-      // A fight walked away from is called off, the stake handed back; a result seen moves the book on.
+      // A fight walked away from is called off, the stake handed back; a result seen moves the book on. Once the
+      // fight has played out, its result stands, walked away from or not.
+      if (state === 'fight' && overAt >= 0) settle();
       if (state === 'fight') {
         tally.placed--;
         startWhenUp = false;
-        // The same fight goes up again, fresh.
-        swap = prepare(booked().moment);
+        // The same fight goes up again, fresh (one still going up is struck unseen).
+        const again = prepare(booked().moment);
+        if (swap) strike(swap);
+        swap = again;
         spotsTo = 0;
       } else if (state === 'reveal') nextFight();
       state = 'idle';
@@ -527,15 +542,9 @@ export function buildArena(ctx: RoomContext): RoomScene {
       // The bet's fight: once it is up (not the last one still standing while the spots are down) and has played out.
       if (b && !swap && b.started && state === 'fight' && b.over >= 0 && overAt < 0) overAt = time;
       if (state === 'fight' && overAt >= 0 && time - overAt > RESULT_AFTER) {
-        overAt = -1;
-        won = bet === current!.moment.winner;
-        if (won) tally.won++;
-        drawTally(tally);
-        state = 'reveal';
+        settle();
         scene.roar!();
         show();
-        // The next set is built while the result shows.
-        upcoming = prepare(deck.next());
       }
       spots = spotsTo > spots ? Math.min(spotsTo, spots + dt / SPOT_FADE) : Math.max(spotsTo, spots - dt / SPOT_FADE);
       const lit = smooth(spots);

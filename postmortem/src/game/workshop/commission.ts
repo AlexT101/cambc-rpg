@@ -72,9 +72,22 @@ export class Painter {
   private worker = new PainterWorker();
   private next = 0;
   private waiting = new Map<number, { family: Family; resolve(p: Painting): void; reject(e: Error): void }>();
+  /**
+   * The worker catches its own errors. One it couldn't fails what is waiting; before it has ever answered, it is
+   * taken as the worker failing to load, which leaves it answering nothing, ever, so what is asked after fails too.
+   */
+  private broken: Error | null = null;
+  private answered = false;
 
   constructor() {
+    this.worker.onerror = (e: ErrorEvent) => {
+      const err = new Error(`the painter's worker failed: ${e.message || 'it did not load'}`);
+      if (!this.answered) this.broken = err;
+      for (const w of this.waiting.values()) w.reject(err);
+      this.waiting.clear();
+    };
     this.worker.onmessage = (e: MessageEvent) => {
+      this.answered = true;
       const d = e.data, w = this.waiting.get(d.id);
       if (!w) return;
       this.waiting.delete(d.id);
@@ -89,6 +102,7 @@ export class Painter {
     let r = Math.random() * total, entry = plan[plan.length - 1];
     for (const e of plan) if ((r -= e[1]) < 0) { entry = e; break; }
     const seed = 1 + Math.floor(Math.random() * (SEEDS - 1)), id = this.next++;
+    if (this.broken) return Promise.reject(this.broken);
     return new Promise((resolve, reject) => {
       this.waiting.set(id, { family, resolve, reject });
       this.worker.postMessage({ id, preset: entry[0], seed, overrides: entry[2], box: EASEL_BOX });

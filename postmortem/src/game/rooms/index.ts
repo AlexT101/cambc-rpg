@@ -37,6 +37,8 @@ export interface RoomContext {
   renderer: Renderer;
   /** The game's clock, in seconds. */
   time(): number;
+  /** The fight's clock, in seconds, which a boss's warnings keep: it stops while play is held (a menu, dialogue, death). */
+  fightTime(): number;
   /** The level's creatures and props: their sprite, feet in world pixels, how far faded in, facing (±1), and whether it fights. */
   bodies(): { sprite: string; frame: Frame; x: number; y: number; alpha: number; flip: number; fighter: boolean }[];
   /** Whether one of the player's bodies stands on a tile. */
@@ -49,8 +51,12 @@ export interface RoomContext {
   engage(on: boolean): void;
   /** Names what the pointer is over in the minigame, or null. */
   hint(text: string | null): void;
-  /** Shows a tested change of our bot over the game (the lab's machine): the game waits until it is closed. */
-  present(change: Change): void;
+  /**
+   * Shows a tested change of our bot over the game (the lab's machine): the game waits until it is closed. Only over
+   * open play in this room: while anything else holds the screen (a menu, dialogue, the iris or a beam) it shows
+   * nothing and returns false, so the room asks again.
+   */
+  present(change: Change): boolean;
   /** An arrow at a world point (`marker.ts`), until dismissed: pointing up from under a way through, say. */
   marker(at: Point, dir: MarkerDirection): { dismiss(): void };
   /** Shows the fight pit's card, fight or result over the game, or none. */

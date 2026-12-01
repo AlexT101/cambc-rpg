@@ -55,6 +55,7 @@ export class BattleCats implements Boss {
   };
   started = false;
   defeated = false;
+  lost = false;
   foes: Foe[];
   private prism: Foe;
   private ruin: Foe;
@@ -311,6 +312,8 @@ export class BattleCats implements Boss {
     p.channel = null;
     this.banking = false;
     this.over = true;
+    // The gems fly to the altar before the end: a teleport or the door meanwhile would only reset the fight.
+    this.lost = true;
     arena.loot(p.tile, this.bag, 0, this.cave.plan.altar);
     this.later(p, 0.9, () => arena.defeat(p, 'outscored'), arena.time);
   }
@@ -357,7 +360,8 @@ export class BattleCats implements Boss {
   /** The dash slam beside the target, stunning the square round its landing; the roof answers it. */
   private slam(arena: Arena, t: Target): boolean {
     const time = arena.time, r = this.ruin, windup = 0.95;
-    const land = freeAround(arena, t.tile, 1).filter(p => dashable(arena, r.tile, p)).sort((a, b) => cheb(b, t.tile) - cheb(a, t.tile)).pop()
+    // The near side of the target, the shortest dash.
+    const land = freeAround(arena, t.tile, 1).filter(p => dashable(arena, r.tile, p)).sort((a, b) => cheb(b, r.tile) - cheb(a, r.tile)).pop()
       ?? (cheb(r.tile, t.tile) === 1 ? r.tile : null);
     if (!land) return false;
     this.ready.slam = time + (this.alone() ? 5 : 6.5);
@@ -368,7 +372,11 @@ export class BattleCats implements Boss {
       onStrike: () => { arena.strike(area, SLAM * this.ruinPower(), r, STUN); this.rockfall(arena, land, t.tile); },
     });
     this.later(r, windup - 0.09, () => {
-      if (land.x !== r.tile.x || land.y !== r.tile.y) { if (!arena.free(land.x, land.y)) return; arena.move(r, land, 0.09, true); }
+      if (land.x !== r.tile.x || land.y !== r.tile.y) {
+        // Its landing taken in the windup (a body stepped onto it): the dash fails, and the slam with it.
+        if (!arena.free(land.x, land.y)) { arena.telegraphs.cancel(r, arena.time); return; }
+        arena.move(r, land, 0.09, true);
+      }
       const ring = area.filter(p => p.x !== land.x || p.y !== land.y);
       arena.play(ruinSlam(arena.ctx, ring, ring.map(p => ({ ...p, offsetX: 0, offsetY: 0 }))));
       arena.shake(0.08);
@@ -543,6 +551,8 @@ export class BattleCats implements Boss {
     if (this.foes.every(f => f.dead)) {
       this.defeated = true;
       this.over = true;
+      // Rock still coming down hurts no one once the fight is won: its warnings go (the rock still falls, for show).
+      arena.telegraphs.cancel(this.roof, arena.time);
       arena.banner('Victory', 'BattleCats defeated', true);
       arena.shake(0.12);
       arena.trophy();

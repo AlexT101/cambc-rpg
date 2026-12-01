@@ -124,6 +124,8 @@ export interface Boss {
   started: boolean;
   /** Won by the player. */
   defeated: boolean;
+  /** Won by the boss, its defeat of the player about to land: the fight can't be left to reset it. */
+  lost?: boolean;
   foes: Foe[];
   /** Whether the player has come close enough to wake it. */
   wakes(player: Point): boolean;
@@ -199,8 +201,12 @@ export const sees = (world: World, viewer: Foe, t: Target) => !t.hidden || bushC
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
-/** The next tile on a shortest king-step path from `from` to within `within` of `goal`, or null. */
-export function stepToward(arena: Arena, from: Point, goal: Point, within = 0, limit = 400): Point | null {
+/**
+ * The next tile on a shortest king-step path from `from` to within `within` of `goal`, or null. The search stops
+ * after `limit` tiles: enough for paths past Fish's 18-tile tether outdoors (its king steps reach about 19 tiles
+ * round over open ground) and for the whole cave, at about 0.2 ms when it finds nothing.
+ */
+export function stepToward(arena: Arena, from: Point, goal: Point, within = 0, limit = 1500): Point | null {
   if (cheb(from, goal) <= within) return null;
   const key = (p: Point) => p.y * arena.world.width + p.x;
   const prev = new Map<number, number>([[key(from), -1]]);

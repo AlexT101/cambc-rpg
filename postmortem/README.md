@@ -149,7 +149,7 @@ What costs frames in Pixi here:
 ## How it fits together
 
 - **Levels:** the islands and each room are separate levels, each with its own `World`, layers, units and sight; only the player's is shown and updated. An entity's `door` names the room it opens into (E within a tile of its footprint); stepping onto one of the room's `World.exits` leads back out of that door. Changing level closes a pixel-stepped iris on the player (`iris.ts`), swaps levels while the view is dark (building a room on first entry) and opens it again.
-- **Rooms** (`rooms/`, `RoomScene` in `rooms/index.ts`): a room can take over E (`use`), the pointer and leaving, set its own camera (`view`, `frame`), declare a fight floor (`arena`) and limit sight (`sight`; only the cave does, so pillars and rubble block targeting). A room's first E can show NPC lines before its own mechanics start: `use` declines it, the game shows the lines, and closing them calls `talked` (the war room's table and the Combat Arena's book work this way).
+- **Rooms** (`rooms/`, `RoomScene` in `rooms/index.ts`): a room can take over E (`use`), the pointer and leaving, set its own camera (`view`, `frame`), declare a fight floor (`arena`) and limit sight (`sight`; only the cave does, so pillars and rubble block targeting). A room's first E can show NPC lines before its own mechanics start: `use` declines it, the game shows the lines, and closing them, by Escape as well, calls `talked` (the war room's table and the Combat Arena's book work this way: the E that met the lines asked for the table or book, so it opens as they close).
 - **Light:** rooms have no fog. The cave, lab, hall of banners, Combat Arena, workshop, garage and the coliseum at night are dark, lit through `rooms/night.ts`: a light map one texel per art pixel multiplied over the room, so light falls on the art's grid. In a room only the `grade` effect runs.
 - **Painting:** interiors at 25 px a tile, buildings outdoors at the characters' 40, both modeled as solids or heightfields in the game's projection and lit by the islands' sun or a key light. Near walls are cut low, as a game's cutaway, and anything the player can walk behind draws over the player.
 - **Placing:** anything added to an island late is placed last in `generateWorld`, so nothing laid out before it moves; keep it that way, or every `?at=`, bake and screenshot shifts.
@@ -222,7 +222,7 @@ Each room's file names the files that paint it; its header comment describes it.
 
 **The Combat Arena** (`rooms/arena.ts`; `rooms/pit.ts` paints it; the fights in `arena/`): real fights from our tournament games, replayed on a model of their map for a crowd that bets on them. Entered by a hatch in the east mesa.
 
-- **The book:** Vendetta's first E greets the player; after that E opens the fight card (`arena-ui.tsx`): each side's fighters with their stats and a bet on each side. The fight plays, then the result: bet won or lost, the winner, a one-sentence summary, the stage, opponent and map, and the bets won so far. Walking away mid-fight calls it off and refunds the bet.
+- **The book:** Vendetta's first E greets the player; after that E opens the fight card (`arena-ui.tsx`): each side's fighters with their stats and a bet on each side. The fight plays, then the result: bet won or lost, the winner, a one-sentence summary, the stage, opponent and map, and the bets won so far. Walking away mid-fight calls it off and refunds the bet; once the fight has played out, its result stands.
 - **Playback** (`arena/bout.ts`): a round every 0.6 s (0.28 s when nothing happens), each fighter's recorded actions in turn, with the champions' own effects; no damage numbers.
 - **Fights:** `arena/moments.json`, extracted from our International qualifiers and Finals replays by `node scripts/arena/build.mjs` (see `arena/MOMENTS.md`). A fight is a run of skirmishes no more than 10 rounds apart (up to 75 rounds, ending before anyone respawns) that ends with one side wiped out. Every fighter starts on the 16×12-tile set and spends 90% of its rounds on it. The deck favors many fighters, kills on both sides and winners pressed hard or outnumbered; stomps, lulls of more than 5 rounds and time off the set count against a fight. Summaries come from `scripts/arena/summary.mjs`, overridden per fight by `scripts/arena/summaries.json`.
 
@@ -248,9 +248,9 @@ Each room's file names the files that paint it; its header comment describes it.
 | E, Space, Enter, Tab, Click | Advance dialogue; Escape closes it. |
 | C | Champion select. |
 | T | Teleport. |
-| + / − | Zoom, 0.4× to 1.6×. |
+| + / − | Zoom, 0.4× to 1.6×. Zoomed in, a room that sets its own view (`RoomScene.view`) keeps the player on screen and stays inside its bounds; zoomed out, its view is as at 1×, so the void past its walls can show (the hall's edges keep moving one way as the player walks). |
 | F | Dev: fog off and on. |
-| P | Dev: freeze bosses (hits still land, and a knockout resolves once unfrozen). |
+| P | Dev: freeze bosses; golems and monoliths skip their warned attacks while frozen, as their warnings would never land (hits still land, and a knockout resolves at once). |
 
 At the war room's table: click a tray piece to take it, then click or drag on the map to lay it (and its mirror); right-click or right-drag erases; click a rolled map to lay it out, or a plate to set symmetry, size or picks; hover names a piece, map, plate or statue; E, Enter, Escape, a walking key or the Exit Map Table button steps back.
 
@@ -258,7 +258,7 @@ At the war room's table: click a tray piece to take it, then click or drag on th
 
 Code: `teleport.ts`, `Game.ts` (`teleport`, `destination`, `updateBeaming`), `App.tsx` (`TeleportMenu`).
 
-T opens a list of places under two headings: Explore (Spawn, Museum, War Room, Laboratory, Combat Arena, Workshop, Garage) and Boss Fights (Mite, Intercontinental Fish, BattleCats). W/S or the arrows move; E, Enter, Space or a click goes; T, Escape or a click outside closes. It opens from any level, but not over dialogue, a reveal or the death screen, or while changing level.
+T opens a list of places under two headings: Explore (Spawn, Museum, War Room, Laboratory, Combat Arena, Workshop, Garage) and Boss Fights (Mite, Intercontinental Fish, BattleCats). W/S or the arrows move; E, Enter, Space or a click goes; T, Escape or a click outside closes. It opens from any level, but not over dialogue, a reveal or the death screen, while changing level, or in the moment between BattleCats' tribute completing and the defeat it brings (nor does the door lead out then).
 
 - **Places,** all outdoors: the spawn's middle tile; for a room or a boss in one, the tile in front of its door (`World.doorstep`), where walking out lands; for Intercontinental Fish, the tile on the walk in from the spawn nearest the crew that still leaves it asleep (`fishApproach`), so arriving doesn't start the fight and three steps on do.
 - **The beam** (`Beam`), after the visualiser's recall: the champion rises into a column of light, the view cuts to the place, and the champion drops in. While beaming, bosses and camps hold and nothing lands on the player; a fight left behind resets.

@@ -37,7 +37,8 @@ const PX = B / P, CPX = B / 40;
 /** The stand's plates' lettering, world pixels: Silkscreen draws on an 8-pixel grid, so 16 is 2 a pixel of it. */
 const PLATE_FONT = 16;
 
-interface Preset extends StoredMap { theme: string; source: string }
+/** `gold`: a finals map with its gem clusters turned to gold, so no longer the map the finals played. */
+interface Preset extends StoredMap { theme: string; source: string; gold?: boolean }
 const PRESETS = PRESET_DATA as Preset[];
 
 /** The champions' sprites, by CHAMPIONS id. */
@@ -827,7 +828,8 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       else text = PIECE_NAMES[PIECES[next]];
     } else if (rackAt(ax, ay) >= 0) {
       const i = rackAt(ax, ay), p = PRESETS[i];
-      text = i === presetIndex && laid < 0 ? `Reset ${p.name}` : `${p.name} (Finals Map)`;
+      const finals = PRESETS.find(q => q.source === p.source && !q.gold)?.name ?? p.source;
+      text = i === presetIndex && laid < 0 ? `Reset ${p.name}` : p.gold ? `${p.name} (${finals}, Gems Turned to Gold)` : `${p.name} (Finals Map)`;
     } else if (plateAt(ax, ay)) {
       const [ri, i] = plateAt(ax, ay)!;
       text = ri === 0 ? `${SYMMETRIES[i][0].toUpperCase()}${SYMMETRIES[i].slice(1)} symmetry` : ri === 1 ? `${SIZES[i][0]}x${SIZES[i][1]} map` : `${3 + i} picks`;

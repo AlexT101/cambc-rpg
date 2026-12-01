@@ -54,7 +54,10 @@ export interface CaveScene extends RoomScene {
   readonly plan: Plan;
   /** Prism's gems, glowing round her: where (world pixels) and how strongly, 0 to 1. */
   glow(at: { x: number; y: number } | null, strength: number): void;
-  /** Rock comes down on a tile in `seconds`: its shadow gathers, then it lands; `stay` leaves a heap that blocks walking and sight. */
+  /**
+   * Rock comes down on a tile in `seconds`: its shadow gathers, then it lands; `stay` leaves a heap that blocks walking
+   * and sight. On the fight's clock, as the warning laid with it, so a pause holds both.
+   */
   rock(tile: Pt, seconds: number, stay: boolean): void;
   /** The roof shakes: dust and grit fall all over. */
   quake(strength: number): void;
@@ -313,10 +316,12 @@ export function buildCave(ctx: RoomContext): CaveScene {
   const drips: { s: Sprite; x: number; y: number; t: number; fall: number; ring: Sprite | null; age: number }[] = [];
   let nextDrip = 1;
 
-  // Falling rock: a shadow gathering on the tile, a rock dropping onto it at the end, dust, and maybe a heap.
+  // Falling rock: a shadow gathering on the tile, a rock dropping onto it at the end, dust, and maybe a heap. Each falls
+  // and lies on the fight's clock (`from` to `at`, `until`), in step with the warning a boss laid with it.
   const rockTex = atlases.sprite('effects', 'golem-rock', 0);
   const heaps = new Map<string, { s: Sprite; shadow: Sprite; until: number; tile: Pt; fade: number }>();
-  const falls: { tile: Pt; t: number; at: number; stay: boolean; shade: Sprite; rock: Sprite }[] = [];
+  const falls: { tile: Pt; from: number; at: number; stay: boolean; shade: Sprite; rock: Sprite }[] = [];
+  let lastFight = ctx.fightTime();
   const dust: { s: Sprite; x: number; y: number; vx: number; vy: number; age: number; life: number }[] = [];
   const puff = (x: number, y: number, n: number, spread: number) => {
     for (let k = 0; k < n; k++) {
@@ -410,7 +415,8 @@ export function buildCave(ctx: RoomContext): CaveScene {
       rock.scale.set(CPX * 1.6);
       rock.visible = false;
       sorted.addChild(rock);
-      falls.push({ tile, t: 0, at: Math.max(FALL, seconds), stay, shade, rock });
+      const from = ctx.fightTime();
+      falls.push({ tile, from, at: from + Math.max(FALL, seconds), stay, shade, rock });
     },
     quake(strength) { quakeUntil = ctx.time() + 1.2; quakePower = strength; ctx.shake(0.06 + strength * 0.1); },
     lights(on) { lit = on; night.set(on, true); night.overlay.visible = on; effects.visible = on; },
@@ -542,19 +548,20 @@ export function buildCave(ctx: RoomContext): CaveScene {
       }
 
       // Rock coming down.
+      const fight = ctx.fightTime(), fightDt = fight - lastFight;
+      lastFight = fight;
       for (let i = falls.length - 1; i >= 0; i--) {
         const f = falls[i];
-        f.t += dt;
-        const n = Math.min(1, f.t / f.at);
+        const n = Math.min(1, (fight - f.from) / (f.at - f.from));
         f.shade.alpha = 0.5 * smooth(n);
         f.shade.scale.set(PX * (0.5 + 0.5 * smooth(n)));
-        const drop = (f.t - (f.at - FALL)) / FALL;
+        const drop = (fight - (f.at - FALL)) / FALL;
         if (drop > 0) {
           f.rock.visible = true;
           f.rock.position.set((f.tile.x + 0.5) * B, (f.tile.y + 0.72) * B - (1 - drop * drop) * 5 * B);
           f.rock.zIndex = (f.tile.y + 0.75) * B;
         }
-        if (f.t < f.at) continue;
+        if (fight < f.at) continue;
         f.rock.destroy();
         f.shade.destroy();
         falls.splice(i, 1);
@@ -575,13 +582,13 @@ export function buildCave(ctx: RoomContext): CaveScene {
         shadow.alpha = 0.5;
         shadow.position.set((f.tile.x + 0.6) * B, (f.tile.y + 0.84) * B);
         shadows.addChild(shadow);
-        heaps.set(key, { s, shadow, until: time + RUBBLE_LIFE, tile: f.tile, fade: 1 });
+        heaps.set(key, { s, shadow, until: fight + RUBBLE_LIFE, tile: f.tile, fade: 1 });
       }
       for (const [key, h] of heaps) {
-        if (time < h.until) continue;
+        if (fight < h.until) continue;
         // It crumbles: grit spills, and the way is open again.
         if (h.fade === 1) { puff(h.s.position.x, h.s.position.y - B * 0.2, 6, B * 0.6); world.set(h.tile.x, h.tile.y, Tile.Ground); }
-        h.fade -= dt / 0.4;
+        h.fade -= fightDt / 0.4;
         h.s.alpha = h.shadow.alpha = Math.max(0, h.fade);
         h.s.scale.y = PX * Math.max(0.3, h.fade);
         if (h.fade <= 0) { h.s.destroy(); h.shadow.destroy(); heaps.delete(key); }

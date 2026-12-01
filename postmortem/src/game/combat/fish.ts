@@ -23,6 +23,8 @@ const CASSI = 600 * SCALE, ISSAC = 900 * SCALE, RUIN = 1000 * SCALE;
 const BLAST = 0.11, STRIKE = 0.08, SLAM = 0.13, RUIN_HIT = 0.07;
 /** Seconds a step takes; tiles from home the crew will chase before giving up the ground. */
 const STEP = 0.3, TETHER = 18;
+/** Seconds a stun holds a body, and it is immune after, as the other bosses' are. */
+const STUN = 1, STUN_IMMUNE = 4;
 
 export class Fish implements Boss {
   readonly name = 'Intercontinental Fish';
@@ -267,7 +269,8 @@ export class Fish implements Boss {
   /** The dash slam: lands beside the target, striking and stunning the square around the landing. */
   private slam(arena: Arena, t: Target) {
     const time = arena.time, r = this.ruin, windup = 0.95;
-    const land = freeAround(arena, t.tile, 1).filter(p => dashable(arena, r.tile, p)).sort((a, b) => cheb(b, t.tile) - cheb(a, t.tile)).pop()
+    // The near side of the target, the shortest dash.
+    const land = freeAround(arena, t.tile, 1).filter(p => dashable(arena, r.tile, p)).sort((a, b) => cheb(b, r.tile) - cheb(a, r.tile)).pop()
       ?? (cheb(r.tile, t.tile) === 1 ? r.tile : null);
     if (!land) return;
     this.ready.slam = time + 6.5;
@@ -275,7 +278,11 @@ export class Fish implements Boss {
     const area = squareTiles(land, 1).filter(p => arena.world.isLand(p.x, p.y) && !arena.world.isWall(p.x, p.y));
     arena.telegraphs.add({ tiles: area, from: time, at: time + windup, color: DANGER, owner: r, onStrike: () => arena.strike(area, SLAM * this.ruinPower(r), r, 1) });
     this.later(r, windup - 0.09, () => {
-      if (land.x !== r.tile.x || land.y !== r.tile.y) { if (!arena.free(land.x, land.y)) return; arena.move(r, land, 0.09, true); }
+      if (land.x !== r.tile.x || land.y !== r.tile.y) {
+        // Its landing taken in the windup (a body stepped onto it): the dash fails, and the slam with it.
+        if (!arena.free(land.x, land.y)) { arena.telegraphs.cancel(r, arena.time); return; }
+        arena.move(r, land, 0.09, true);
+      }
       const ring = area.filter(p => p.x !== land.x || p.y !== land.y);
       arena.play(ruinSlam(arena.ctx, ring, ring.map(p => ({ ...p, offsetX: 0, offsetY: 0 }))));
       arena.shake(0.08);
@@ -297,8 +304,8 @@ export class Fish implements Boss {
     const time = arena.time;
     if (stun && time >= foe.stunImmuneUntil) {
       this.interrupt(arena, foe);
-      foe.stunnedUntil = time + 1;
-      foe.stunImmuneUntil = time + 4;
+      foe.stunnedUntil = time + STUN;
+      foe.stunImmuneUntil = time + STUN + STUN_IMMUNE;
     }
     // Hitting the pair draws Heart of Ruin's slam sooner.
     if (foe !== this.ruin) this.ready.slam = Math.min(this.ready.slam, time + 1.2);
