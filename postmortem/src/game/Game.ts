@@ -14,14 +14,14 @@ import { DeathScene } from './death';
 import {
   abilitiesFor, COOLDOWN_STEPS, ROUND, type Ability, type AbilityState, type AttackAbility, type DashAbility, type GroundAbility, type SelfAbility, type UnitAbility,
 } from './abilities';
-import { chirp, dashTrail, DASH_MOTION, IMPACT_SHAKE, MELEE_RAM, type Effect, type EffectContext, type Origin, type Point } from './effects';
-import { CAMP_ATTACKS, ruinSlam, shieldBubble, StunOrbit, type Caster } from './spells';
+import { chirp, dashTrail, DASH_MOTION, IMPACT_SHAKE, MELEE_RAM, voiced, type Effect, type EffectContext, type Origin, type Point } from './effects';
+import { CAMP_ATTACKS, ruinSlam, shieldBubble, StunOrbit, VOICES, voiceRate, type Caster } from './spells';
 import { HEALTH_BAR, HealthBar, settle, type Health } from './health';
 import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
 import { clipToLand, landTexture, type LandTexture } from './landsheet';
 import { liftBody } from './lift';
 import { FOOT_OFFSET, footSize, footTexture } from './fx/pixel';
-import { THEMES } from './themes';
+import { AUTUMN, BARREN, SLATE, SNOW, THEMES, type Theme } from './themes';
 import { createFx, parseFx, type FxFrame, type FxLayers, type FxModule, type FxUnit, type MoveKind } from './fx';
 import { generateWorld, Tile, type Entity, type Portal, type World } from './world';
 import { Iris } from './iris';
@@ -46,6 +46,7 @@ import { Tour } from './tour';
 import { Ward } from './ward';
 import { GLYPH, Tribute } from './tribute';
 import { DEV } from '../dev';
+import { sound } from '../audio/sound';
 import { fatal, onFatal, watchFrames } from '../fatal';
 import { keyName, keyOf, layoutReady } from '../keys';
 import { packBits, progress, savedFor, unpackBits } from './save';
@@ -60,7 +61,7 @@ const SIGHT_RADIUS = 7.5;
 const STEP_MS = 200, DIAGONAL_MS = STEP_MS * 1.3;
 /**
  * A hop's ms, the walk's one beat, straight or diagonal: a straight step's tile is crossed sooner than its hop, so the
- * bounce keeps the same tempo whichever way the body goes, and on a diagonal each hop is a tile.
+ * bounce and the footsteps keep the same tempo whichever way the body goes, and on a diagonal each hop is a tile.
  */
 const HOP_MS = DIAGONAL_MS;
 /**
@@ -94,6 +95,33 @@ const SLOW_ATTACKS: Record<string, { windup: number; line: boolean }> = {
 const SLEEP_PHASES = 2;
 /** The monsters as the death screen names them, and what it says they did, a different verb each death. */
 export const MONSTER_NAMES: Record<string, string> = { wolf: 'wolf', elk: 'elk', 'golem-sprite': 'golem', monolith: 'monolith' };
+/** Each monster's voice, as a pitch on the shared monster sounds: the wolf's highest, the monolith's lowest. */
+const MONSTER_PITCH: Record<string, number> = { wolf: 1.2, elk: 0.95, 'golem-sprite': 0.75, monolith: 0.62 };
+/** Each island's bed, by its theme (the heartland's meadow for any other). */
+const ISLAND_BEDS = new Map<Theme, string>([[SNOW, 'amb-snow'], [AUTUMN, 'amb-autumn'], [BARREN, 'amb-barren'], [SLATE, 'amb-slate']]);
+/**
+ * Each room's bed, by level name; minigames borrow the place they stand for. A room not named has none. The war room,
+ * workshop and Tactics Table share a fire; the lab and arcade a hum; the Combat Arena the coliseum's crowd, the garage
+ * the night outside.
+ */
+const ROOM_BEDS: Record<string, string> = {
+  coliseum: 'amb-coliseum', arena: 'amb-coliseum', museum: 'amb-museum', cave: 'amb-cave', mine: 'amb-cave',
+  warroom: 'amb-fire', workshop: 'amb-fire', tactics: 'amb-fire', lab: 'amb-hum', arcade: 'amb-hum', hall: 'amb-hall',
+  mechanic: 'amb-night', hedge: 'amb-meadow', dash: 'amb-barren', mirror: 'amb-ether',
+};
+/** Seconds a new island's theme must hold under the player before its bed takes over: seams speckle tile by tile. */
+const BED_HOLD = 1.2;
+/** Each bed's music: the island's by its theme, the cave's below ground, one set for the rooms. */
+const BED_MUSIC: Record<string, string> = {
+  'amb-meadow': 'music-meadow', 'amb-autumn': 'music-autumn', 'amb-snow': 'music-snow', 'amb-slate': 'music-snow',
+  'amb-barren': 'music-mesa', 'amb-cave': 'music-cave',
+};
+/** Rooms with no music: the coliseum and arena have their crowd, the garage its night. Nor is there any in a boss fight. */
+const NO_MUSIC = new Set(['coliseum', 'arena', 'mechanic']);
+/** A boss's sounds against the player's own: a little under them, so the player's casts lead. */
+const FOE_GAIN = 0.8;
+/** The gem and gold clusters' sound as struck (louder as one breaks). */
+const CLUSTER_SOUNDS: Record<string, string> = { 'gem-cluster': 'cluster-gem', 'gold-cluster': 'cluster-gold' };
 export const VERBS = ['killed', 'eviscerated', 'demolished', 'obliterated', 'flattened', 'pulverized', 'annihilated', 'vanquished', 'wrecked', 'destroyed'];
 /** A stun takes the target's next turn; its stars stay up a few of the cooldown's 0.75 s rounds, long enough to read. */
 const STUN_SECONDS = 2.25;
@@ -287,7 +315,7 @@ export class Game {
   /** A change of level under way: where to, and how far through the iris. */
   private travel: { to: () => Portal; t: number; switched: boolean } | null = null;
   /** A teleport under way: where to, seconds into its phase, whether it has landed yet, and its beams (one a body). */
-  private beaming: { to: () => Portal; t: number; switched: boolean; beams: Beam[] } | null = null;
+  private beaming: { to?: () => Portal; swap?: string; t: number; switched: boolean; beams: Beam[] } | null = null;
   /** Where the teleport to Fish lands: on the walk in from the spawn, just short of waking the crew. */
   private fishSpot: Point | null = null;
   /** Black, as every wipe goes into or out of a room, and a room's edges are black. */
@@ -409,7 +437,11 @@ export class Game {
   /** Marcella's reset: her next basic attack stuns. */
   private empowered = false;
   /** `owner`'s effects go when it does (a champion swapped out), but for a camp's attack at it (`incoming`): the new body takes that. */
-  private effects: { effect: Effect; t: number; onImpact?: () => void; owner?: Unit; source?: Unit; incoming?: boolean }[] = [];
+  /**
+   * Effects playing. `voice` is the caster's sprite, pitching the effect's shared sounds (`VOICES`); `foe`, that a boss
+   * cast it; `heard`, how far its sounds have played (1 cast, 2 landed).
+   */
+  private effects: { effect: Effect; t: number; onImpact?: () => void; owner?: Unit; source?: Unit; incoming?: boolean; voice?: string; foe?: boolean; heard?: number }[] = [];
   /** Units hit, with the game time the hit landed. */
   private hits = new Map<Unit, number>();
   /** The round of the last camp phase. */
@@ -477,7 +509,7 @@ export class Game {
   /** Gems given at the altar, all told; and the giving now playing, its gems counted as carried until they land. */
   private tributed = 0;
   private tribute: { anim: Tribute; altar: Unit } | null = null;
-  private gemFlights: { g: Graphics; from: Point; t: number; lift: number; to?: () => Point }[] = [];
+  private gemFlights: { g: Graphics; from: Point; t: number; lift: number; to?: () => Point; gold: boolean }[] = [];
 
   /** The showcase's loop over the heartland, which the camera follows in place of the player. */
   private tour: Tour | null = null;
@@ -827,12 +859,26 @@ export class Game {
   /** The player's sprite, which keys the ability table. */
   private get sprite() { return champion(this.champ)!.sprite; }
 
-  /** Swaps the player's body for another champion's, keeping its place, facing, breath and share of health. */
+  /**
+   * Swaps the player's body for another champion's, keeping its place, facing, breath and share of health. The
+   * player's own pick beams it: the old body out where it stands, the new one in (`updateBeaming`); a minigame's or a
+   * load's (`force`) swaps at once.
+   */
   setCharacter(name: string, force = false) {
     const c = champion(name);
     if (!c || !this.player || name === this.champ) return;
     // A minigame played as one champion keeps it.
     if (this.minigame?.champion && !force) return;
+    if (force) { this.swapBody(name, true); return; }
+    if (this.dead || this.busy) return;
+    this.queued = null;
+    this.beaming = { swap: name, t: 0, switched: false, beams: this.beams('out') };
+    this.sfx('champ-swap');
+  }
+
+  /** The swap itself, mid-beam for the player's own pick. */
+  private swapBody(name: string, force: boolean) {
+    const c = champion(name)!;
     // Mid-fight, the new kit's spells take on the old kit's cooldowns slot by slot (R-Click, Q, E), a slot the old
     // kit lacks its longest: otherwise a swap would be a fresh set of spells.
     const spells = (sprite: string) => abilitiesFor(sprite).filter(a => a.kind !== 'attack');
@@ -861,7 +907,8 @@ export class Game {
     if (shield) {
       Object.assign(this.health(p), { shield: shield.amount, shieldUntil: shield.until });
       const body: Caster = { frame: p.frame, get flip() { return Math.sign(p.sprite.scale.x) || 1; } };
-      this.effects.push({ effect: shieldBubble(shield.until - this.playClock)(this.effectContext, this.centre(p, true), body), t: 0, owner: p });
+      // The bubble carried over, not raised again: no sound until it pops.
+      this.effects.push({ effect: shieldBubble(shield.until - this.playClock)(this.effectContext, this.centre(p, true), body), t: 0, owner: p, voice: c.sprite, heard: 2 });
     }
   }
 
@@ -1252,7 +1299,7 @@ export class Game {
     // Not on auto-repeat, so holding the key that closed a dialogue doesn't reopen it.
     if ((k === 'e' || k === 'enter') && !e.repeat && !this.paused && !this.travel && this.prompt) {
       this.dismissMarker(this.prompt);
-      if (this.prompt.door) this.travelTo(this.roomEntry(this.prompt.door));
+      if (this.prompt.door) { if (!this.travel && !this.beaming && !this.dead) sound.play('door'); this.travelTo(this.roomEntry(this.prompt.door)); }
       else if (this.minigame?.descent && this.prompt.sprite === 'mine-ladder') this.mineDescend();
       else if (this.minigame?.descent && this.prompt.sprite === 'mine-altar') this.mineBank();
       else if (this.level === this.outdoor && this.strays?.owns(this.prompt)) this.strays.pet(this.prompt, this.playClock);
@@ -1419,6 +1466,15 @@ export class Game {
     }
     // Their camera shake too, which a room never sees.
     if (!outdoors) this.fxShake.x = this.fxShake.y = 0;
+    // The place's bed: the island's outdoors, the room's inside. The showcase is silent. Where the player is now, not
+    // at the frame's start: a door taken this frame has already switched the level (and its world).
+    const out = this.level === this.outdoor;
+    const bed = this.options.showcase ? null : this.bed(out, dt);
+    sound.ambience(bed);
+    // And its music, none in a fight with a boss; a little lower while monsters are awake.
+    sound.music(!bed || this.fighting || (!out && NO_MUSIC.has(this.level.name)) ? null : BED_MUSIC[bed] ?? (out ? 'music-meadow' : 'music-rooms'));
+    sound.combat(this.level.units.some(u => u.awake && !u.dead));
+    sound.update();
     // Last, once everything has moved.
     settleDepths();
   }
@@ -1533,6 +1589,7 @@ export class Game {
     // A minigame's ways out lead back to the arcade, asking first mid-run.
     if (this.minigame) { this.arcade.leave(); return; }
     const name = this.level.name;
+    if (!this.travel && !this.beaming && !this.dead) sound.play('door');
     this.travelTo(() => {
       if (exit.to) return exit.to;
       const door = this.outdoor.world.entities.find(e => e.door === name);
@@ -1557,6 +1614,7 @@ export class Game {
     // Out of view (at the war room's table, framed on it), there is nothing to watch go: it lands at once.
     const v = this.viewRect({ x0: 0, y0: 0, x1: 0, y1: 0 }), p = this.player, seen = p.x >= v.x0 + B && p.x <= v.x1 - B && p.y >= v.y0 + B && p.y <= v.y1 - 2 * B;
     this.beaming = { to: () => this.destination(id) ?? { level: 'outdoor', ...this.outdoor.world.start }, t: seen ? 0 : BEAM_OUT, switched: false, beams: this.beams('out') };
+    if (seen) this.sfx('teleport-out');
     return true;
   }
 
@@ -1651,17 +1709,22 @@ export class Game {
     for (const beam of b.beams) beam.clock += dt;
     if (!b.switched && b.t >= BEAM_OUT && !this.move && !this.partner?.move) {
       for (const beam of b.beams) beam.destroy();
-      const from = this.level;
-      if (from.boss?.started && !from.boss.defeated) this.resetBoss(from);
-      this.unseenFor = 0;
-      this.fightZoom = 1;
-      this.kick = 0;
-      this.switchLevel(b.to(), false);
-      // The beam's own ground shows at once; the rest of the sight eases open round it.
-      if (this.level.fog) this.fog.open(this.tile.x, this.tile.y, ARRIVAL_SIGHT);
+      // A champion swap beams back in where it stood, as the new champion, without the teleport's sounds.
+      if (b.swap) this.swapBody(b.swap, false);
+      else {
+        const from = this.level;
+        if (from.boss?.started && !from.boss.defeated) this.resetBoss(from);
+        this.unseenFor = 0;
+        this.fightZoom = 1;
+        this.kick = 0;
+        this.switchLevel(b.to!(), false);
+        // The beam's own ground shows at once; the rest of the sight eases open round it.
+        if (this.level.fog) this.fog.open(this.tile.x, this.tile.y, ARRIVAL_SIGHT);
+      }
       b.switched = true;
       b.t = 0;
       b.beams = this.beams('in');
+      if (!b.swap) this.sfx('teleport-in');
     }
     const t = b.switched ? Math.min(1, b.t / BEAM_IN) : Math.min(1, b.t / BEAM_OUT), bodies = this.champions();
     b.beams.forEach((beam, i) => { const u = bodies[i]; if (u) this.pose(u, beam.update(t)); });
@@ -1735,10 +1798,37 @@ export class Game {
     }
   }
 
+  /** Outdoors, the island whose bed plays, and one the player has stood on for `for` seconds that may take over. */
+  private bedIsland: { bed: string; next: string; for: number } | null = null;
+
+  /** The bed for where the player is: the room's, or the island's once its theme has held a moment. */
+  private bed(outdoors: boolean, dt: number): string | null {
+    if (!outdoors) { this.bedIsland = null; return ROOM_BEDS[this.level.name] ?? null; }
+    const here = ISLAND_BEDS.get(this.world.islandAt(this.tile.x, this.tile.y).theme) ?? 'amb-meadow';
+    const b = (this.bedIsland ??= { bed: here, next: here, for: 0 });
+    if (here !== b.next) { b.next = here; b.for = 0; }
+    b.for += dt;
+    if (b.next !== b.bed && b.for >= BED_HOLD) b.bed = b.next;
+    return b.bed;
+  }
+
+  /** The footstep for the ground under the player: by the island's theme outdoors, a floor in a room. */
+  private ground(): string {
+    if (this.level !== this.outdoor) return 'step-floor';
+    const t = this.world.islandAt(this.tile.x, this.tile.y).theme;
+    return t === SNOW ? 'step-snow' : t === BARREN || t === SLATE ? 'step-stone' : t === AUTUMN ? 'step-leaves' : 'step-grass';
+  }
+
+  /** A sound from a tile, placed against the player's. */
+  private sfx(event: string, at?: Point, o: { rate?: number; gain?: number } = {}) {
+    sound.play(event, { ...o, dx: at ? at.x - this.tile.x : 0, dy: at ? at.y - this.tile.y : 0 });
+  }
+
   private stepPlayer(dt: number) {
     const p = this.player;
-    // The hop's beat; one still in the air once the walk stops comes down in place.
+    // The hop's beat, with a footstep as each lands; one still in the air once the walk stops comes down in place.
     const landed = this.gait.update(dt, !!this.move && !this.move.dash);
+    if (landed) sound.play(this.ground());
     if (!this.move && (landed || this.gait.airborne)) this.hop(p, this.facing, this.gait.bounce);
     let spare = 0;
     if (this.move) {
@@ -1749,6 +1839,7 @@ export class Game {
         spare = (m.t - 1) * m.dur;
         this.move = null;
         if (this.level === this.outdoor) for (const fx of this.fx) fx.land?.({ x: p.x, y: p.y }, m.dash ? 'dash' : 'step');
+        if (m.dash) sound.play(this.ground(), { gain: 1.6, rate: 0.85 });
         this.minigame?.landed?.();
         this.updateFov();
         this.updatePrompt();
@@ -2226,11 +2317,12 @@ export class Game {
       crystal: () => ({ x: altar.sprite.position.x, y: altar.sprite.position.y - GLYPH * art }),
       foot: { x: altar.x, y: altar.y },
       landed: () => this.showGems(),
-      burst: () => { if (this.level === this.outdoor) this.kick = Math.max(this.kick, 0.12); },
+      burst: () => { if (this.level === this.outdoor) { this.kick = Math.max(this.kick, 0.12); this.sfx('tribute-burst', { x: altar.x / B - 0.5, y: altar.y / B - 0.5 }); } },
     }, gems);
     this.outdoor.sorted.addChild(anim.view);
     this.outdoor.shadows.addChild(anim.ground);
     this.tribute = { anim, altar };
+    this.sfx('tribute-give');
     this.updatePrompt();
   }
 
@@ -2305,7 +2397,7 @@ export class Game {
     this.callOff(u);
     const s = this.stuns.get(u);
     if (s) s.until = this.playClock + STUN_SECONDS;
-    else this.stuns.set(u, { orbit: new StunOrbit(this.effectContext), until: this.playClock + STUN_SECONDS });
+    else { this.stuns.set(u, { orbit: new StunOrbit(this.effectContext), until: this.playClock + STUN_SECONDS }); this.sfx('stun', u.entity); }
   }
 
   private updateStuns() {
@@ -2353,8 +2445,11 @@ export class Game {
     // As cast: a champion swapped in while it flies doesn't lend it its own.
     const damage = this.damage(ability.id), scale = this.gemScale(ability.id);
     this.effects.push({
-      effect: ability.effect(this.effectContext, this.centre(this.player), this.centre(target)), t: 0,
-      onImpact: () => { if (ability.damage) this.hit(target, damage, scale); if (ability.stun) this.stun(target); },
+      effect: ability.effect(this.effectContext, this.centre(this.player), this.centre(target)), t: 0, voice: this.sprite,
+      onImpact: () => {
+        if (ability.damage) this.hit(target, damage, scale);
+        if (ability.stun) this.stun(target);
+      },
     });
     return true;
   }
@@ -2367,7 +2462,7 @@ export class Game {
     this.empowered = false;
     const effect = ability.effect ? ability.effect(this.effectContext, this.centre(this.player), this.centre(target)) : this.ram(e);
     this.effects.push({
-      effect, t: 0,
+      effect, t: 0, voice: this.sprite,
       onImpact: () => {
         this.hit(target, damage);
         if (stun) this.stun(target);
@@ -2384,18 +2479,20 @@ export class Game {
   /** The visualiser's melee lunge for any body, from `from` (its tile) toward `to`. */
   private lunge(u: Unit, to: Point, from: Point = u.entity ?? this.tile): Effect {
     const c = MELEE_RAM, player = u === this.player, dx = (to.x - from.x) * B * c.distance, dy = (to.y - from.y) * B * c.distance;
+    // The blow lands with what the body strikes with.
+    const hit = VOICES[player ? this.sprite : u.entity?.sprite ?? '']?.melee ?? 'hit-punch';
     const place = (d: number) => {
       // A champion swapped mid-lunge is gone.
       if (player && u !== this.player) return;
       u.nudge = d ? { x: dx * d, y: dy * d } : undefined;
       this.positionUnit(u);
     };
-    return {
+    return voiced({
       impactMs: c.impactMs,
       durationMs: c.impactMs + c.returnMs,
       sample: ms => place(ms <= c.impactMs ? (Math.max(0, ms) / c.impactMs) ** 2 : (1 - Math.min(1, (ms - c.impactMs) / c.returnMs)) ** 3),
       dispose: () => place(0),
-    };
+    }, { hit, at: to });
   }
 
   private castSelf(ability: SelfAbility): boolean {
@@ -2412,6 +2509,7 @@ export class Game {
     const heal = ability.heal;
     this.effects.push({
       effect: ability.effect(this.effectContext, this.centre(caster, true), body), t: 0, owner: caster,
+      voice: ability.partner ? champion(this.champ)?.partner : this.sprite,
       onImpact: heal ? () => { const h = this.health(caster); h.hp = Math.min(1, h.hp + heal); } : undefined,
     });
     return true;
@@ -2432,8 +2530,12 @@ export class Game {
     this.hits.set(u, this.time);
     const breakable = !!this.minigame?.breakables;
     this.hurt(u, breakable ? 1 : this.mineDealt(u, damage) ?? (CAMP_HIT * scale) / (u.tough?.hp ?? 1));
+    // A cluster rings as it's struck, a gem one as crystal, a gold one as coin.
+    const cluster = CLUSTER_SOUNDS[u.entity!.sprite];
+    if (cluster) this.sfx(cluster, u.entity, { gain: u.health!.hp > 0 ? 1 : 1.4 });
     if (u.health!.hp > 0) return;
     if (MONSTERS.has(u.entity!.sprite) || CAMPS.has(u.entity!.sprite)) this.killed();
+    if (MONSTERS.has(u.entity!.sprite)) this.sfx('monster-death', u.entity, { rate: MONSTER_PITCH[u.entity!.sprite] });
     u.dead = { at: this.playClock, unseen: 0 };
     this.callOff(u);
     this.world.vacate(u.entity!);
@@ -2463,7 +2565,7 @@ export class Game {
       if (color === GEM_COLOR) g.rotation = Math.PI / 4;
       g.zIndex = 1e9;
       this.sorted.addChild(g);
-      this.gemFlights.push({ g, from: { x: from.x + (Math.random() - 0.5) * B * 0.6, y: from.y - B * 0.4 }, t: -k * 0.05 - Math.random() * 0.1, lift: 0.6 + Math.random() * 0.8, to });
+      this.gemFlights.push({ g, from: { x: from.x + (Math.random() - 0.5) * B * 0.6, y: from.y - B * 0.4 }, t: -k * 0.05 - Math.random() * 0.1, lift: 0.6 + Math.random() * 0.8, to, gold: color === GOLD_COLOR });
     });
     if (to) return;
     // Vesper Vale's passive: +33% gold.
@@ -2481,7 +2583,12 @@ export class Game {
       const t = clamp(f.t, 0, 1), e = t * t * (3 - 2 * t), to = f.to?.() ?? { x: this.player.x, y: this.player.y - B * 0.5 };
       f.g.visible = f.t > 0;
       f.g.position.set(lerp(f.from.x, to.x, e), lerp(f.from.y, to.y, e) - Math.sin(Math.PI * t) * B * f.lift);
-      if (f.t >= 1) { f.g.destroy(); this.gemFlights.splice(i, 1); }
+      if (f.t >= 1) {
+        // A bit reaching the player: a small tinkle or clink each, a spray of them a shimmer.
+        if (!f.to) this.sfx(f.gold ? 'loot-gold' : 'loot-gem');
+        f.g.destroy();
+        this.gemFlights.splice(i, 1);
+      }
     }
   }
 
@@ -2497,6 +2604,11 @@ export class Game {
     // Rounded, so eight eighths come to exactly none.
     h.hp = Math.max(floor, Math.round((h.hp - (amount - absorbed)) * 1e9) / 1e9);
     h.hitAt = this.playClock;
+  }
+
+  /** The thud of a blow on one of the player's bodies. */
+  private ouch(body: Unit) {
+    this.sfx('hurt', body === this.player ? undefined : this.partner?.tile);
   }
 
   /** Hurts the player by a fraction of its max health, for testing heals. */
@@ -2606,7 +2718,10 @@ export class Game {
   /** Damage or a stun to any camp wakes its group's sleeping monsters. */
   private wake(u: Unit) {
     if (this.level === this.outdoor && u.entity) this.strays?.disturb(u.entity, this.playClock);
-    for (const m of u.group ?? []) if (!m.dead && !m.awake && MONSTERS.has(m.entity!.sprite)) m.awake = { quiet: 0, fresh: true };
+    let woke: Unit | null = null;
+    for (const m of u.group ?? []) if (!m.dead && !m.awake && MONSTERS.has(m.entity!.sprite)) { m.awake = { quiet: 0, fresh: true }; woke ??= m; }
+    // One voice for the group, the first that woke.
+    if (woke) this.sfx('monster-wake', woke.entity, { rate: MONSTER_PITCH[woke.entity!.sprite] });
   }
 
   /**
@@ -2651,6 +2766,8 @@ export class Game {
         // On whichever body is there now: a champion swapped in mid-flight takes it, at its own health's share.
         const body = partner ? this.partner?.unit : this.player, now = partner ? champion(this.champ)?.partner : this.sprite;
         if (!body || !now) return;
+        this.sfx('monster-attack', u.entity, { rate: MONSTER_PITCH[u.entity!.sprite] });
+        this.ouch(body);
         const dealt = body === target ? damage : this.mineTaken(u, now) ?? (MONSTER_STATS[u.entity!.sprite].strength * (u.tough?.dmg ?? 1)) / BASE_HEALTH[now];
         this.hits.set(body, this.time);
         this.hurt(body, dealt);
@@ -2678,10 +2795,12 @@ export class Game {
       tiles, from: this.fightTime, at: this.fightTime + c.windup, color: DANGER, owner: u,
       onStrike: () => {
         if (this.dead || this.busy) return;
+        this.sfx('monster-slam', end, { rate: e.sprite === 'monolith' ? 0.8 : 1 });
         for (const t of this.targets()) {
           if (t.dashing || !onTiles(tiles, t.tile)) continue;
           const body = t.partner ? this.partner!.unit : this.player, name = t.partner ? champion(this.champ)!.partner! : this.sprite;
           this.hits.set(body, this.time);
+          this.ouch(body);
           this.hurt(body, this.mineTaken(u, name) ?? (MONSTER_STATS[e.sprite].strength * (u.tough?.dmg ?? 1)) / BASE_HEALTH[name]);
           this.thorns(body, u);
           this.kick = Math.max(this.kick, 0.05);
@@ -2723,6 +2842,7 @@ export class Game {
       return;
     }
     this.setPaused(true, 'death');
+    this.sfx('death');
     // Caught carrying them: they are gone.
     if (this.gems) { this.gems = 0; this.showGems(); }
     const c = champion(this.champ)!;
@@ -2765,6 +2885,7 @@ export class Game {
     this.updateFov(true);
     this.updatePrompt();
     this.setPaused(false, 'death');
+    this.sfx('respawn');
   }
 
   /** A fresh body for the player's champion (and its partner) where it stands: after a death. */
@@ -3094,7 +3215,7 @@ export class Game {
     const hit = this.units.filter(u => this.targetable(u, true) && tiles.some(t => t.x === u.entity!.x && t.y === u.entity!.y));
     const damage = this.damage(ability.id), scale = this.gemScale(ability.id);
     this.effects.push({
-      effect: ability.effect(this.effectContext, origin, tiles), t: 0,
+      effect: ability.effect(this.effectContext, origin, tiles), t: 0, voice: this.sprite,
       onImpact: () => {
         for (const u of hit) { this.hit(u, damage, scale); if (ability.stun) this.stun(u); }
         // The effects belong to the islands: a room's barrage leaves no ring, scorch or shake in them.
@@ -3153,7 +3274,7 @@ export class Game {
     this.follow(from.x, from.y, DASH_MOTION.durationMs, true);
     this.fxMove(p.x, p.y, this.move.tx, this.move.ty, 'dash');
     const feet = (t: Point) => ({ x: t.x, y: t.y + 0.22 });
-    this.effects.push({ effect: dashTrail(this.effectContext, p.frame, this.facing, feet(from), feet(best)), t: 0 });
+    this.effects.push({ effect: dashTrail(this.effectContext, p.frame, this.facing, feet(from), feet(best)), t: 0, voice: this.sprite });
     if (ability.slam) this.slam(best);
     return true;
   }
@@ -3171,7 +3292,7 @@ export class Game {
     }
     const damage = this.damage('dash');
     this.effects.push({
-      effect: ruinSlam(this.effectContext, tiles, targets), t: 0,
+      effect: ruinSlam(this.effectContext, tiles, targets), t: 0, voice: this.sprite,
       onImpact: () => { for (const u of hit) { this.hit(u, damage); this.stun(u); } },
     });
   }
@@ -3185,9 +3306,20 @@ export class Game {
       if (!this.paused) e.t += dt * 1000;
       e.effect.sample(e.t);
       if (this.paused) continue;
+      // Its sounds, heard as it starts (one started late, once it reaches its start) and as it lands.
+      if (!e.heard && e.t >= 0) { e.heard = 1; this.effectSound(e, 'cast'); }
+      if (e.heard === 1 && e.t >= e.effect.impactMs) { e.heard = 2; this.effectSound(e, 'hit'); }
       if (e.onImpact && e.t >= e.effect.impactMs) { e.onImpact(); e.onImpact = undefined; }
-      if (e.t >= e.effect.durationMs) { e.effect.dispose(); this.effects.splice(i, 1); }
+      if (e.t >= e.effect.durationMs) { this.effectSound(e, 'end'); e.effect.dispose(); this.effects.splice(i, 1); }
     }
+  }
+
+  /** One of an effect's sounds, where it is, pitched for its caster; a boss's a little under the player's own. */
+  private effectSound(e: (typeof this.effects)[number], which: 'cast' | 'hit' | 'end') {
+    const s = e.effect.sound, event = s?.[which];
+    if (!s || !event) return;
+    const at = which === 'cast' ? s.from ?? s.at : s.at ?? s.from;
+    this.sfx(event, at, { rate: (s.rate ?? 1) * voiceRate(e.voice, event), gain: e.foe ? FOE_GAIN : 1 });
   }
 
   /**
@@ -3287,6 +3419,8 @@ export class Game {
   private resetBoss(level: Level) {
     const boss = level.boss;
     if (!boss || boss.defeated) return;
+    // A channel's sound still running ends with the fight.
+    sound.stop('recall-start');
     boss.dispose(this.arenaFor(level));
     level.telegraphs.clear();
     for (const f of this.fading.filter(f => f.level === level)) this.dropFoe(f);
@@ -3322,6 +3456,7 @@ export class Game {
           if (this.keeping) progress.add('revealed', level.name);
           this.setPaused(true, 'reveal');
           this.callbacks.onReveal(boss.reveal);
+          this.sfx('reveal');
         }
       } else boss.update(arena, dt);
       // Out of sight of every body long enough, the fight is off; a boss that keeps up keeps it on.
@@ -3375,6 +3510,7 @@ export class Game {
         // A body gone strikes no more: its warnings still pending are called off.
         level.telegraphs.cancel(foe, game.fightTime);
         level.world.vacate(foe.entity);
+        if (foe.kind === 'boss' && game.level === level) game.sfx('body-fall', foe.tile, { gain: FOE_GAIN });
         if (u) game.fading.push({ u, level, at: game.time });
       },
       move: (foe, to, seconds, dash = false) => game.moveFoe(level, foe, to, seconds, dash),
@@ -3385,19 +3521,22 @@ export class Game {
         return any;
       },
       hurt: (t, damage, by) => game.hurtBody(t.partner ? game.partner!.unit : game.player, damage, by),
-      play: (effect, onImpact) => { if (game.level === level) game.effects.push({ effect, t: 0, onImpact }); else effect.dispose(); },
-      lunge: (foe, tile) => { const u = game.foeUnit(level, foe); if (u && game.level === level) game.effects.push({ effect: game.lunge(u, tile), t: 0, owner: u }); },
+      play: (effect, onImpact) => { if (game.level === level) game.effects.push({ effect, t: 0, onImpact, foe: true }); else effect.dispose(); },
+      lunge: (foe, tile) => { const u = game.foeUnit(level, foe); if (u && game.level === level) game.effects.push({ effect: game.lunge(u, tile), t: 0, owner: u, voice: foe.sprite, foe: true }); },
       bubble: (foe, seconds) => {
         const u = game.foeUnit(level, foe);
         if (!u || game.level !== level) return;
         const body: Caster = { frame: u.frame, get flip() { return Math.sign(u.sprite.scale.x) || 1; } };
-        game.effects.push({ effect: shieldBubble(seconds)(game.effectContext, game.centre(u, true), body), t: 0, owner: u });
+        game.effects.push({ effect: shieldBubble(seconds)(game.effectContext, game.centre(u, true), body), t: 0, owner: u, voice: foe.sprite, foe: true });
       },
       centre: foe => { const u = game.foeUnit(level, foe); return u ? game.centre(u, true) : { ...foe.tile, offsetX: 0, offsetY: 0.4 }; },
       targetCentre: t => game.centre(t.partner ? game.partner!.unit : game.player, true),
       free: (x, y) => level.world.walkable(x, y) && (level.room?.arena?.(x, y) ?? true) && !game.targets().some(t => t.tile.x === x && t.tile.y === y),
       crowd: kind => { const r = level.room; if (kind === 'roar' && r?.roar) r.roar(); else r?.cheer?.(); },
-      banner: (title, subtitle, victory) => game.callbacks.onBanner?.(title, subtitle, victory),
+      banner: (title, subtitle, victory) => {
+        if (victory && game.level === level) game.sfx('victory');
+        game.callbacks.onBanner?.(title, subtitle, victory);
+      },
       heal: amount => { for (const u of game.champions()) { const h = game.health(u); h.hp = Math.min(1, h.hp + amount); } },
       shake: amount => { game.kick = Math.max(game.kick, amount); },
       night: on => level.room?.night?.(on),
@@ -3411,6 +3550,8 @@ export class Game {
         const dest = !to ? undefined : to instanceof Foe ? () => { const u = game.foeUnit(level, to); return u ? { x: u.x, y: u.y - B * 0.5 } : at(to.tile); } : () => ({ x: at(to).x, y: at(to).y - B * 0.6 });
         game.flyLoot(at(from), gems, gold, dest);
       },
+      sound: (event, at) => { if (game.level === level) game.sfx(event, at, { gain: FOE_GAIN }); },
+      hush: event => sound.stop(event),
       hitFoe: (foe, damage, stun) => { const u = game.foeUnit(level, foe); if (u && !foe.dead) game.hitFoe(u, damage, stun, false); },
     };
     this.arenas.set(level, arena);
@@ -3456,6 +3597,7 @@ export class Game {
     if (this.dead || this.busy) return;
     const name = u === this.player ? this.sprite : champion(this.champ)!.partner!;
     this.hits.set(u, this.time);
+    this.ouch(u);
     this.hurt(u, (damage * BOSS_DAMAGE * 1000) / BASE_HEALTH[name]);
     this.kick = Math.max(this.kick, 0.03 + damage * 0.25);
     // Marcella is immune to stuns, as in the game; and as there, stuns don't stack: one landing while the champion is
@@ -3464,7 +3606,7 @@ export class Game {
       this.stunnedUntil = this.playClock + stun;
       const s = this.stuns.get(this.player);
       if (s) s.until = this.stunnedUntil;
-      else this.stuns.set(this.player, { orbit: new StunOrbit(this.effectContext), until: this.stunnedUntil });
+      else { this.stuns.set(this.player, { orbit: new StunOrbit(this.effectContext), until: this.stunnedUntil }); this.sfx('stun'); }
     }
     // Ren's passive: a blow on him deals 0.2x his Focus back to the body that struck, even as he falls (not a blow
     // no body struck: a falling rock).
@@ -3499,7 +3641,7 @@ export class Game {
     if (f.stunnedUntil > was && f.stunnedUntil > this.fightTime) {
       const until = f.stunnedUntil, s = this.stuns.get(u);
       if (s) s.until = until;
-      else this.stuns.set(u, { orbit: new StunOrbit(this.effectContext), until });
+      else { this.stuns.set(u, { orbit: new StunOrbit(this.effectContext), until }); this.sfx('stun', f.tile); }
     }
   }
 
@@ -3515,7 +3657,7 @@ export class Game {
     if (seconds <= 0) { foe.motion = null; u.x = tx; u.y = ty; this.placeUnit(u, 0); return; }
     foe.motion = { from: { x: u.x, y: u.y }, to: { x: tx, y: ty }, t0: foe.stepFrom(this.fightTime), dur: seconds, dash, hop: dash ? 0 : 0.16 };
     if (dash && level === this.level)
-      this.effects.push({ effect: dashTrail(this.effectContext, u.frame, foe.facing, { x: from.x, y: from.y + 0.22 }, { x: to.x, y: to.y + 0.22 }), t: 0 });
+      this.effects.push({ effect: dashTrail(this.effectContext, u.frame, foe.facing, { x: from.x, y: from.y + 0.22 }, { x: to.x, y: to.y + 0.22 }), t: 0, voice: foe.sprite, foe: true });
   }
 
   /**
@@ -3683,6 +3825,7 @@ export class Game {
   /** Sends the ward off to its spot by the museum; play waits while it shows what it sees. */
   private launchWard() {
     this.ward!.launch(this.time);
+    this.sfx('ward-launch');
     if (this.keeping) progress.set('ward', true);
     this.setPaused(true, 'ward');
     this.updatePrompt();

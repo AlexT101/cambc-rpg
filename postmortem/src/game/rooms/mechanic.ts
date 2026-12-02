@@ -18,6 +18,7 @@ import { garageHouse } from './garagehouse';
 import type { RoomContext, RoomScene } from './index';
 import { fireTexture, Night, type FireLight } from './night';
 import { packTextures } from '../sheet';
+import { sound } from '../../audio/sound';
 import { flatPiece, type Piece } from './studio-props';
 
 /**
@@ -630,7 +631,7 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
     },
     talked(e: Entity) {
       // Read about, the engine turns over and runs a moment.
-      if (e.sprite === 'engine') runAt = ctx.time();
+      if (e.sprite === 'engine') { runAt = ctx.time(); sound.play('engine-run'); }
     },
     update({ dt, time, player }) {
       reread(player.x, player.y);

@@ -130,6 +130,10 @@ export interface Arena {
    * broke), or to a body or a tile, for show (a cluster mined by the boss, a tribute).
    */
   loot(from: Point, gems: number, gold: number, to?: Foe | Point): void;
+  /** A sound of the fight's own (`sound.ts`'s event), from a tile or the player's place: a recall, a rock falling. */
+  sound(event: string, at?: Point): void;
+  /** Cuts an event's sounds short, faded: a channel broken off. */
+  hush(event: string): void;
   /** A blow on a foe from its own side's surroundings (falling rock): as the player's would land, stun and all. */
   hitFoe(foe: Foe, damage: number, stun: boolean): void;
 }

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import App, { ErrorScreen, NoWebGL } from './App';
 import { installCursor } from './cursor';
 import { NO_WEBGL } from './ui';
+import { DEV } from './dev';
 // The UI's fonts, served from the site rather than Google's: only the weights the UI uses, each split by script so a
 // page loads only the scripts it shows.
 import '@fontsource/silkscreen/400.css';
@@ -13,6 +14,8 @@ import './styles.css';
 import './fx.css';
 
 installCursor();
+// The sound audition panel, in dev only, and only while some event is unsettled.
+if (DEV && new URLSearchParams(location.search).get('sfx') === 'lab') void import('./audio/lab').then(m => m.mountLab());
 // No StrictMode: its double-mounted effects would start two Pixi applications.
 // A render's throw that no boundary catches takes App's whole tree down: the one React error play can't go on from.
 createRoot(document.getElementById('root')!, {

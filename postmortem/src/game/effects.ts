@@ -9,8 +9,22 @@ import { mover } from './zorder';
 export interface Point { x: number; y: number }
 export interface Origin extends Point { offsetX: number; offsetY: number }
 
-/** An animation sampled at a time in ms; `impactMs` is when its hits land. */
-export interface Effect { durationMs: number; impactMs: number; sample(ms: number): void; dispose(): void }
+/** An animation sampled at a time in ms; `impactMs` is when its hits land; `sound`, what it sounds like. */
+export interface Effect { durationMs: number; impactMs: number; sample(ms: number): void; dispose(): void; sound?: EffectSound }
+
+/**
+ * An effect's sounds (`src/audio/sound.ts`'s events), played by whoever plays the effect, so the player's casts and a
+ * boss's sound alike: `cast` as it starts, from `from`; `hit` as it lands (`impactMs`), on `at`; `end` as it runs out
+ * (a shield's bubble popping). Points are tiles, read when the sound plays, so a live origin is heard where it is then.
+ */
+export interface EffectSound { cast?: string; hit?: string; end?: string; from?: Point; at?: Point; rate?: number }
+
+/** Tags an effect with its sounds. */
+export const voiced = <E extends Effect>(effect: E, sound: EffectSound): E => Object.assign(effect, { sound });
+
+/** The middle of an area's tiles: where its landing is heard. */
+export const middle = (tiles: Point[]): Point | undefined =>
+  tiles.length ? { x: tiles.reduce((s, t) => s + t.x, 0) / tiles.length, y: tiles.reduce((s, t) => s + t.y, 0) / tiles.length } : undefined;
 
 export interface EffectContext { atlases: Atlases; layer: Container; visible(p: Point): boolean }
 
@@ -108,7 +122,7 @@ export function prismBarrage(ctx: EffectContext, origin: Origin, targets: Point[
       trails.push({ fx, start: ms, xOffset: fx.xOffset, yOffset: fx.yOffset, drift: sym() * t.drift, fall: t.fall * (0.7 + rand() * 0.6) });
     }
   }
-  return {
+  return voiced({
     impactMs: c.flightMs,
     durationMs: Math.max(c.flightMs + c.rubbleMs, ...trails.map(s => s.start + t.lifetimeMs)),
     sample(ms) {
@@ -127,7 +141,7 @@ export function prismBarrage(ctx: EffectContext, origin: Origin, targets: Point[
       }
     },
     dispose() { for (const f of [...flights, ...trails]) f.fx.sprite.destroy(); },
-  };
+  }, { cast: 'prism-barrage-cast', hit: 'prism-barrage-hit', from: origin, at: middle(targets) });
 }
 
 /** The visualiser's dash afterimages (`Fi`): copies of the dasher's frame, laid along the path as it passes. */
@@ -140,7 +154,7 @@ export function dashTrail(ctx: EffectContext, frame: Frame, flip: number, from: 
     fx.y = from.y + ((to.y - from.y) * i) / n;
     return { fx, start: (i / n) * c.durationMs };
   });
-  return {
+  return voiced({
     impactMs: 0,
     durationMs: c.durationMs + c.trailLifetimeMs,
     sample(ms) {
@@ -153,7 +167,7 @@ export function dashTrail(ctx: EffectContext, frame: Frame, flip: number, from: 
       }
     },
     dispose() { for (const g of ghosts) g.fx.sprite.destroy(); },
-  };
+  }, { cast: 'dash', from });
 }
 
 /** The visualiser's `Ks`: a decaying chirp from startHz to endHz over `duration` seconds, peaking at `amplitude`. */

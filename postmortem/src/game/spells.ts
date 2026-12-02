@@ -2,7 +2,7 @@ import { Sprite, Texture } from 'pixi.js';
 import type { Frame } from './atlas';
 import { contentBounds, contentReach } from './breath';
 import { B } from './foliage';
-import { chirp, DASH_MOTION, Fx, PRISM_BARRAGE, type Effect, type EffectContext, type Origin, type Point } from './effects';
+import { chirp, DASH_MOTION, Fx, middle, PRISM_BARRAGE, voiced, type Effect, type EffectContext, type EffectSound, type Origin, type Point } from './effects';
 
 // Ports of the visualiser's other spell animations (its `championAnimations` and `actionAnimation`), in effects.ts's
 // units. Its world stretches y by 1.25 against our square tiles; that factor is dropped here, as in prismBarrage.
@@ -657,6 +657,22 @@ function lightning(ctx: EffectContext, c: LightningConfig, from: Origin, to: Ori
 
 // ------------------------------------------------------------------ spells
 
+/**
+ * Each champion's voice on the sounds its kit shares with others (Slash, Attack Reset, Dash, Shield, Heal): a pitch, so
+ * one sound serves several without their sounding alike, the heavy ones lowest; and its melee blow's sound by what it
+ * strikes with (a ranged champion's shot carries its own). Its spells' own sounds are tagged on their effects below.
+ */
+export const VOICES: Record<string, { rate: number; melee?: string }> = {
+  prism: { rate: 1.05 }, stella: { rate: 1.1 }, tavi: { rate: 1.05 }, willow: { rate: 1.12 }, xayah: { rate: 1.08 }, cassi: { rate: 1.1 },
+  // Marcella's great sword, Vendetta's knives; Ren's fists and Ryth's gauntlets; Varg's and Heart of Ruin's claws, Issac's small ones.
+  marcella: { rate: 0.95, melee: 'hit-blade' }, vendetta: { rate: 1.12, melee: 'hit-blade' },
+  ren: { rate: 1.05, melee: 'hit-punch' }, ryth: { rate: 0.9, melee: 'hit-punch' },
+  varg: { rate: 0.85, melee: 'hit-claw' }, 'heart-of-ruin-sprite': { rate: 0.75, melee: 'hit-claw' }, issac: { rate: 1.25, melee: 'hit-claw' },
+};
+/** The sounds a champion's voice pitches: those its kit shares; a spell's own sound plays as cut. */
+const SHARED = new Set(['slash', 'attack-reset', 'dash', 'heal', 'shield-up', 'shield-pop', 'hit-blade', 'hit-punch', 'hit-claw']);
+export const voiceRate = (sprite: string | undefined, event: string) => (sprite && SHARED.has(event) ? VOICES[sprite]?.rate ?? 1 : 1);
+
 export type UnitEffect = (ctx: EffectContext, origin: Origin, target: Origin) => Effect;
 /** The caster's frame and which way it faces now (-1 or 1), for effects drawn around its body. */
 export interface Caster { frame: Frame; readonly flip: number }
@@ -666,24 +682,28 @@ export type SelfEffect = (ctx: EffectContext, centre: Origin, caster: Caster) =>
 const shot = (name: string, c: FlightConfig, faceTravel: boolean, withBurst: boolean, rows = 4): UnitEffect => (ctx, origin, target) =>
   projectiles(ctx, { ...withTrail(ctx, name, rows), scale: 1.4, flights: flights(origin, target, c), faceTravel, burst: withBurst ? IMPACT_EXPLOSION : undefined });
 
+/** A unit spell with its sounds, heard from the caster as cast and on the target as it lands. */
+const voice = (f: UnitEffect, s: Omit<EffectSound, 'from' | 'at'>): UnitEffect => (ctx, origin, target) => voiced(f(ctx, origin, target), { ...s, from: origin, at: target });
+
 /** Cassi's damage spell: seven blue blasts curling in on the target. */
-export const cassiBlueBlast = shot('cassi-blue-blast', CASSI_BLUE, true, true);
+export const cassiBlueBlast = voice(shot('cassi-blue-blast', CASSI_BLUE, true, true), { cast: 'cassi-blue-blast', hit: 'cassi-blue-hit' });
 /** Cassi's stun: three waves weaving toward the target. */
-export const cassiStunWave = shot('cassi-stun-wave', CASSI_STUN_WAVE, false, true, 3);
+export const cassiStunWave = voice(shot('cassi-stun-wave', CASSI_STUN_WAVE, false, true, 3), { cast: 'cassi-stun-wave' });
 /** Tavi's stun: a sleep arrow lobbed onto the target. */
-export const taviSleepArrow = shot('tavi-sleep-arrow', TAVI_SLEEP_ARROW, true, false);
+export const taviSleepArrow = voice(shot('tavi-sleep-arrow', TAVI_SLEEP_ARROW, true, false), { cast: 'bow-shot', hit: 'sleep-arrow-hit' });
 
 // The visualiser's ranged basic attacks; melee ones lunge (effects.ts's MELEE_RAM).
-export const stellarStars = shot('stellar-star', STELLAR_STARS, false, true);
-export const cassiPurpleBlast = shot('cassi-purple-blast', CASSI_PURPLE, true, true);
-export const taviArrow = shot('tavi-arrow', TAVI_ARROW, true, false);
-export const vesperFeather = shot('vesper-vale-feather', VESPER_FEATHER, true, false);
-export const willowWisps = shot('willow-gold-wisp', WILLOW_WISPS, false, true);
+// Each fires its own shot and lands with a hit shared by kind (`rate` sets one apart from another).
+export const stellarStars = voice(shot('stellar-star', STELLAR_STARS, false, true), { cast: 'stellar-stars', hit: 'hit-magic' });
+export const cassiPurpleBlast = voice(shot('cassi-purple-blast', CASSI_PURPLE, true, true), { cast: 'cassi-blast', hit: 'hit-magic', rate: 0.85 });
+export const taviArrow = voice(shot('tavi-arrow', TAVI_ARROW, true, false), { cast: 'bow-shot', hit: 'hit-arrow' });
+export const vesperFeather = voice(shot('vesper-vale-feather', VESPER_FEATHER, true, false), { cast: 'vesper-feather', hit: 'hit-arrow', rate: 1.15 });
+export const willowWisps = voice(shot('willow-gold-wisp', WILLOW_WISPS, false, true), { cast: 'willow-wisps', hit: 'hit-magic', rate: 1.15 });
 /** Prism's: a bolt of lightning, then crystal sparks falling from the target. */
-export const prismBolt: UnitEffect = (ctx, origin, target) => {
+export const prismBolt: UnitEffect = voice((ctx, origin, target) => {
   const bolt = lightning(ctx, PRISM_LIGHTNING, origin, target);
   return combine([bolt, burst(ctx, PRISM_SPARKS, withTrail(ctx, 'prism-crystal-barrage').trail.sprites, target, bolt.impactMs)], bolt.impactMs);
-};
+}, { hit: 'prism-bolt' });
 
 /** The golem's rock: one throw, slow off the hand and fast at the end. */
 const golemRock: UnitEffect = (ctx, origin, target) => {
@@ -715,12 +735,12 @@ const beamSpell = (c: BeamConfig, sparks: string): UnitEffect => (ctx, origin, t
   burst(ctx, BEAM_EXPLOSION, withTrail(ctx, sparks).trail.sprites, target, 0),
 ], 0);
 /** Prism's stun. */
-export const prismBeam = beamSpell(PRISM_BEAM, 'prism-crystal-barrage');
+export const prismBeam = voice(beamSpell(PRISM_BEAM, 'prism-crystal-barrage'), { cast: 'prism-beam', hit: 'prism-beam-hit' });
 /** Stellar's damage spell. */
-export const stellarBeam = beamSpell(STELLAR_BEAM, 'stellar-star');
+export const stellarBeam = voice(beamSpell(STELLAR_BEAM, 'stellar-star'), { cast: 'stellar-beam' });
 
 /** The visualiser's `castSlash` (`Wo`), Marcella's and Ren's unit spells: a crescent swept from the caster to the target. */
-export const castSlash: UnitEffect = (ctx, origin, target) => {
+export const castSlash: UnitEffect = voice((ctx, origin, target) => {
   const c = SPELL_SLASH, sweep = Math.max(1, c.sweepMs), delay = Math.max(0, c.trailDelayMs), decay = Math.max(1, c.decayMs);
   const shape = slashShape(c, Math.max(1, Math.round(artLength(origin, target)))), strip = new Strip(ctx, shape, shape.span, true);
   return {
@@ -732,30 +752,30 @@ export const castSlash: UnitEffect = (ctx, origin, target) => {
     },
     dispose: () => strip.destroy(),
   };
-};
+}, { cast: 'slash' });
 
 /** Ryth's stun: a beam down out of the sky onto every tile of the area, throwing up rubble. */
 export function rythSkyBeams(ctx: EffectContext, _origin: Origin, tiles: Point[]): Effect {
   const c = RYTH_SKY_BEAMS, s = seed();
   const beams = tiles.map((t, i) => beam(ctx, c, { ...t, offsetX: 0, offsetY: c.height }, { ...t, offsetX: 0, offsetY: 0 }, s ^ Math.imul(i + 1, 83492791)));
   const impact = beams[0]?.impactMs ?? 0;
-  return combine([...beams, rubble(ctx, c.rubble, rubbleFrames(ctx), tiles, impact)], impact);
+  return voiced(combine([...beams, rubble(ctx, c.rubble, rubbleFrames(ctx), tiles, impact)], impact), { hit: 'sky-beams', at: middle(tiles) });
 }
 
 /** Stellar's ground spell: asteroids raining slantwise onto the area. */
-export function stellarShower(ctx: EffectContext, _origin: Origin, tiles: Point[]): Effect {
+export function stellarShower(ctx: EffectContext, origin: Origin, tiles: Point[]): Effect {
   const b = PRISM_BARRAGE;
-  return projectiles(ctx, {
+  return voiced(projectiles(ctx, {
     ...withTrail(ctx, 'stellar-asteroid'), scale: 1.4, flights: showerFlights(tiles, STELLAR_SHOWER), faceTravel: true,
     rubble: { sprites: rubbleFrames(ctx), count: b.rubblePerImpact, durationMs: b.rubbleMs, spread: b.rubbleSpread, height: b.rubbleHeight },
-  });
+  }), { cast: 'stellar-shower', hit: 'stellar-shower-hit', from: origin, at: middle(tiles) });
 }
 
 /** The visualiser's `resetFists`, every attack reset: two fists bumping over the champion. */
 export const resetFists: SelfEffect = (ctx, centre) => {
   const c = RESET_FISTS, bump = c.appearMs + c.bumpMs, hold = bump + c.holdMs;
   const fists = [0, 1].map(i => Object.assign(new Fx(ctx.layer, ctx.atlases.sprite('effects', 'fists', 0, i), c.scale), { front: true }));
-  return {
+  return voiced({
     impactMs: bump,
     durationMs: hold + c.fadeMs,
     sample(ms) {
@@ -769,12 +789,14 @@ export const resetFists: SelfEffect = (ctx, centre) => {
       }
     },
     dispose() { for (const fx of fists) fx.sprite.destroy(); },
-  };
+  }, { hit: 'attack-reset', at: centre });
 };
 
 /** The visualiser's heal (`Os`, its `supportMissiles`): motes looping out and homing in on the champion. */
-export const healMotes: SelfEffect = (ctx, centre) =>
-  projectiles(ctx, { ...withTrail(ctx, 'heal'), scale: 1.4, flights: flights(centre, centre, CASSI_BLUE), faceTravel: false, burst: IMPACT_EXPLOSION });
+export const healMotes: SelfEffect = (ctx, centre) => voiced(
+  projectiles(ctx, { ...withTrail(ctx, 'heal'), scale: 1.4, flights: flights(centre, centre, CASSI_BLUE), faceTravel: false, burst: IMPACT_EXPLOSION }),
+  { cast: 'heal', from: centre },
+);
 
 /**
  * A shield's bubble, ours (the visualiser shows shields only on the health bar): it fades in swelling out to the body's
@@ -842,7 +864,7 @@ export const shieldBubble = (seconds: number): SelfEffect => (ctx, centre, caste
     // In front of the caster, whose feet are at y + tall / 2, and behind the row below.
     s.zIndex = y + (tall / 2) * ART + B * 0.3;
   };
-  return {
+  return voiced({
     impactMs: 0,
     durationMs: total,
     sample(ms) {
@@ -855,7 +877,7 @@ export const shieldBubble = (seconds: number): SelfEffect => (ctx, centre, caste
       put(ripple, 1 + (c.rippleTo - 1) * (1 - (1 - r) ** 2), ms < c.rippleDelayMs ? 0 : 0.7 * (1 - r) ** 2, shown, x, y);
     },
     dispose() { bubble.destroy(); ripple.destroy(); },
-  };
+  }, { cast: 'shield-up', end: 'shield-pop', from: centre, at: centre });
 };
 
 /**
@@ -876,7 +898,7 @@ export function ruinSlam(ctx: EffectContext, tiles: Point[], targets: Origin[]):
   const debris = tiles.flatMap((_, n) => shuffle(spikes.slice(n * 4, n * 4 + 4).map(s => ({ x: s.fx.x, y: s.fx.y }))).slice(0, c.rubble.cornersPerTile));
   const thrown = rubble(ctx, c.rubble, rubbleFrames(ctx), debris, land);
   const bolts = tiles.map((t, n) => lightning(ctx, RUIN_BOLT, { ...t, offsetX: 0, offsetY: RUIN_BOLT.skyHeight }, targets[n]));
-  return {
+  return voiced({
     impactMs: land,
     durationMs: Math.max(land + c.fadeMs, thrown.durationMs, land + RUIN_BOLT.fadeMs),
     sample(ms) {
@@ -894,7 +916,7 @@ export function ruinSlam(ctx: EffectContext, tiles: Point[], targets: Origin[]):
       for (const b of bolts) b.dispose();
       for (const s of spikes) s.fx.sprite.destroy();
     },
-  };
+  }, { hit: 'ruin-slam', at: middle(tiles) });
 }
 
 /**

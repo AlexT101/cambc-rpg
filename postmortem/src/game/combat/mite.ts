@@ -319,11 +319,11 @@ export class Mite implements Boss {
       if (stepToward(arena, m.tile, p, 1)) at = p;
     }
     at ??= pickOne(spots);
-    if (at) this.gold = arena.spawn('gold-cluster', at, 1, 'prop');
+    if (at) { this.gold = arena.spawn('gold-cluster', at, 1, 'prop'); arena.sound('gold-appear', at); }
   }
 
   private takeGold(arena: Arena) {
-    if (this.gold) arena.remove(this.gold);
+    if (this.gold) { arena.sound('gold-taken', this.gold.tile); arena.remove(this.gold); }
     this.gold = null;
     this.greed = Math.min(GREED_MAX, this.greed + 1);
     this.mite.tint = [0xffffff, 0xfff0c8, 0xffe3a0, 0xffd27a][this.greed];
@@ -347,10 +347,12 @@ export class Mite implements Boss {
     if (foe === this.crew) { if (this.state !== 'won') this.crewHit(arena, foe, stun); return; }
     if (foe !== this.mite || this.state === 'down' || this.state === 'won') return;
     const m = this.mite;
-    if (m.hp <= 0) { this.knockout(arena); return; }
+    // Knocked out mid-recall: the channel's sound goes with it.
+    if (m.hp <= 0) { if (this.state === 'recall') arena.hush('recall-start'); this.knockout(arena); return; }
     if (this.state === 'recall') {
       // Damage cancels a recall, as in the game; a stun with it lands as any would.
       m.channel = null;
+      arena.hush('recall-start');
       this.state = 'fight';
       arena.crowd('cheer');
     }
@@ -388,6 +390,7 @@ export class Mite implements Boss {
     this.later(1.0, () => {
       this.state = 'recall';
       m.channel = { from: arena.time, until: arena.time + RECALL, color: 0xffffff };
+      arena.sound('recall-start', m.tile);
     }, time);
   }
 
@@ -397,6 +400,7 @@ export class Mite implements Boss {
     m.channel = null;
     const spot = arena.free(this.home.x, this.home.y) ? this.home : pickOne(freeAround(arena, this.home, 2));
     if (spot) arena.place(m, spot);
+    arena.sound('recall-end', m.tile);
     m.hp = 1;
     this.state = 'fight';
     this.busyUntil = arena.time + 0.8;

@@ -107,6 +107,7 @@ Code paths below are under `src/game/`, except `App.tsx`, `ui.ts`, `arena-ui.tsx
 | `?fx=...` | Effects (see [Effects](#effects)). |
 | `?ui=1.5` | UI scale. |
 | `?save=0`, `?save=1` | Progress not kept and not read; kept under automation, which otherwise keeps none (see [Progress](#progress)). |
+| `?sfx=lab`, `?sfx=on` | The sound audition panel, while any event is unsettled; sound under automation, which otherwise has none (see [Sound](#sound)). |
 
 All but `?fx=` and `?ui=` are dev features: `DEV` in `src/dev.ts` turns them on together with the F and P keys and `window.game`. It follows Vite's mode (on in the dev server, off in `npm run build`), so a release build drops them with nothing to strip by hand; set it to `true` or `false` to override.
 
@@ -265,7 +266,7 @@ Each room's file names the files that paint it; its header comment describes it.
 
 | Key | Does |
 | --- | --- |
-| WASD | Walk: a tile per 200 ms, a diagonal per 260 ms; the hop keeps one 260 ms beat either way, so a straight walk glides a little ahead of its hops. |
+| WASD | Walk: a tile per 200 ms, a diagonal per 260 ms; the hop (and its footstep) keeps one 260 ms beat either way, so a straight walk glides a little ahead of its hops. |
 | Click | Basic attack. |
 | R-Click, Q, E | The champion's kit. |
 | E, Enter | Talk to an NPC, read an exhibit or go through a door in reach (this takes E over Issac's Reset); at the war room's table, step up to it. |
@@ -426,6 +427,20 @@ Code: `fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and `?fx=` fla
 | `frames` | Pixel-art UI panels. |
 | `title` | Opening card. Opt-in. |
 
+## Sound
+
+Code: `src/audio/sound.ts` (the player, the mix, the music, each event's level in `MIX`), `scripts/sfx.mjs` (the cuts), `Game.ts` (`sfx`, `ground`, `MONSTER_PITCH`, the beds' and music's tables, `updateEffects`'s effect sounds), `effects.ts` and `spells.ts` (each effect's `sound`, `VOICES`), the bosses through `Arena.sound`, `arcade.ts` (a minigame's result) and `App.tsx` (the menu's sounds, a dialogue line's, the Sound and Music buttons). The review sheet, every event with its pick, backups, sources and licences, is [SOUNDS.md](SOUNDS.md).
+
+- **Not retro:** recorded and designed sounds, no chiptune, though the art is pixel art; Kenney's NES jingles are left out.
+- **Sources:** cut from Kenney's packs, OpenGameArt and Freesound (CC0), one Pixabay sound, the Sonniss GDC bundles and CC0 music, collected outside the repo (`D:/cambc-sfx`, or `SFX_SRC`; every download's page and licence in its `SOURCES.md`), by `node scripts/sfx.mjs [PREFIX,PREFIX...]` into `src/audio/sfx/`, imported so Vite hashes them. `scripts/sonniss/` indexes the bundles' zips and takes files from them. Sonniss allows them in a finished game without credit but not redistributed as sound effects: ship only the excerpts the game plays, so before release, drop the other candidates from `sfx.mjs` and rerun it. [SOUNDS.md](SOUNDS.md) says how to add a sound and what the sounds should be.
+- **Cuts:** a one-shot trimmed in `sfx.mjs` (`dur`) rings on past its cut until its source dies away (`ring`, up to its own length again) and fades over its last 30%, so nothing stops mid-note; `hard: true` keeps a cut where it is (Barrage's whoosh ending on its crash, the recall's channel, a take of a file of several), and `fade` sets a fade-out by hand.
+- **Levelling:** `sfx.mjs` levels every file alike by loudness (EBU R128): a one-shot's loudest 400 ms at -14 LUFS, a bed's whole at -26, music's at -24, true peaks under -1 dBTP. Levels in the mix are then `MIX`'s alone, on a ladder under the biggest impacts (Barrage's crash, the Heart of Ruin's slam, Stellar's shower, Ryth's beams): spells about 5 dB under, basic attacks and monsters about 10, steps and UI 12 to 18, music about 20, beds 22 to 25.
+- **Mix:** five buses (`sfx`, `small` for what comes often, `amb`, `music`, `ui`) into a master with headroom and a limiter. The biggest impacts (`duck`) dip the beds 8 dB, the music 5 and the small sounds 3 for a moment. Beds are high-passed at 130 Hz and shelved and dipped from 3.5 kHz, where insects and birds sing, so they never lead. A sound far off is duller as well as quieter, and past 18 tiles isn't played; one event twice within 40 ms is halved, several at once share their level, and past 24 voices the small sounds drop.
+- **Champions:** an effect carries its own sounds (cast, hit as it lands, end), so the player's kit and a boss's play alike, a boss's a little under. A champion's voice pitches only the sounds its kit shares (`VOICES`).
+- **Beds and music:** a bed by island theme outdoors (switching once a new theme has held 1.2 s) and by room inside. Music by island or room, streamed and crossfaded, a track left and come back to resuming where it was, resting 40 to 75 s between plays; none in the coliseum, arena, garage or a boss fight, and a little lower while monsters are awake.
+- **Audition:** every pick was chosen by ear and is settled (`SETTLED` in `sound.ts`, which overrides a pick a browser kept). `?sfx=lab` (dev) shows a panel of the unsettled events' candidates, and nothing while there are none: take an event out of `SETTLED` to audition it again. A pick plays at once (cutting off the one before) and is kept in the browser; Solo silences the game while you listen; Copy Picks gives the JSON for `PICKS`. `node scripts/sounds-md.mjs` rewrites SOUNDS.md's tables.
+- **Muting:** Escape's Sound button mutes all of it, its Music button the music alone, each kept in the browser; muted, nothing is fetched. Under automation there's no sound, but for `?sfx=on` in dev.
+
 ## Development notes
 
 - Everything the postmortem work writes stays inside `D:/cambc-autumn`, never in `../`, `/tmp`, `%TEMP%` or the home folder: worktrees go under `.claude/worktrees/`, screenshots under `postmortem/.shots/`, and other scratch files under `postmortem/.tmp/` (all gitignored). For a tool that writes to the system temp folder, point `TMP`, `TEMP` and `TMPDIR` at `postmortem/.tmp/`.
@@ -450,6 +465,12 @@ Known, not yet done. Strike an item off when it lands; add one when a change lea
 - Glints add and destroy a sprite every few seconds per source in view, rebuilding the level. Switching glints off altogether changed work at 4x throttle by less than the noise, and a render group per source costs more draws than it saves (above), so they stay. (The outdoor level's ~15 rebuilds a second standing idle were the brain in a vat's bubbles, sparks and frames, now a render group of its own, as each room's particle layers are.)
 - A fighter's night lift (`lift.ts`) is drawn in its own batch, by a batcher whose shader is Pixi's batch shader with the lift after it, only while the body and all over it are untinted at full alpha; while it is tinted (a hit's flash, a boss's tint) or fading (hidden, dying), it is still a filter, one small offscreen pass apiece, as the filter's texture rounds a tinted colour into 8 bits as the GPU does (a Radeon under ANGLE rounds 0.5–0.6 of a step down), which no shader can match on every GPU. Each switch between the two rebuilds the room's draw order, twice a hit.
 - The birds' layer still clips to the coast by a stencil while a flock flies (a few seconds every 16–30 s); a sprite shader reading the land's texture, as `landsheet.ts` does, would clip it without one.
+
+**Sound** (details in [SOUNDS.md](SOUNDS.md)):
+
+- Before release, drop the unpicked candidates from `sfx.mjs` and rerun it (32 MB of the folder's 42), the Sonniss ones above all: Sonniss's licence doesn't allow redistributing its sounds as sound effects, and every file in the folder ships in the build.
+- Safari may not play Ogg Opus: switch the container to WebM (one codec, the same files' size) or add an AAC set, then check on an iPhone and a Mac.
+- No purr for the cat, no bird or insect spots over the beds, no sounds for most room interactions (the lab's machine and the garage's engine have theirs) or the Combat Arena's replays.
 
 **Checks:**
 

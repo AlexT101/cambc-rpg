@@ -34,6 +34,8 @@ const BOLT = 0.05, BARRAGE = 0.07, BEAM = 0.08, SLAM = 0.13, RUIN_HIT = 0.055, R
 /** A falling rock on one of their own, in game units. */
 const ROCK_FOE = 60;
 /** Seconds. Mining a cluster takes a capture's hold, paid 6 rounds after it starts in the game. */
+/** Seconds between the blows of Prism's pick as she mines. */
+const PICK = 0.75;
 const STEP = 0.3, MINE = 6 * 0.75, REGROW = 30, GOLD_REGROW = 30, STUN = 1, STUN_IMMUNE = 4;
 /** Seconds: a spell's cooldown, 8 rounds, as Marcella's slash and reset have in the game. */
 const SPELL_CD = 8 * 0.75;
@@ -74,7 +76,7 @@ export class BattleCats implements Boss {
   private nextStep = new Map<Foe, number>();
   private ready = { bolt: 0, barrage: 0, beam: 0, slam: 0, shield: 0, slash: 0, reset: 0 };
   private bag = 0;
-  private mining: { vein: BattleCats['veins'][number] } | null = null;
+  private mining: { vein: BattleCats['veins'][number]; pick: number } | null = null;
   private retreated = { prism: false };
   /** Until when Prism, low, is walking back to her escort instead of fighting. */
   private fleeUntil = 0;
@@ -194,6 +196,8 @@ export class BattleCats implements Boss {
       // she turns on it (a hold isn't a channel: a capturer still fights).
       if (!v.foe || v.foe.dead || arena.targets().some(t => cheb(t.tile, v.tile) <= CONTEST)) { this.mining = null; p.channel = null; }
       else {
+        // Her pick, a blow each beat of the channel.
+        if (time >= this.mining.pick) { arena.sound('mine-pick', v.tile); this.mining.pick = time + PICK; }
         if (time >= p.channel!.until) {
           p.channel = null;
           this.mining = null;
@@ -214,7 +218,7 @@ export class BattleCats implements Boss {
     const v = !pressed ? this.pickVein(arena) : null;
     if (v) {
       if (cheb(p.tile, v.tile) <= 1) {
-        this.mining = { vein: v };
+        this.mining = { vein: v, pick: time };
         p.channel = { from: time, until: time + MINE, color: 0xff8ae6 };
         return;
       }
@@ -374,6 +378,7 @@ export class BattleCats implements Boss {
     if (this.ruin.hp < 0.5 && !picked.some(q => cheb(q, aim) === 0)) picked.push(aim);
     arena.shake(0.05);
     this.cave.quake(0.6);
+    arena.sound('cave-rumble', land);
     picked.forEach((p, k) => this.rock(arena, p, STUN + 0.55 + k * 0.22, time));
   }
 
@@ -383,6 +388,7 @@ export class BattleCats implements Boss {
     arena.telegraphs.add({
       tiles: [tile], from: time, at: time + seconds, color: DANGER, owner: this.roof,
       onStrike: () => {
+        arena.sound('rock-fall', tile);
         // No one struck it: Ren's passive has no one to answer.
         arena.strike([tile], ROCK, this.ruin, 0, false);
         for (const f of [this.prism, this.marcella]) if (!f.dead && cheb(f.tile, tile) === 0) arena.hitFoe(f, ROCK_FOE, true);
@@ -546,6 +552,7 @@ export class BattleCats implements Boss {
     // Heart of Ruin brings the roof down as it falls.
     if (who === 'ruin') {
       this.cave.quake(1);
+      arena.sound('cave-rumble', foe.tile);
       const t = this.nearest(arena, foe.tile, foe);
       const spots = freeAround(arena, foe.tile, 5).filter(p => cheb(p, foe.tile) >= 2 && (!t || cheb(p, t.tile) >= 1));
       for (let k = 0; k < 5 && spots.length; k++) this.rock(arena, spots.splice(Math.floor(Math.random() * spots.length), 1)[0], 1.2 + k * 0.25, arena.time);

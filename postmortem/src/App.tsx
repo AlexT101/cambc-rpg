@@ -15,6 +15,7 @@ import { ICON_SIZE, TOUCH_ONLY, UI_SCALE } from './ui';
 import { keyName, keyOf } from './keys';
 import { progress } from './game/save';
 import { FATAL_ROOT, fatalKeys } from './fatal';
+import { sound } from './audio/sound';
 
 /** Splash art per speaker: where the face sits in the 1920x1080 image (fractions) and how far to zoom. */
 const PORTRAITS: Record<string, { src: string; x: number; y: number; zoom: number }> = {
@@ -27,6 +28,8 @@ const PORTRAITS: Record<string, { src: string; x: number; y: number; zoom: numbe
   Vendetta: { src: splashArt('vendetta'), x: 0.53, y: 0.26, zoom: 3 },
 };
 const PORTRAIT_SIZE = 112 * UI_SCALE;
+/** The characters who talk (not signs, plaques or statues): their dialogue opens with its own sound. */
+const SPEAKERS = new Set(['Tavi', 'Willow', 'Stellar', 'Ryth', 'Vendetta']);
 
 function Portrait({ src, x, y, zoom }: (typeof PORTRAITS)[string]) {
   const h = PORTRAIT_SIZE * zoom, w = (h * 16) / 9;
@@ -253,6 +256,8 @@ function Dialogue({ entity, onClose }: { entity: Entity; onClose: () => void }) 
   const lines = entity.lines ?? [];
   const { shown, done, finish } = useTypewriter(lines[index] ?? '');
   const portrait = PORTRAITS[entity.label ?? ''];
+  // Each line as it starts: the first page's sound as the dialogue opens (a character's own), another for each page after.
+  useEffect(() => { sound.play(index > 0 ? 'talk' : SPEAKERS.has(entity.label ?? '') ? 'talk-open-champ' : 'talk-open'); }, [index, entity]);
 
   useEffect(() => {
     const advance = () => {
@@ -430,14 +435,18 @@ function Credits({ onClose, embedded = false }: { onClose: () => void; embedded?
   );
 }
 
-/** The menu's buttons, in order; Fullscreen only where the page may go full screen. */
-type MenuItem = 'resume' | 'controls' | 'fullscreen' | 'credits' | 'clear';
-const MENU: MenuItem[] = ['resume', 'controls', ...(document.fullscreenEnabled ? ['fullscreen' as const] : []), 'credits', 'clear'];
-function menuLabel(item: MenuItem, fullscreen: boolean) {
+/** The menu's buttons, in order; Fullscreen only where the page may go full screen, Sound and Music only where there is sound. */
+type MenuItem = 'resume' | 'controls' | 'fullscreen' | 'sound' | 'music' | 'credits' | 'clear';
+const MENU: MenuItem[] = [
+  'resume', 'controls', ...(document.fullscreenEnabled ? ['fullscreen' as const] : []), ...(sound.enabled ? ['sound' as const, 'music' as const] : []), 'credits', 'clear',
+];
+function menuLabel(item: MenuItem, fullscreen: boolean, muted: boolean, musicMuted: boolean) {
   switch (item) {
     case 'resume': return 'Resume';
     case 'controls': return 'Controls';
     case 'fullscreen': return fullscreen ? 'Exit Fullscreen' : 'Fullscreen';
+    case 'sound': return muted ? 'Sound: Off' : 'Sound: On';
+    case 'music': return musicMuted ? 'Music: Off' : 'Music: On';
     case 'credits': return 'Credits';
     case 'clear': return 'Clear Progress';
   }
@@ -529,11 +538,22 @@ function PauseMenu({ onClose }: { onClose: () => void }) {
   const [clearFocus, setClearFocus] = useState(0);
   const pressed = useRef(new Set<string>());
   const fullscreen = useFullscreen();
+  const [muted, setMuted] = useState(sound.muted);
+  const [musicMuted, setMusicMuted] = useState(sound.musicMuted);
   const back = useCallback(() => setView('menu'), []);
+  // A page opened from the menu (Controls, Credits, Clear Progress) sounds as the menu does, and so does going back.
+  const shown = useRef(view);
+  useEffect(() => {
+    if (view === shown.current) return;
+    sound.play(view === 'menu' ? 'menu-close' : 'menu-open');
+    shown.current = view;
+  }, [view]);
   const choose = useCallback((i: number) => {
     const item = MENU[i];
     if (item === 'resume') onClose();
     else if (item === 'fullscreen') toggleFullscreen();
+    else if (item === 'sound') { sound.setMuted(!sound.muted); setMuted(sound.muted); }
+    else if (item === 'music') { sound.setMusicMuted(!sound.musicMuted); setMusicMuted(sound.musicMuted); }
     else if (item === 'clear') { setClearFocus(0); setView('clear'); }
     else setView(item);
   }, [onClose]);
@@ -596,7 +616,7 @@ function PauseMenu({ onClose }: { onClose: () => void }) {
             <div className="pause-list">
               {MENU.map((item, i) => (
                 <button key={item} className={`tp-item${i === focus ? ' focused' : ''}`} onMouseEnter={() => setFocus(i)} onClick={() => choose(i)}>
-                  {menuLabel(item, fullscreen)}
+                  {menuLabel(item, fullscreen, muted, musicMuted)}
                 </button>
               ))}
             </div>
@@ -878,7 +898,7 @@ export default function App() {
       onStatus: setStatus,
       onPrompt: setPrompt,
       onInteract: e => {
-        if (e.credits) { g.setPaused(true, 'credits'); setCredits(true); }
+        if (e.credits) { g.setPaused(true, 'credits'); setCredits(true); sound.play('menu-open'); }
         else { g.setPaused(true, 'dialogue'); setTalking(e); }
       },
       onAbilities: setAbilities,
@@ -909,6 +929,7 @@ export default function App() {
       if (e.repeat || menu || talking || tested || credits || choosing || placing || reveal || status || title || death || cutscene || game.current?.changingLevel || game.current?.canChooseChampion === false) return;
       game.current?.setPaused(true, 'champions');
       setChoosing(true);
+      sound.play('menu-open');
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
@@ -925,6 +946,7 @@ export default function App() {
       if (g.inMinigame) { g.leaveMinigame(); return; }
       g.setPaused(true, 'teleport');
       setPlacing(true);
+      sound.play('menu-open');
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
@@ -940,6 +962,7 @@ export default function App() {
       e.stopPropagation();
       g.setPaused(true, 'menu');
       setMenu(true);
+      sound.play('menu-open');
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
@@ -950,12 +973,12 @@ export default function App() {
     game.current?.setPaused(false, 'dialogue');
     if (talking) game.current?.talked(talking);
   };
-  const closeCredits = useCallback(() => { setCredits(false); game.current?.setPaused(false, 'credits'); }, []);
+  const closeCredits = useCallback(() => { setCredits(false); game.current?.setPaused(false, 'credits'); sound.play('menu-close'); }, []);
   const closeTested = useCallback(() => { setTested(null); game.current?.setPaused(false, 'lab'); game.current?.dismissed(); }, []);
-  const closePause = useCallback(() => { setMenu(false); game.current?.setPaused(false, 'menu'); }, []);
-  const closeMenu = () => { setChoosing(false); game.current?.setPaused(false, 'champions'); };
+  const closePause = useCallback(() => { setMenu(false); game.current?.setPaused(false, 'menu'); sound.play('menu-close'); }, []);
+  const closeMenu = () => { setChoosing(false); game.current?.setPaused(false, 'champions'); sound.play('menu-close'); };
   const pick = (name: string) => { game.current?.setCharacter(name); closeMenu(); };
-  const closePlaces = useCallback(() => { setPlacing(false); game.current?.setPaused(false, 'teleport'); }, []);
+  const closePlaces = useCallback(() => { setPlacing(false); game.current?.setPaused(false, 'teleport'); sound.play('menu-close'); }, []);
   // The menu goes at once and the beam starts that frame.
   const place = useCallback((id: string) => { closePlaces(); game.current?.teleport(id); }, [closePlaces]);
   const retry = useCallback(() => { setDeath(null); game.current?.respawn(); }, []);

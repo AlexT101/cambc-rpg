@@ -4,6 +4,7 @@ import { GAMES, gameInfo } from './games';
 import { overlay, type OverlaySpec } from './hud';
 import type { ArcadeApi } from './types';
 import { progress } from '../save';
+import { sound } from '../../audio/sound';
 
 /** Seconds between a win and its overlay. */
 const WIN_BEAT = 1.2;
@@ -129,6 +130,7 @@ export class Arcade {
     fail: (text, detail) => {
       if (!this.current || this.state === 'failed') return;
       this.state = 'failed';
+      sound.play('game-lose');
       const exit = () => this.host.exit(this.returnSpot());
       this.show({
         kicker: this.kicker(this.current), title: text, fail: true, lines: detail ? [detail] : [],
@@ -141,6 +143,7 @@ export class Arcade {
       if (!this.current || this.state !== 'playing') return;
       const id = this.current, n = this.level, epoch = this.epoch;
       this.state = 'won';
+      sound.play('game-win');
       const set = this.won.get(id) ?? new Set<number>();
       set.add(n);
       this.won.set(id, set);

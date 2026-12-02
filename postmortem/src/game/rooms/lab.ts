@@ -16,6 +16,7 @@ import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type 
 import { labHouse } from './labhouse';
 import { middle, placeX } from './props';
 import { packTextures } from '../sheet';
+import { sound } from '../../audio/sound';
 
 /**
  * The lab: a cellar where our bot's changes were tried. Benches of glassware line its north wall under shelves of
@@ -485,6 +486,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
     run = { at: ctx.time(), change, pass: succeeded(change), shown: false, banged: false, puffed: false };
     settleAt = -1;
     leverFrom = leverAt;
+    sound.play('lab-run');
   };
 
   const scene: RoomScene = {
@@ -673,6 +675,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
       // The end of a run: a clean flash and a breath of steam for a success; a bang, sparks and black smoke for a dud.
       if (run && !run.banged && u >= (pass ? 1.55 : 1.2)) {
         run.banged = true;
+        sound.play(pass ? 'lab-pass' : 'lab-fail');
         const fx = MX0 + MACHINE.flue.x, fy = MY0 + MACHINE.flue.y - 2;
         if (pass) puff(fx, fy, 3, 'white');
         else {
