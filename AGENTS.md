@@ -9,7 +9,7 @@ Always read `cambc-rules.yaml` if you haven't already. Your next message should 
 
 The engine is cambc 5.0.1.
 
-This repo is the private `cambc-rpg` (remote `origin`), worked on `main`. Its root commit squashes the history of the public `cambc-autumn` up to the end of the competition. That repo is no longer a remote, and nothing here goes to it.
+This repo is the private `cambc-rpg` (remote `origin`), worked on `main`. The live postmortem site deploys from `prod`. Its root commit squashes the history of the public `cambc-autumn` up to the end of the competition. That repo is no longer a remote, and nothing here goes to it.
 
 ## The postmortem
 

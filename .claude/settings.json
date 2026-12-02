@@ -79,7 +79,7 @@
       "**Repository visibility**: assume private unless the remote host and repo name indicate otherwise, or a visibility check in the transcript shows public",
       "**Internal sharing / snippet hosting**: None configured \u2014 treat public paste/gist services as outside the trust boundary",
       "**Secrets management**: None configured",
-      "**Default / protected branches**: `main`",
+      "**Default / protected branches**: `main`; `prod` deploys the live postmortem site, so push to it only to release",
       "**CI/CD deploy targets**: None configured",
       "**Network posture**: None configured",
       "**Source control**: this repo, with one remote, `origin` (https://github.com/AlexT101/cambc-rpg, private). The public https://github.com/AlexT101/cambc-autumn is no longer a remote",
