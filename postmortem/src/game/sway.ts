@@ -14,8 +14,13 @@ import {
  * else ever has one, so it draws as before. Without WebGL2 (float textures in the vertex shader) no blade gets an id.
  */
 
-/** The texture unit the blades' parameters are bound to: past the batch's own (up to 16). */
-const UNIT = 16;
+/**
+ * The texture unit the blades' parameters are bound to: the first past every batch's own, which take units 0 to the
+ * renderer's batchable count less one. That count is 16 on some GPUs and 32 on others (most desktop NVIDIA and AMD
+ * cards, SwiftShader): a fixed 16 was taken by any batch of more than 16 textures there, and every blade then read
+ * zeros, leaning about the world's top edge so the gusts slid whole fields of grass hundreds of pixels sideways.
+ */
+const unitOf = (renderer: Renderer) => renderer.limits.maxBatchableTextures;
 /** Blades a texture row, two texels each. */
 const ROW = 1024;
 /** Ids start past the field's 0 (as is) and 1 (round to pixels). */
@@ -51,7 +56,8 @@ const swayBit = {
 
 const uniforms = new UniformGroup({
   uSway: { value: new Float32Array(4), type: 'vec4<f32>' },
-  uBlades: { value: UNIT, type: 'i32' },
+  // Set to the unit (`unitOf`) when the blades' texture is made.
+  uBlades: { value: 0, type: 'i32' },
 });
 
 const shaders = new Map<number, Shader>();
@@ -90,6 +96,7 @@ export class SwayTexture {
   private data: Float32Array;
   /** The phases' epoch, in game seconds: they are stored as of then, so the shader's arithmetic stays small. */
   private epoch = -Infinity;
+  private unit: number;
 
   constructor(private renderer: Renderer, private blades: SwayParams[]) {
     const rows = Math.ceil(blades.length / ROW);
@@ -103,6 +110,7 @@ export class SwayTexture {
       scaleMode: 'nearest', autoGenerateMipmaps: false,
     });
     this.texture = new Texture({ source: this.source });
+    this.unit = uniforms.uniforms.uBlades = unitOf(renderer);
     enabled = true;
     renderer.runners.contextChange.add(this);
     uniforms.uniforms.uSway[2] = 1 / (ROW * 2);
@@ -110,11 +118,13 @@ export class SwayTexture {
   }
 
   /**
-   * A context back from being lost: Pixi binds an empty texture to units 0-15 and forgets their textures, but not ours,
-   * which it would then take to be bound still and skip binding again, leaving the blades reading nothing.
+   * A context back from being lost: Pixi binds an empty texture to units 0-15 and forgets their textures, but not ours
+   * past them, which it would then take to be bound still and skip binding again, leaving the blades reading nothing.
    */
   contextChange() {
-    (this.renderer as unknown as { texture: { _boundTextures: unknown[] } }).texture._boundTextures[UNIT] = null;
+    (this.renderer as unknown as { texture: { _boundTextures: unknown[] } }).texture._boundTextures[this.unit] = null;
+    // Pixi's limits are read again before this (its systems' runners first), in case the context came back on another GPU.
+    this.unit = uniforms.uniforms.uBlades = unitOf(this.renderer);
   }
 
   /** With the game: Pixi's own shader draws every batch again. */
@@ -124,12 +134,12 @@ export class SwayTexture {
     this.texture.destroy(true);
   }
 
-  /** Whether this renderer can: WebGL2, with a vertex texture unit to spare, not rounding to pixels. */
+  /** Whether this renderer can: WebGL2, with a vertex texture unit and a unit past the batch's to spare, not rounding to pixels. */
   static supported(renderer: Renderer) {
     const gl = (renderer as { gl?: WebGL2RenderingContext }).gl;
     // Rounding every sprite to pixels would set the field's low bit on every id.
     return !renderer.roundPixels && typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext
-      && gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) > 0 && gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) > UNIT;
+      && gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) > 0 && gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) > unitOf(renderer);
   }
 
   /** Each frame before drawing: the time, and the texture on its unit. */
@@ -148,7 +158,7 @@ export class SwayTexture {
     u[1] = time - this.epoch;
     uniforms.update();
     const r = this.renderer as WebGLRenderer;
-    r.texture.bind(this.texture, UNIT);
+    r.texture.bind(this.texture, this.unit);
     // Left active, the unit would take whatever Pixi uploads next (it uploads on the active unit), in our texture's place.
     (r.texture as unknown as { _activateLocation(n: number): void })._activateLocation(0);
     // A batch syncs its shader's uniforms only the first time it binds it: the time goes in here.
