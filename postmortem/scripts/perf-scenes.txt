@@ -19,6 +19,7 @@ lab|?room=lab|w:900;shot;d:600
 arena|?room=arena|w:900;shot;a:600
 workshop|?room=workshop|w:700;shot;a:600
 hall|?room=hall|w:900;shot;d:600
+arcade|?at=101,70|w:300;shot;run:1500;shot;d:500
 brainvat|?at=95,90|d:500;shot;w:500
 garagedoor|?at=184,114|a:500;shot;d:500
 mechanic|?room=mechanic|w:900;shot;a:600

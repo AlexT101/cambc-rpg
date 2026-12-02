@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArenaPanelView } from './arena-ui';
 import { TitleCard, markTitleSeen, titleSeen } from './fx-ui';
 import { rng } from './game/noise';
@@ -180,7 +180,7 @@ function TeleportMenu({ onPick, onClose }: { onPick: (id: string) => void; onClo
  * What the champion carries sits over the bar's right end. `arrive` pops it all in as the champion menu's cards
  * pop, once, when it comes back from away or from a cutscene (the ward's flight).
  */
-function Abilities({ abilities, gems, gold, arrive, onArrived }: {
+const Abilities = memo(function Abilities({ abilities, gems, gold, arrive, onArrived }: {
   abilities: AbilityState[]; gems: number; gold: number; arrive: boolean; onArrived: () => void;
 }) {
   const { src, cell, columns, rows } = ABILITY_ATLAS, k = ICON_SIZE / cell;
@@ -216,13 +216,13 @@ function Abilities({ abilities, gems, gold, arrive, onArrived }: {
       </div>
     </div>
   );
-}
+});
 
 /** The gem and gold clusters' sprites in the characters atlas (117x1032): 43x42 frames, rows 9 and 10. */
 const PURSE_ICONS = { gems: 516, gold: 558 };
 
 /** What the champion carries, boxed as the abilities are: each bumps as it grows, and shows once earned. */
-function Purse({ gems, gold }: { gems: number; gold: number }) {
+const Purse = memo(function Purse({ gems, gold }: { gems: number; gold: number }) {
   const k = ICON_SIZE / 42;
   const item = (kind: keyof typeof PURSE_ICONS, n: number) => n > 0 && (
     <div key={`${kind}${n}`} className={`purse-item ${kind}`}>
@@ -233,7 +233,7 @@ function Purse({ gems, gold }: { gems: number; gold: number }) {
     </div>
   );
   return <div className="purse">{item('gems', gems)}{item('gold', gold)}</div>;
-}
+});
 
 function useTypewriter(text: string, speed = 28) {
   // Keyed by the text, so a new line starts from nothing on its first render.
@@ -717,7 +717,7 @@ function RevealCard({ reveal, onDone }: { reveal: Reveal; onDone: () => void }) 
 }
 
 /** The boss's bar across the top: its name, the lives it has left as diamonds, any Greed stacks as gold ones, a bag under it. */
-function BossBarView({ bar }: { bar: BossBar }) {
+const BossBarView = memo(function BossBarView({ bar }: { bar: BossBar }) {
   const [trail, setTrail] = useState(bar.hp);
   useEffect(() => {
     // The damage trail drains after the health, as the visualiser's bars do.
@@ -744,7 +744,7 @@ function BossBarView({ bar }: { bar: BossBar }) {
       )}
     </div>
   );
-}
+});
 
 /** A moment in a fight, written large for a few seconds: a scoreline and what it meant. */
 function Banner({ title, subtitle, victory }: { title: string; subtitle?: string; victory?: boolean }) {

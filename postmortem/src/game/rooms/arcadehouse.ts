@@ -3,6 +3,7 @@ import { B } from '../foliage';
 import { glowTexture } from '../fx/pixel';
 import { valueNoise } from '../noise';
 import { Raster } from '../pixelart';
+import { packTextures } from '../sheet';
 import type { Entity } from '../world';
 import { GROUND_SHADOW } from './amphitheatre';
 import { CHROME, CYAN, INDIGO, LILAC, PANEL, PINK, WALL, YELLOW } from './arcade-art';
@@ -505,10 +506,9 @@ function sprite(t: Texture, ax: number, ay: number): Sprite {
 export function arcadeHouse(e: Entity): { body: Container; shadow: Container; update(time: number): void } {
   if (!houseArt) {
     const h = paintArcadeHouse();
-    houseArt = {
-      body: h.body.texture(), shadow: h.shadow.texture(), bulbs: h.bulbs.map(b => b.texture()),
-      signOff: h.signOff.texture(), letterOff: h.letterOff.texture(), glow: glowTexture(12, 12, 3, 1.8), art: h,
-    };
+    // The body and the layers lit and dark over it on one sheet, so they batch together.
+    const [body, signOff, letterOff, ...bulbs] = packTextures([h.body, h.signOff, h.letterOff, ...h.bulbs].map(r => r.texture()));
+    houseArt = { body, shadow: h.shadow.texture(), bulbs, signOff, letterOff, glow: glowTexture(12, 12, 3, 1.8), art: h };
   }
   const a = houseArt, h = a.art, K = B / ARCADE_HOUSE.P, body = new Container(), shadow = new Container();
   body.addChild(sprite(a.body, 0, ARCADE_HOUSE.oy));
@@ -531,19 +531,25 @@ export function arcadeHouse(e: Entity): { body: Container; shadow: Container; up
   body.position.set(e.x * B, e.y * B);
   shadow.position.set(e.x * B, e.y * B);
   body.zIndex = (e.y + (e.h ?? 1)) * B - 1;
+  let lit = -1;
   return {
     body, shadow,
     update(time) {
       // The temple's middle column stutters as inside, a few seconds apart; the D drops out more rarely.
       const stutter = valueNoise(time * 0.45, 5, 77) > 0.8 && Math.sin(time * 41) <= 0.1;
       const flicker = valueNoise(time * 0.3, 9, 81) > 0.82 && Math.floor(time * 13) % 3 !== 0;
-      signOff.visible = stutter;
-      letterOff.visible = flicker;
+      // Hidden by alpha, not visible: a visible toggle rebuilds the outdoor level's draw order, grass and all. (Pixi's
+      // alpha setter ignores a value it already has.)
+      signOff.alpha = stutter ? 1 : 0;
+      letterOff.alpha = flicker ? 1 : 0;
       const hum = 0.03 * valueNoise(time * 19, 4, 65);
       for (const { g, n } of glows) g.alpha = n.alpha * (n.kind === 'letter' && flicker ? 0.75 : n.kind === 'sign' && stutter ? 0.85 : 1) + hum;
       // The bulbs chase, a step every third of a second.
       const k = Math.floor(time * 3) % 2;
-      bulbs.forEach((b, i) => { b.visible = i === k; });
+      if (k !== lit) {
+        lit = k;
+        for (let i = 0; i < bulbs.length; i++) bulbs[i].alpha = i === k ? 1 : 0;
+      }
       for (const { g, sp } of spills) g.alpha = sp.alpha + hum;
     },
   };

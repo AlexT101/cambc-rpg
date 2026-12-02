@@ -213,3 +213,30 @@ proto.removeChild = function (this: Z, ...a: Container[]) {
   for (const ch of a as Z[]) if (ch._zTrue !== undefined) unlag(ch, false);
   return removeChild.apply(this, a);
 } as typeof proto.removeChild;
+
+/**
+ * Takes every child of `parent` that is in `gone` out of it in one pass, leaving the rest in their order, as
+ * `removeChild` of each would: that searches and splices the children once per child, which on the outdoor layer's
+ * thousands adds up. The bookkeeping is Pixi 8.23's `removeChild`'s for each child (and the patch's above), its events
+ * given the indices of removing them first to last.
+ */
+export function removeMany(parent: Container, gone: Set<Container>) {
+  for (const ch of gone as Set<Z>) if (ch._zTrue !== undefined) unlag(ch, false);
+  const c = parent.children, out: Container[] = [], at: number[] = [];
+  let n = 0;
+  for (let i = 0; i < c.length; i++) {
+    if (gone.has(c[i])) { out.push(c[i]); at.push(i - out.length + 1); }
+    else c[n++] = c[i];
+  }
+  if (!out.length) return;
+  c.length = n;
+  const group = parent.renderGroup || parent.parentRenderGroup;
+  (parent as unknown as { _didViewChangeTick: number })._didViewChangeTick += out.length;
+  out.forEach((ch, j) => {
+    group?.removeChild(ch);
+    ch.parentRenderLayer?.detach(ch);
+    ch.parent = null;
+    parent.emit('childRemoved', ch, parent, at[j]);
+    ch.emit('removed', parent);
+  });
+}

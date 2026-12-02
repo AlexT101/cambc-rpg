@@ -3,14 +3,14 @@ import type { Atlases } from './atlas';
 import { hash, mixColor, rng } from './noise';
 import { Sheet } from './sheet';
 import { FIRST_ID, MAX_BLADES, SwayTexture } from './sway';
-import { fixed } from './zorder';
+import { fixed, removeMany } from './zorder';
 import { Tile, type Island, type World } from './world';
 
 /** World pixels per tile; characters are drawn at 40 source pixels per tile, as in the visualiser. */
 export const B = 50;
 const CHAR_SCALE = B / 40;
 /** A chunk's side in world pixels: with `cull`, the layer holds only the chunks the view reaches. */
-const CHUNK = 6 * B;
+const CHUNK = 4 * B;
 /** How far from the player a blade is pressed aside, in world pixels (vertical distance counting 1.4 times). */
 const REACH = B * 0.95;
 
@@ -110,6 +110,9 @@ export class Foliage {
     });
     const textures = sheet.build(), of = (rows: number[][]) => rows.map(r => r.map(i => textures[i]));
     world.islands.forEach((island, n) => this.plant(world, island, atlases, of(baked[n].bush), of(baked[n].tufts), layer, seed));
+    // Each chunk's blades by their zIndex (their y), in planted order where equal, so those coming in are sorted runs
+    // for the layer's sort: Pixi's sort is stable, so the order drawn is the one they would have had in planted order.
+    if (this.chunks) for (const list of this.chunks.values()) list.sort((a, b) => a.y - b.y);
   }
 
   /** With `cull`, puts the chunks the view reaches in the layer and takes out those it has left. */
@@ -119,11 +122,14 @@ export class Foliage {
     if (x0 === was.x0 && y0 === was.y0 && x1 === was.x1 && y1 === was.y1) return;
     const within = (r: typeof was, cx: number, cy: number) => cx >= r.x0 && cx <= r.x1 && cy >= r.y0 && cy <= r.y1;
     const now = { x0, y0, x1, y1 };
+    // Taken out together, in one pass over the layer.
+    const gone = new Set<Container>();
     for (let cy = was.y0; cy <= was.y1; cy++) for (let cx = was.x0; cx <= was.x1; cx++) {
       if (within(now, cx, cy)) continue;
-      for (const b of this.chunks!.get(chunkKey(cx, cy)) ?? []) if (!b.sprite.destroyed) this.layer.removeChild(b.sprite);
-      for (const c of this.held.get(chunkKey(cx, cy)) ?? []) this.layer.removeChild(c);
+      for (const b of this.chunks!.get(chunkKey(cx, cy)) ?? []) if (!b.sprite.destroyed) gone.add(b.sprite);
+      for (const c of this.held.get(chunkKey(cx, cy)) ?? []) gone.add(c);
     }
+    if (gone.size) removeMany(this.layer, gone);
     for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
       if (within(was, cx, cy)) continue;
       for (const b of this.chunks!.get(chunkKey(cx, cy)) ?? []) if (!b.sprite.destroyed) this.layer.addChild(b.sprite);

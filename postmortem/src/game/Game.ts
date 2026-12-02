@@ -433,6 +433,8 @@ export class Game {
   private revealed = new Set<string>();
   /** What the HUD's boss bar last showed: unset, so a new game clears a bar left from an old one. */
   private shownBar: string | null = null;
+  /** The gems the purse was last told of. */
+  private shownGems: number | null = null;
   /** Seconds a fight has gone with none of the boss's bodies in sight; at FIGHT_LOST it is over. */
   private unseenFor = 0;
   /** Play-clock time until which the player's dash makes it untouchable, and until which it is stunned. */
@@ -458,6 +460,12 @@ export class Game {
 
   /** The showcase's loop over the heartland, which the camera follows in place of the player. */
   private tour: Tour | null = null;
+  /**
+   * The canvas's box on the page, read once and again only after a resize, a scroll or a fullscreen change, so the
+   * cursor's check each frame forces no layout.
+   */
+  private canvasRect: DOMRect | null = null;
+  private dropRect = () => { this.canvasRect = null; };
 
   /** `showcase`: no input or fog, the world paused, and the camera panning a loop for a backdrop. */
   constructor(private host: HTMLElement, private callbacks: GameCallbacks, private options: { showcase?: boolean } = {}) {
@@ -655,6 +663,10 @@ export class Game {
     // Pixi renders as soon as the window resizes, before the next frame's update: the view is laid out for the new
     // size first, so that frame shows no land the fog hasn't reached.
     this.app.renderer.on('resize', this.relayout);
+    this.app.renderer.on('resize', this.dropRect);
+    window.addEventListener('resize', this.dropRect);
+    window.addEventListener('scroll', this.dropRect, { capture: true, passive: true });
+    document.addEventListener('fullscreenchange', this.dropRect);
 
     if (this.options.showcase) this.startShowcase();
     else {
@@ -738,13 +750,17 @@ export class Game {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('resize', this.dropRect);
+    window.removeEventListener('scroll', this.dropRect, { capture: true });
+    document.removeEventListener('fullscreenchange', this.dropRect);
     try {
       this.app.canvas.removeEventListener('pointerdown', this.onPointerDown);
       this.app.canvas.removeEventListener('pointermove', this.onPointerMove);
       this.app.canvas.removeEventListener('contextmenu', this.onContextMenu);
       window.removeEventListener('pointerup', this.onPointerUp);
-      // What the buildings hold out of view goes with the scene.
+      // What the buildings hold out of view goes with the scene, as do the levels not shown.
       this.cullBuildings({ x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity });
+      for (const l of this.levels.values()) this.showLevel(l, true);
       this.foliage?.release();
       this.app.destroy(true, { children: true });
     } catch { /* not initialised yet */ }
@@ -1049,13 +1065,30 @@ export class Game {
     return level;
   }
 
+  /**
+   * A level shown or not: one not shown is out of the tree, not hidden, as Pixi still walks a hidden render group's
+   * transforms and buffers every frame, so every room visited would cost a little for good. It goes back in among
+   * the camera's levels in the order they were made.
+   */
+  private showLevel(level: Level, on: boolean) {
+    const v = level.view;
+    if (!on) { if (v.parent) v.removeFromParent(); return; }
+    if (v.parent) return;
+    let i = 0;
+    for (const l of this.levels.values()) {
+      if (l === level) break;
+      if (l.view.parent === this.camera) i++;
+    }
+    this.camera.addChildAt(v, i);
+  }
+
   /** A room's level, built on first entry. */
   private room(name: string): Level {
     const built = this.levels.get(name);
     if (built) return built;
     const def = ROOMS[name], world = def.world(), level = this.makeLevel(name, world), ground = new Container(), over = new Container();
     level.view.addChild(ground, level.shadows, level.telegraphs.view, level.sorted, over, level.bars);
-    level.view.visible = false;
+    this.showLevel(level, false);
     level.room = def.build({
       atlases: this.atlases, world, ground, shadows: level.shadows, sorted: level.sorted, over,
       renderer: this.app.renderer, time: () => this.time, playTime: () => this.playClock, fightTime: () => this.fightTime,
@@ -1250,7 +1283,9 @@ export class Game {
 
   /** A screen point in tiles, tile (x, y) spanning [x, x + 1). */
   private worldAt(p: { x: number; y: number }): Point {
-    const r = this.app.canvas.getBoundingClientRect(), s = this.camera.scale.x;
+    // The showcase moves the host by a CSS transform every frame: its box is read live.
+    const r = this.tour ? this.app.canvas.getBoundingClientRect() : (this.canvasRect ??= this.app.canvas.getBoundingClientRect());
+    const s = this.camera.scale.x;
     return { x: (p.x - r.left - this.camera.position.x) / s / B, y: (p.y - r.top - this.camera.position.y) / s / B };
   }
   private tileAt(p: { x: number; y: number }): Point {
@@ -1392,8 +1427,8 @@ export class Game {
     if (from === this.outdoor) this.outdoorTile = { ...this.tile };
     this.clearCombat(from);
     if (from !== to && from.boss?.started && !from.boss.defeated) this.resetBoss(from);
-    from.view.visible = false;
-    to.view.visible = true;
+    this.showLevel(from, false);
+    this.showLevel(to, true);
     this.level = to;
     this.backdrop.tint = to === this.outdoor ? 0xffffff : 0x000000;
     this.tile = { x: p.x, y: p.y };
@@ -2118,7 +2153,10 @@ export class Game {
 
   /** Gems carried, as the purse counts them: those still flying to the altar included. */
   private showGems() {
-    this.callbacks.onGems?.(this.gems + (this.tribute?.anim.remaining ?? 0));
+    const n = this.gems + (this.tribute?.anim.remaining ?? 0);
+    if (n === this.shownGems) return;
+    this.shownGems = n;
+    this.callbacks.onGems?.(n);
   }
 
   /**
@@ -3643,7 +3681,8 @@ export class Game {
     // A group with none lit draws nothing, but still breaks its layer's batch and draws apart: one out of view stops
     // rendering (rebuilding its layer only as it leaves and comes back), and one whose cluster is gone goes.
     for (const [u, group] of this.sparkleGroups) {
-      const idle = !group.children.some(c => this.litSparkles.has(c as Graphics));
+      let idle = true;
+      for (const c of group.children) if (this.litSparkles.has(c as Graphics)) { idle = false; break; }
       if (idle && (u.dead || u.sprite.destroyed)) {
         group.destroy({ children: true });
         this.sparkleGroups.delete(u);
