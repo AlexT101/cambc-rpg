@@ -69,7 +69,10 @@ export interface Island extends Rect {
 export interface Seam { a: number; b: number; axis: 'x' | 'y'; from: number; to: number; lo: number; hi: number }
 
 export class World {
+  /** Write tiles through `set`, or bump `version` after writing them directly. */
   readonly tiles: Uint8Array;
+  /** Bumped whenever a tile changes, so what was cast over the tiles (a room's sight) can tell it still holds. */
+  version = 0;
   readonly entities: Entity[] = [];
   readonly islands: Island[] = [];
   readonly seams: Seam[] = [];
@@ -92,7 +95,11 @@ export class World {
 
   inBounds(x: number, y: number) { return x >= 0 && y >= 0 && x < this.width && y < this.height; }
   at(x: number, y: number): Tile { return this.inBounds(x, y) ? (this.tiles[y * this.width + x] as Tile) : Tile.Void; }
-  set(x: number, y: number, t: Tile) { if (this.inBounds(x, y)) this.tiles[y * this.width + x] = t; }
+  set(x: number, y: number, t: Tile) {
+    if (!this.inBounds(x, y)) return;
+    const i = y * this.width + x;
+    if (this.tiles[i] !== t) { this.tiles[i] = t; this.version++; }
+  }
   isLand(x: number, y: number) { return this.at(x, y) !== Tile.Void; }
   isWall(x: number, y: number) { return this.at(x, y) === Tile.Wall; }
   isBush(x: number, y: number) { return this.at(x, y) === Tile.Bush; }
@@ -837,6 +844,7 @@ function smoothLand(w: World, r: Rect, passes: number) {
       else if (t === Tile.Ground && n <= 3 && w.entityAt(x, y) < 0) next[y * w.width + x] = Tile.Void;
     }
     w.tiles.set(next);
+    w.version++;
   }
 }
 
@@ -862,4 +870,5 @@ function keepLargestIsland(w: World, r: Rect, only: (i: number) => boolean = () 
     if (size > bestSize) { bestSize = size; best = i; }
   }
   for (let i = 0; i < label.length; i++) if (label[i] !== best && inside(i % w.width, (i / w.width) | 0)) w.tiles[i] = Tile.Void;
+  w.version++;
 }

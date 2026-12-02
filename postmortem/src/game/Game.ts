@@ -1362,14 +1362,14 @@ export class Game {
       this.updatePrize(dt);
     } else if (!this.minigame) {
       this.level.room!.update({ dt, time: this.time, view, player: { x: this.player.x, y: this.player.y } });
-      // Rubble comes and goes in a room with sight, so what the player sees is cast again each frame.
+      // Rubble comes and goes in a room with sight, so what the player sees is cast again whenever it or the tiles change.
       if (this.level.room!.sight) this.updateFov();
     } else if (!this.paused || this.survey) {
       // A minigame holds still, its clock too, while play is held; showing a new map whole, it is drawn as it stands,
       // no time passing, so its guards and their sight show from the start.
       const step = this.paused ? 0 : dt;
       this.level.room!.update({ dt: step, time: this.playClock, view, player: { x: this.player.x, y: this.player.y } });
-      // Rubble comes and goes in a room with sight, so what the player sees is cast again each frame.
+      // Rubble comes and goes in a room with sight, so what the player sees is cast again whenever it or the tiles change.
       if (this.level.room!.sight) this.updateFov();
     }
     this.updateMotes(dt);
@@ -3582,9 +3582,19 @@ export class Game {
 
   // ------------------------------------------------------------------ fog
 
+  /** What a room with sight was last cast for: the level, its tiles' version and the player's tile. */
+  private fovCast = { level: null as Level | null, version: -1, x: NaN, y: NaN };
+
   private updateFov(snap = false) {
     const w = this.world;
     if (!this.level.fog && !this.level.room?.sight) { this.visible.fill(1); this.level.explored.fill(1); return; }
+    // A room with sight (no fog, no ward) casts again only once the player's tile or its tiles change: cast every frame,
+    // it would cast the same.
+    const c = this.fovCast;
+    if (!this.level.fog) {
+      if (c.level === this.level && c.version === w.version && c.x === this.tile.x && c.y === this.tile.y) return;
+      c.level = this.level; c.version = w.version; c.x = this.tile.x; c.y = this.tile.y;
+    } else c.level = null;
     this.visible.fill(0);
     computeFov(this.tile.x, this.tile.y, Math.ceil(SIGHT_RADIUS), (x, y) => !w.inBounds(x, y) || w.isWall(x, y), (x, y) => {
       if (!w.inBounds(x, y) || Math.hypot(x - this.tile.x, y - this.tile.y) > SIGHT_RADIUS) return;

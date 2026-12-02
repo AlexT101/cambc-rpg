@@ -23,3 +23,5 @@ arcade|?at=101,70|w:300;shot;run:1500;shot;d:500
 brainvat|?at=95,90|d:500;shot;w:500
 garagedoor|?at=184,114|a:500;shot;d:500
 mechanic|?room=mechanic|w:900;shot;a:600
+# The Hedge Garden (an arcade game, straight to play): walking into a guard's sight, its meter filling, then the chase.
+hedge|?room=hedge&intro=0|run:600;shot;d:700;shot;w:600;shot;w:100;shot;w:100;shot;w:100;shot;run:100;shot;run:900;shot;run:1500;shot

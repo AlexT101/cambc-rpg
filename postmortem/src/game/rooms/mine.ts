@@ -168,6 +168,7 @@ export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
 
   const clearWorld = () => {
     world.tiles.fill(Tile.Void);
+    world.version++;
     world.occupied.fill(-1);
     world.entities.length = 0;
     world.exits.length = 0;

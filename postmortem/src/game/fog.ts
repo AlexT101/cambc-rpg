@@ -102,6 +102,11 @@ const BLUR = S * 1.1;
  * pixels).
  */
 const REACH = 5;
+/**
+ * How far, in cells, a cell's target before the band reaches for hidden land (three rows up, two across or down, and
+ * the pad's neighbours), so how far a tile explored changes it, and which cells the band's distances start from.
+ */
+const NEAR = 3;
 
 /**
  * The mask's blur as the 2D canvas does it (Chrome's Skia, on a canvas read back, so on the CPU), measured against
@@ -303,7 +308,10 @@ export class FogOfWar {
   private dy0 = 0;
   private dx1 = -1;
   private dy1 = -1;
-  /** Per cell: land (fixed), hidden land, hidden land in the row two either side, and distance; for `retarget`. */
+  /**
+   * Per cell: land (fixed), hidden land, hidden land in the row two either side (both kept whole while the fog is on),
+   * and distance (good only as far as the last `retarget` reached); for `retarget`.
+   */
   private land: Uint8Array;
   private hidden: Uint8Array;
   private rows: Uint8Array;
@@ -311,6 +319,12 @@ export class FogOfWar {
   /** What the last `retarget` was computed from. */
   private explored = new Uint8Array(0);
   private enabled = false;
+  /**
+   * How many steps a cell in the band can lie from the nearest cell the band starts from: its distance is under BAND
+   * less the least wobble, and each step adds at least 1. So a chamfer over a rect this much wider than a cell finds
+   * its distance as the whole grid's would, to the bit; a path leaving the rect is too long to show.
+   */
+  private fadeSteps: number;
 
   constructor(private world: World, parent: Container, renderer: Renderer) {
     this.gw = world.width + 2 * MARGIN;
@@ -329,6 +343,9 @@ export class FogOfWar {
       this.land[gy * this.gw + gx] = world.isLand(gx - MARGIN, gy - MARGIN) ? 1 : 0;
     for (let gy = 0; gy < this.gh; gy++) for (let gx = 0; gx < this.gw; gx++)
       this.wobble[gy * this.gw + gx] = (fbm((gx - world.origin.x) / 3.5, (gy - world.origin.y) / 3.5, 77, 3) - 0.5) * 2 * WOBBLE;
+    let least = 0;
+    for (let i = 0; i < n; i++) least = Math.min(least, this.wobble[i]);
+    this.fadeSteps = Math.floor(BAND - least) + 1;
     this.markAll();
     const LW = this.gw * S, LH = this.gh * S;
     // Static noise that frays the mask's edge into wisps.
@@ -383,74 +400,111 @@ export class FogOfWar {
 
   /**
    * Recomputes each cell's target cover from what has been explored; `snap` skips the easing. A step that explores
-   * nothing new changes no target, so it skips the work.
+   * nothing new changes no target, so it skips the work; one that explores a few tiles recomputes only the cells
+   * whose target they can reach (`NEAR` and `fadeSteps`), as the whole grid would have them, `hidden` and `rows`
+   * being kept whole from call to call. Snapping, turning the fog on or off, or a change spread far (the ward's
+   * sight with the player's) recomputes the whole grid.
    */
   retarget(explored: Uint8Array, enabled: boolean, snap = false) {
-    const last = this.explored;
-    if (!snap && enabled === this.enabled && last.length === explored.length) {
-      let i = 0;
-      while (i < explored.length && explored[i] === last[i]) i++;
-      if (i === explored.length) return;
+    const last = this.explored, W = this.world.width, H = this.world.height, { gw, gh } = this;
+    // The tiles explored since the last call, inclusive (empty when x0 > x1).
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    const same = !snap && enabled === this.enabled && last.length === explored.length;
+    if (same) {
+      for (let y = 0; y < H; y++) {
+        const r = y * W;
+        let a = 0, b = W - 1;
+        while (a < W && explored[r + a] === last[r + a]) a++;
+        if (a === W) continue;
+        while (explored[r + b] === last[r + b]) b--;
+        if (a < x0) x0 = a;
+        if (b > x1) x1 = b;
+        if (y0 > y) y0 = y;
+        y1 = y;
+      }
+      if (x1 < 0) return;
     }
     if (last.length !== explored.length) this.explored = new Uint8Array(explored);
     else last.set(explored);
     this.enabled = enabled;
-    const w = this.world, { gw, gh, land, hidden, rows, dist } = this;
-    const t = this.target;
-    t.fill(0);
-    if (enabled) {
-      const seen = (x: number, y: number) => w.inBounds(x, y) && explored[y * w.width + x] === 1;
-      // Hidden land, and each cell's row neighbours two either side holding any, for the void's test below.
-      for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
-        const i = gy * gw + gx;
-        hidden[i] = land[i] && !seen(gx - MARGIN, gy - MARGIN) ? 1 : 0;
+    const t = this.target, c = this.cover;
+    if (!enabled) t.fill(0);
+    else {
+      // The cells whose target can change (o), and the cells their distances can come from (s).
+      const K = this.fadeSteps, R = NEAR + K;
+      const ox0 = Math.max(0, x0 + MARGIN - R), oy0 = Math.max(0, y0 + MARGIN - R);
+      const ox1 = Math.min(gw - 1, x1 + MARGIN + R), oy1 = Math.min(gh - 1, y1 + MARGIN + R);
+      const sx0 = Math.max(0, ox0 - K), sy0 = Math.max(0, oy0 - K), sx1 = Math.min(gw - 1, ox1 + K), sy1 = Math.min(gh - 1, oy1 + K);
+      if (same && (sx1 - sx0 + 1) * (sy1 - sy0 + 1) * 4 < gw * gh) {
+        this.hide(x0 + MARGIN, y0 + MARGIN, x1 + MARGIN, y1 + MARGIN);
+        this.cover1(sx0, sy0, sx1, sy1, ox0, oy0, ox1, oy1);
+        this.fade(ox0, oy0, ox1, oy1);
+        // Elsewhere each cell's target is as it was, and one still apart from its cover is already easing.
+        for (let gy = oy0; gy <= oy1; gy++) for (let i = gy * gw + ox0, e = gy * gw + ox1; i <= e; i++) if (c[i] !== t[i]) this.ease(i);
+        return;
       }
-      for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
-        let any = 0;
-        for (let dx = Math.max(-2, -gx); dx <= 2 && gx + dx < gw; dx++) any |= hidden[gy * gw + gx + dx];
-        rows[gy * gw + gx] = any;
-      }
-      const hiddenAt = (gx: number, gy: number) => gx >= 0 && gy >= 0 && gx < gw && gy < gh && hidden[gy * gw + gx] === 1;
-      // Distance from hidden land and the void right round it, where the outline bulges past the tiles and
-      // cliffs hang below them.
-      dist.fill(1e9);
-      // Pad into explored land so the soft edge lies outside hidden tiles, more to the north, where walls, grass
-      // and sprites on a hidden tile stick up.
-      const pad = (gx: number, gy: number) => {
-        let p = 0;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
-          if ((dx || dy) && hiddenAt(gx + dx, gy + dy)) p = Math.max(p, dy === 1 ? 0.8 : 0.55);
-        return p;
-      };
-      for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
-        const i = gy * gw + gx;
-        if (land[i]) {
-          if (hidden[i]) { t[i] = 1; dist[i] = 0; continue; }
-          t[i] = pad(gx, gy);
-          continue;
-        }
+      this.hide(0, 0, gw - 1, gh - 1);
+      this.cover1(0, 0, gw - 1, gh - 1, 0, 0, gw - 1, gh - 1);
+      this.fade(0, 0, gw - 1, gh - 1);
+    }
+    if (snap) { c.set(t); this.markAll(); return; }
+    for (let i = 0; i < t.length; i++) if (c[i] !== t[i]) this.ease(i);
+  }
+
+  /** Hidden land in the cells of a rect, inclusive, and `rows` where that changes it: hidden land two either side. */
+  private hide(x0: number, y0: number, x1: number, y1: number) {
+    const { gw, land, hidden, rows, explored } = this, W = this.world.width, H = this.world.height;
+    for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) {
+      const i = gy * gw + gx, x = gx - MARGIN, y = gy - MARGIN;
+      hidden[i] = land[i] && !(x >= 0 && y >= 0 && x < W && y < H && explored[y * W + x] === 1) ? 1 : 0;
+    }
+    const rx0 = Math.max(0, x0 - 2), rx1 = Math.min(gw - 1, x1 + 2);
+    for (let gy = y0; gy <= y1; gy++) for (let gx = rx0; gx <= rx1; gx++) {
+      let any = 0;
+      for (let dx = Math.max(-2, -gx); dx <= 2 && gx + dx < gw; dx++) any |= hidden[gy * gw + gx + dx];
+      rows[gy * gw + gx] = any;
+    }
+  }
+
+  /**
+   * Over a rect (s), the cells the band's distances start from, and their distances; within a rect inside it (o), each
+   * cell's target before the band: covered, padded or open.
+   */
+  private cover1(sx0: number, sy0: number, sx1: number, sy1: number, ox0: number, oy0: number, ox1: number, oy1: number) {
+    const { gw, gh, land, hidden, rows, dist } = this, t = this.target;
+    for (let gy = sy0; gy <= sy1; gy++) for (let gx = sx0; gx <= sx1; gx++) {
+      const i = gy * gw + gx;
+      // Distance from hidden land and the void right round it, where the outline bulges past the tiles and cliffs
+      // hang below them. Explored land is padded so the soft edge lies outside hidden tiles.
+      let p = 0, source = false;
+      if (land[i]) {
+        if (hidden[i]) { p = 1; source = true; }
+        else p = pad(hidden, gw, gh, gx, gy);
+      } else {
         // Hidden land within two tiles across, three up (its cliffs hang down) or two down (what stands on it rises).
         let near = 0, above = 0;
         for (let dy = Math.max(-3, -gy); dy <= 2 && gy + dy < gh && !near; dy++) { near = rows[i + dy * gw]; if (dy < 0) above = near; }
-        if (!near) continue;
         // Right over explored land, with none hidden above: what stands on the land below (the player, a wall) rises
         // into this cell, so it is padded as that land is rather than covered.
-        if (!above && gy + 1 < gh && land[i + gw] && !hidden[i + gw]) { t[i] = pad(gx, gy); continue; }
-        t[i] = 1;
-        dist[i] = 0;
+        if (!near) p = 0;
+        else if (!above && gy + 1 < gh && land[i + gw] && !hidden[i + gw]) p = pad(hidden, gw, gh, gx, gy);
+        else { p = 1; source = true; }
       }
-      chamfer(dist, gw, gh);
-      // The band: unexplored void, fading with distance.
-      for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
-        const i = gy * gw + gx;
-        if (t[i] > 0 || land[i] || seen(gx - MARGIN, gy - MARGIN)) continue;
-        const v = clamp(1 - (dist[i] + this.wobble[i]) / BAND, 0, 1);
-        t[i] = v * v * (3 - 2 * v);
-      }
+      dist[i] = source ? 0 : 1e9;
+      if (gx >= ox0 && gx <= ox1 && gy >= oy0 && gy <= oy1) t[i] = p;
     }
-    if (snap) { this.cover.set(t); this.markAll(); return; }
-    const c = this.cover;
-    for (let i = 0; i < t.length; i++) if (c[i] !== t[i]) this.ease(i);
+    chamfer(dist, gw, sx0, sy0, sx1, sy1);
+  }
+
+  /** The band over a rect: unexplored void, fading with distance. */
+  private fade(x0: number, y0: number, x1: number, y1: number) {
+    const { gw, land, dist, wobble, explored } = this, t = this.target, W = this.world.width, H = this.world.height;
+    for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) {
+      const i = gy * gw + gx, x = gx - MARGIN, y = gy - MARGIN;
+      if (t[i] > 0 || land[i] || (x >= 0 && y >= 0 && x < W && y < H && explored[y * W + x] === 1)) continue;
+      const v = clamp(1 - (dist[i] + wobble[i]) / BAND, 0, 1);
+      t[i] = v * v * (3 - 2 * v);
+    }
   }
 
   /** Puts a cell on the list of those easing. */
@@ -588,28 +642,42 @@ export class FogOfWar {
   }
 }
 
-/** Two-pass chamfer distance (1 and sqrt 2 steps) in place: zeros are the sources. */
-function chamfer(d: Float32Array, w: number, h: number) {
+/**
+ * The pad an explored cell takes from hidden land round it, more to the north, where walls, grass and sprites on a
+ * hidden tile stick up: 0.8 with any in the row below, else 0.55 with any beside or above, else none.
+ */
+function pad(hidden: Uint8Array, gw: number, gh: number, gx: number, gy: number) {
+  const i = gy * gw + gx, xa = gx > 0 ? -1 : 0, xb = gx < gw - 1 ? 1 : 0;
+  if (gy + 1 < gh) for (let dx = xa; dx <= xb; dx++) if (hidden[i + gw + dx] === 1) return 0.8;
+  if (gy > 0) for (let dx = xa; dx <= xb; dx++) if (hidden[i - gw + dx] === 1) return 0.55;
+  return (xa && hidden[i - 1] === 1) || (xb && hidden[i + 1] === 1) ? 0.55 : 0;
+}
+
+/**
+ * Two-pass chamfer distance (1 and sqrt 2 steps) in place over a rect of a grid `w` wide, inclusive, as if the grid
+ * ended there: zeros are the sources.
+ */
+function chamfer(d: Float32Array, w: number, x0: number, y0: number, x1: number, y1: number) {
   const D = Math.SQRT2;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * w + x;
     let v = d[i];
-    if (x > 0) v = Math.min(v, d[i - 1] + 1);
-    if (y > 0) {
+    if (x > x0) v = Math.min(v, d[i - 1] + 1);
+    if (y > y0) {
       v = Math.min(v, d[i - w] + 1);
-      if (x > 0) v = Math.min(v, d[i - w - 1] + D);
-      if (x < w - 1) v = Math.min(v, d[i - w + 1] + D);
+      if (x > x0) v = Math.min(v, d[i - w - 1] + D);
+      if (x < x1) v = Math.min(v, d[i - w + 1] + D);
     }
     d[i] = v;
   }
-  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) {
+  for (let y = y1; y >= y0; y--) for (let x = x1; x >= x0; x--) {
     const i = y * w + x;
     let v = d[i];
-    if (x < w - 1) v = Math.min(v, d[i + 1] + 1);
-    if (y < h - 1) {
+    if (x < x1) v = Math.min(v, d[i + 1] + 1);
+    if (y < y1) {
       v = Math.min(v, d[i + w] + 1);
-      if (x < w - 1) v = Math.min(v, d[i + w + 1] + D);
-      if (x > 0) v = Math.min(v, d[i + w - 1] + D);
+      if (x < x1) v = Math.min(v, d[i + w + 1] + D);
+      if (x > x0) v = Math.min(v, d[i + w - 1] + D);
     }
     d[i] = v;
   }

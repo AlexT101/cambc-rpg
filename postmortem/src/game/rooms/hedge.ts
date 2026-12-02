@@ -440,6 +440,9 @@ export function buildHedge(ctx: RoomContext): RoomScene {
 
   // ------------------------------------------------ the layers (filled per level)
   const ground = new Graphics(), bushes = new Graphics(), sightLayer = new Container(), shade = new Container();
+  // The sight overlay and the marks churn (a guard's eye changing tile, a meter filling): render groups of their own, so
+  // that rebuilds only them rather than the room's whole draw order.
+  sightLayer.isRenderGroup = true;
   ctx.ground.addChild(ground, bushes, sightLayer, shade);
   /** The gate as it stands (each tile's piece in the sorted layer, its body sinking) and its shadow; 0 shut, 1 sunk. */
   const WALL_H = WALL_HEIGHT * B;
@@ -447,6 +450,9 @@ export function buildHedge(ctx: RoomContext): RoomScene {
   let gateShadow: Container | null = null;
   let gateK = 0, gateTo = 0;
   const marks = new Container();
+  marks.isRenderGroup = true;
+  /** What each meter's bar last drew: its fill (0 for none) and where. */
+  const barDrawn = new WeakMap<Graphics, { fill: number; x: number; y: number }>();
   ctx.over.addChild(marks);
   let walls: Container[] = [];
   const gem = chars('gem-cluster');
@@ -605,23 +611,28 @@ export function buildHedge(ctx: RoomContext): RoomScene {
       const seen = new Set(gd.sight), area = new Set(gd.area);
       if (gd.ward) { for (const i of gd.ward.sight) seen.add(i); for (const i of gd.ward.area) area.add(i); }
       v.solid.clear(); v.edge.clear();
-      v.stripes.removeChildren().forEach(c => c.destroy());
+      // The stripe sprites are kept and reused in place, the spares hidden by alpha (a child added, removed or hidden
+      // by `visible` would rebuild the layer's draw order too).
+      let used = 0;
       const inSquare = (x: number, y: number) => world.inBounds(x, y)
         && (cheb(gd.eye, { x, y }) <= SIGHT || (!!gd.ward && cheb(gd.ward.tile, { x, y }) <= WARD_SIGHT));
       for (const i of area) {
         const tx = i % W, ty = Math.floor(i / W), x = tx * B, y = ty * B;
         if (seen.has(i)) v.solid.rect(x, y, B, B).fill(0xffffff);
         else {
-          const st = new Sprite(stripeTexture(tx + ty + v.shift));
+          let st = v.stripes.children[used] as Sprite | undefined;
+          if (!st) { st = new Sprite(); st.scale.set(px); v.stripes.addChild(st); }
+          st.texture = stripeTexture(tx + ty + v.shift);
           st.position.set(x, y);
-          st.scale.set(px);
-          v.stripes.addChild(st);
+          st.alpha = 1;
+          used++;
         }
         if (!inSquare(tx - 1, ty)) v.edge.rect(x, y, px, B).fill(0xffffff);
         if (!inSquare(tx + 1, ty)) v.edge.rect(x + B - px, y, px, B).fill(0xffffff);
         if (!inSquare(tx, ty - 1)) v.edge.rect(x, y, B, px).fill(0xffffff);
         if (!inSquare(tx, ty + 1)) v.edge.rect(x, y + B - px, B, px).fill(0xffffff);
       }
+      for (let k = used; k < v.stripes.children.length; k++) v.stripes.children[k].alpha = 0;
     }
   };
 
@@ -862,16 +873,23 @@ export function buildHedge(ctx: RoomContext): RoomScene {
       const head = (x: number, y: number) => ({ x: (x + 0.5) * B, y: (y - 0.55) * B });
       const meter = (m: Text, bar: Graphics, at: Point, gd: Guard, on: boolean) => {
         m.position.set(at.x, at.y);
-        bar.clear();
+        // The bar redrawn only when what it draws changes: a Graphics' clear() rebuilds the draw order even when empty.
+        const fill = on && gd.state !== 'chase' && gd.state !== 'search' ? gd.meter : 0, last = barDrawn.get(bar);
+        if (!last || last.fill !== fill || (fill > 0 && (last.x !== at.x || last.y !== at.y))) {
+          bar.clear();
+          if (fill > 0) {
+            // The filling meter beside it.
+            const bx = at.x + 16, by = at.y - 4, h = 34;
+            bar.rect(bx, by - h, 8, h).fill({ color: 0x000000, alpha: 0.7 });
+            bar.rect(bx + 1, by - 1 - (h - 2) * fill, 6, (h - 2) * fill).fill(0xffe070);
+          }
+          if (last) { last.fill = fill; last.x = at.x; last.y = at.y; } else barDrawn.set(bar, { fill, x: at.x, y: at.y });
+        }
         if (!on) { m.alpha = 0; return; }
         if (gd.state === 'chase') { m.text = '!'; m.style.fill = 0xff3030; m.alpha = 1; }
         else if (gd.state === 'search') { m.text = '?'; m.style.fill = 0xffb040; m.alpha = 1; }
         else if (gd.meter > 0) {
           m.text = '!'; m.style.fill = 0xffe070; m.alpha = 0.35 + 0.65 * gd.meter;
-          // The filling meter beside it.
-          const bx = at.x + 16, by = at.y - 4, h = 34;
-          bar.rect(bx, by - h, 8, h).fill({ color: 0x000000, alpha: 0.7 });
-          bar.rect(bx + 1, by - 1 - (h - 2) * gd.meter, 6, (h - 2) * gd.meter).fill(0xffe070);
         } else m.alpha = 0;
       };
       for (const gd of guards) {

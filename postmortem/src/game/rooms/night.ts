@@ -147,6 +147,8 @@ export class Night {
   private soft = new Map<Frame, { texture: Texture; ax: number; ay: number }>();
   /** Each fighter's shadow as it eases toward where the light puts it, keyed by its body (`LitBody.key`, else its frame). */
   private cast = new Map<object, { dx: number; dy: number; stretch: number; alpha: number }>();
+  /** The day's foot shadow by frame width (`footTexture`), so a fighter's needs no key built each frame. */
+  private feet = new Map<number, Texture>();
   private readonly spellTexture = glowTexture(24, 24, 6, 1.8);
   private readonly ambientData: Uint8ClampedArray;
   private readonly washData: Uint8ClampedArray | null = null;
@@ -304,8 +306,14 @@ export class Night {
   lightAt(x: number, y: number): number {
     const i = Math.max(0, Math.min(this.w - 1, Math.round(x / this.px))), j = Math.max(0, Math.min(this.h - 1, Math.round(y / this.px)));
     const k = (j * this.w + i) * 4, a = this.ambientData[k + 3] / 255, s = this.ambientData[k] / 255;
-    const out = [0, 1, 2].map(c => 1 - a + a * s * this.ambientColor[c] + (this.washData ? (this.washData[k + c] / 255) * (this.wash?.alpha ?? 1) : 0));
-    return rgb(out[0], out[1], out[2]);
+    // Each channel as `1 - a + a * s * ambient + wash`, per channel rather than mapped: run per matter sprite and fighter
+    // a frame, it allocates nothing.
+    const am = this.ambientColor, wd = this.washData, wa = this.wash?.alpha ?? 1;
+    return rgb(
+      1 - a + a * s * am[0] + (wd ? (wd[k] / 255) * wa : 0),
+      1 - a + a * s * am[1] + (wd ? (wd[k + 1] / 255) * wa : 0),
+      1 - a + a * s * am[2] + (wd ? (wd[k + 2] / 255) * wa : 0),
+    );
   }
 
   private light(x: number, y: number, r: number, color: number, alpha: number, flat = 1) {
@@ -403,8 +411,9 @@ export class Night {
     this.shadowed++;
     f.visible = true;
     // The day's foot shadow, where the day draws it: the two hand over as night falls.
-    const { rx, ry } = footSize(b.frame.width);
-    f.texture = footTexture(rx, ry, 1);
+    let foot = this.feet.get(b.frame.width);
+    if (!foot) { const { rx, ry } = footSize(b.frame.width); this.feet.set(b.frame.width, (foot = footTexture(rx, ry, 1))); }
+    f.texture = foot;
     f.tint = 0x000000;
     f.anchor.set(0.5);
     f.rotation = 0;
@@ -446,17 +455,15 @@ export class Night {
       if (pull < 1e-3) continue;
       // Back on screen: the floor's depth foreshortened, so a shadow thrown north or south shows shorter.
       const sx = vx / pull, sy = (vy / pull) * 0.8, fore = Math.hypot(sx, sy);
-      const want = {
-        dx: sx / fore, dy: sy / fore,
-        stretch: (SHADOW_STRETCH[0] + (SHADOW_STRETCH[1] - SHADOW_STRETCH[0]) * bias) * fore, alpha: SHADOW * (0.3 + 0.7 * bias),
-      };
+      const wdx = sx / fore, wdy = sy / fore;
+      const wStretch = (SHADOW_STRETCH[0] + (SHADOW_STRETCH[1] - SHADOW_STRETCH[0]) * bias) * fore, wAlpha = SHADOW * (0.3 + 0.7 * bias);
       const key = b.key ?? b.frame;
       let c = this.cast.get(key);
-      if (!c) this.cast.set(key, (c = want));
+      if (!c) this.cast.set(key, (c = { dx: wdx, dy: wdy, stretch: wStretch, alpha: wAlpha }));
       else {
         const e = 1 - Math.exp(-dt / SHADOW_EASE);
-        c.dx += (want.dx - c.dx) * e; c.dy += (want.dy - c.dy) * e;
-        c.stretch += (want.stretch - c.stretch) * e; c.alpha += (want.alpha - c.alpha) * e;
+        c.dx += (wdx - c.dx) * e; c.dy += (wdy - c.dy) * e;
+        c.stretch += (wStretch - c.stretch) * e; c.alpha += (wAlpha - c.alpha) * e;
       }
       const n = Math.hypot(c.dx, c.dy) || 1;
       // The flames' flicker still breathes in its length, gently.
@@ -500,7 +507,6 @@ export class Night {
   }
 }
 
-const mixLight = (a: number, b: number, t: number) => {
-  const ch = (c: number, s: number) => (c >> s) & 255;
-  return rgb(...([16, 8, 0].map(s => (ch(a, s) + (ch(b, s) - ch(a, s)) * t) / 255) as [number, number, number]));
-};
+const ch = (c: number, s: number) => (c >> s) & 255;
+const mixLight = (a: number, b: number, t: number) =>
+  rgb((ch(a, 16) + (ch(b, 16) - ch(a, 16)) * t) / 255, (ch(a, 8) + (ch(b, 8) - ch(a, 8)) * t) / 255, (ch(a, 0) + (ch(b, 0) - ch(a, 0)) * t) / 255);
