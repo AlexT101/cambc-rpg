@@ -520,7 +520,7 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       if (cheerAt >= 0 && time > cheerAt + 0.6) cheerAt = -1;
 
       // Fighters on the floor cast shadows from the braziers round it, which flicker as their fires do.
-      const bodies: LitBody[] = ctx.bodies().filter(b => b.fighter && isFloor(Math.floor(b.x / B), Math.round(b.y / B - 0.72)));
+      const bodies: LitBody[] = ctx.fighters().filter(b => isFloor(Math.floor(b.x / B), Math.round(b.y / B - 0.72)));
       const sources: FireLight[] = [];
       let washPower = 0;
       // The wash follows the rim's fires as they catch and flicker, and a slow draught that stirs them all.

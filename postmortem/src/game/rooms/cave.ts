@@ -449,7 +449,7 @@ export function buildCave(ctx: RoomContext): CaveScene {
     },
     update({ dt, time, view }) {
       // The fighters' shadows run from the torches and gather under them in the shaft.
-      const bodies: LitBody[] = ctx.bodies().filter(b => b.fighter);
+      const bodies: LitBody[] = ctx.fighters();
       if (catLanded !== NONE) bodies.push({ frame: catFrame, x: catX, y: catFoot, alpha: 1, flip: 1, fighter: true });
       const sources: FireLight[] = [];
       for (const f of fires) {

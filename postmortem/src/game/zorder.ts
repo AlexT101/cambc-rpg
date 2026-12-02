@@ -44,18 +44,17 @@ export function fixed(child: Container, box: Box) { fixedBoxes.set(child, box); 
 /** Lets a child's place lag behind its zIndex past `fixed` siblings it doesn't overlap. */
 export function mover(child: Container) { movers.add(child); }
 
-/** A child's drawn box in its parent's space, a pixel wider each way for rasterising. */
-function boxOf(c: Container): Box {
+/** A child's drawn box in its parent's space, a pixel wider each way for rasterising, into `out`. */
+function boxOf(c: Container, out: Box): Box {
   const b = c.getLocalBounds();
   c.updateLocalTransform();
   const m = c.localTransform;
   // The corners' extremes: each axis's terms reach theirs independently.
   const xa = m.a * b.minX, xb = m.a * b.maxX, xc = m.c * b.minY, xd = m.c * b.maxY;
   const ya = m.b * b.minX, yb = m.b * b.maxX, yc = m.d * b.minY, yd = m.d * b.maxY;
-  return {
-    x0: m.tx + Math.min(xa, xb) + Math.min(xc, xd) - 1, x1: m.tx + Math.max(xa, xb) + Math.max(xc, xd) + 1,
-    y0: m.ty + Math.min(ya, yb) + Math.min(yc, yd) - 1, y1: m.ty + Math.max(ya, yb) + Math.max(yc, yd) + 1,
-  };
+  out.x0 = m.tx + Math.min(xa, xb) + Math.min(xc, xd) - 1; out.x1 = m.tx + Math.max(xa, xb) + Math.max(xc, xd) + 1;
+  out.y0 = m.ty + Math.min(ya, yb) + Math.min(yc, yd) - 1; out.y1 = m.ty + Math.max(ya, yb) + Math.max(yc, yd) + 1;
+  return out;
 }
 
 /** A child's index in children sorted by zIndex, found by its stored key, or -1. */
@@ -79,19 +78,26 @@ function mayLag(c: Z[], i: number, z: number): boolean {
   const me = c[i];
   // A mover drawing nothing, a sprite waiting at alpha 0, may be anywhere in the order.
   if (me.alpha <= 0 && !me.filters?.length) return true;
-  let box: Box | null = null;
-  const clear = (s: Z) => {
-    if (s._zTrue !== undefined) return false;
-    // Nor does it matter where a sibling drawing nothing is; checked again each frame, as the box is.
-    if (s.alpha <= 0 && !s.filters?.length) return true;
-    const f = fixedBoxes.get(s);
-    if (!f) return false;
-    box ??= boxOf(me);
-    return f.x1 <= box.x0 || f.x0 >= box.x1 || f.y1 <= box.y0 || f.y0 >= box.y1;
-  };
-  if (z > me._zIndex) { for (let j = i + 1; j < c.length && c[j]._zIndex < z; j++) if (!clear(c[j])) return false; }
-  else for (let j = i - 1; j >= 0 && c[j]._zIndex > z; j--) if (!clear(c[j])) return false;
+  lagBoxFor = null;
+  if (z > me._zIndex) { for (let j = i + 1; j < c.length && c[j]._zIndex < z; j++) if (!clearOf(me, c[j])) return false; }
+  else for (let j = i - 1; j >= 0 && c[j]._zIndex > z; j--) if (!clearOf(me, c[j])) return false;
   return true;
+}
+
+/** `mayLag`'s mover's box, worked out at most once a call (`lagBoxFor` is the mover it is for, once it is). */
+const lagBox: Box = { x0: 0, y0: 0, x1: 0, y1: 0 };
+let lagBoxFor: Z | null = null;
+
+/** Whether `mayLag`'s mover `me` may pass sibling `s`: fixed and clear of its box, or drawing nothing. */
+function clearOf(me: Z, s: Z): boolean {
+  if (s._zTrue !== undefined) return false;
+  // Nor does it matter where a sibling drawing nothing is; checked again each frame, as the box is.
+  if (s.alpha <= 0 && !s.filters?.length) return true;
+  const f = fixedBoxes.get(s);
+  if (!f) return false;
+  if (lagBoxFor !== me) { boxOf(me, lagBox); lagBoxFor = me; }
+  const box = lagBox;
+  return f.x1 <= box.x0 || f.x0 >= box.x1 || f.y1 <= box.y0 || f.y0 >= box.y1;
 }
 
 /** A parent whose children are sorted, with no sort pending, so its children's places can be read off. */

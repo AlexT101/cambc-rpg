@@ -23,6 +23,7 @@ import { reasons, withoutPrism, type Reason } from '../table/why';
 import PRESET_DATA from '../table/presets.json';
 import draftWasm from '../table/draft.wasm?url';
 import { packTextures } from '../sheet';
+import { cut, SpritePool } from '../fx/pool';
 
 /**
  * The war room: a hall with a great table in the middle holding a map, edited in miniature, and along the north
@@ -403,7 +404,6 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
   }));
   /** Glints on what shines: brass and the tray's gems and gold, a star now and then. */
   const glinters: { at: () => [number, number] | null; frames: Texture[]; next: number }[] = [];
-  const sparks: { s: Sprite; age: number; frames: Texture[] }[] = [];
   /** A candlestick: a wax stub over a brass cup and foot. */
   function r5(r: Raster, x: number, y: number) {
     if (y < 7) r.set(x, y, x === 1 ? 0xfbf3e0 : x === 3 ? 0xd9cdb4 : 0xeee3ca);
@@ -669,17 +669,23 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     }
     return { c, h, reach };
   };
-  const dust: { s: Sprite; vx: number; vy: number; life: number; age: number; g: number }[] = [];
+  const dust: { s: Sprite; vx: number; vy: number; life: number; age: number; g: number; up: boolean }[] = [];
+  // The dust in a layer of its own at its depth, its grains reused as they settle: a grain each added to the sorted
+  // layer and destroyed rebuilt the room's draw order. Seen through only while it holds some, as a unit walking past
+  // may keep its place past what draws nothing.
+  const dustLayer = new Container();
+  dustLayer.zIndex = STATUE_ROW * PX + 0.5;
+  dustLayer.alpha = 0;
+  sorted.addChild(dustLayer);
+  const dustPool = new SpritePool(dustLayer), glowPool = new SpritePool(dustLayer, 'add');
   const puff = (x: number, y: number, n: number, colours: number[], up = false) => {
     for (let k = 0; k < n; k++) {
-      const s = new Sprite(Texture.WHITE);
+      const s = (up ? glowPool : dustPool).take(Texture.WHITE);
       s.setSize(PX, PX);
       s.tint = colours[k % colours.length];
-      if (up) s.blendMode = 'add';
       s.position.set(Math.round(x + (Math.random() - 0.5) * 18) * PX, Math.round(y - Math.random() * 3) * PX);
-      s.zIndex = STATUE_ROW * PX + 0.5;
-      sorted.addChild(s);
-      dust.push({ s, vx: (Math.random() - 0.5) * 14, vy: up ? -6 - Math.random() * 10 : -4 - Math.random() * 8, life: 0.5 + Math.random() * 0.5, age: 0, g: up ? -2 : 26 });
+      dustLayer.alpha = 1;
+      dust.push({ s, vx: (Math.random() - 0.5) * 14, vy: up ? -6 - Math.random() * 10 : -4 - Math.random() * 8, life: 0.5 + Math.random() * 0.5, age: 0, g: up ? -2 : 26, up });
     }
   };
 
@@ -1025,6 +1031,17 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     }
   };
 
+  // Each glinter's star, made once over everything and shown by its alpha: adding and destroying one per glint rebuilt
+  // the room's draw order. One a glinter is enough, as a glint is gone (0.42 s) long before the next (2 s or more).
+  const sparks = glinters.map(g => {
+    const s = new Sprite(g.frames[0]);
+    s.anchor.set(0.5);
+    s.scale.set(PX);
+    s.blendMode = 'add';
+    s.alpha = 0;
+    over.addChild(s);
+    return { s, age: 0, live: false };
+  });
   const scene: RoomScene = {
     entry: { x: 12, y: 22, facing: 1 },
     camera: {
@@ -1087,12 +1104,15 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       for (let i = dust.length - 1; i >= 0; i--) {
         const d = dust[i];
         d.age += dt;
-        if (d.age >= d.life) { d.s.destroy(); dust.splice(i, 1); continue; }
+        if (d.age >= d.life) { (d.up ? glowPool : dustPool).give(d.s); cut(dust, i); continue; }
         d.vy += d.g * dt;
         d.s.position.x += d.vx * dt * PX;
         d.s.position.y += d.vy * dt * PX;
         d.s.alpha = 1 - d.age / d.life;
       }
+      if (!dust.length) dustLayer.alpha = 0;
+      dustPool.tick(dt);
+      glowPool.tick(dt);
       for (const f of flames) f.s.texture = f.frames[Math.floor(time * 9 + f.phase) % f.frames.length];
       // Firelight breathing: a slow swell with a quicker waver over it, both eased.
       for (const g of glows) g.s.alpha = g.base * (0.8 + 0.13 * valueNoise(time * 1.1, g.phase, 7) + 0.07 * valueNoise(time * 4.3, g.phase, 8));
@@ -1112,26 +1132,26 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
         m.s.position.set(Math.round(b.x - b.w / 2 - len / 2 + across + along / 2) * PX, Math.round(SHAFT_TOP + along) * PX);
         m.s.alpha = 0.3 * Math.sin(Math.PI * m.v) * (0.6 + 0.4 * Math.sin(time * 2.3 + m.phase * 3));
       }
-      for (const g of glinters) {
+      for (let i = 0; i < glinters.length; i++) {
+        const g = glinters[i];
         g.next -= dt;
         if (g.next > 0) continue;
         g.next = 2 + Math.random() * 4;
         const at = g.at();
         if (!at) continue;
-        const s = new Sprite(g.frames[0]);
-        s.anchor.set(0.5);
-        s.scale.set(PX);
-        s.blendMode = 'add';
-        s.position.set((at[0] + 0.5) * PX, (at[1] + 0.5) * PX);
-        over.addChild(s);
-        sparks.push({ s, age: 0, frames: g.frames });
-      }
-      for (let i = sparks.length - 1; i >= 0; i--) {
         const l = sparks[i];
+        l.s.position.set((at[0] + 0.5) * PX, (at[1] + 0.5) * PX);
+        l.s.alpha = 1;
+        l.age = 0;
+        l.live = true;
+      }
+      for (let i = 0; i < glinters.length; i++) {
+        const l = sparks[i], frames = glinters[i].frames;
+        if (!l.live) continue;
         l.age += dt;
         const k = Math.floor(l.age / 0.07);
-        if (k >= l.frames.length) { l.s.destroy(); sparks.splice(i, 1); continue; }
-        l.s.texture = l.frames[k];
+        if (k >= frames.length) { l.live = false; l.s.alpha = 0; continue; }
+        l.s.texture = frames[k];
       }
     },
   };

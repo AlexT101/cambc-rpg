@@ -566,7 +566,7 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
       curtainSprite.texture = curtainFrames[Math.max(0, Math.min(2, Math.round(1 + (draught - 0.6) * 4 * Math.sin(time * 0.5))))];
 
       // The player's shadow runs from the fire and the lamp, and from the sun where it stands in it.
-      const bodies = ctx.bodies().filter(b => b.fighter);
+      const bodies = ctx.fighters();
       const sources: FireLight[] = [
         { gx: FIRE.x * px, gy: FIRE.gy * px, power: 0.9 * fl, flick: fl },
         { gx: LAMP_AT.x * px, gy: LAMP_AT.gy * px, power: 0.5, flick: 1 },

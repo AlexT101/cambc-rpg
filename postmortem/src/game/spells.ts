@@ -160,20 +160,21 @@ interface Projectiles {
 /** The visualiser's `Yo`: sprites flying along flights, shedding a trail, bursting or throwing rubble where they land. */
 function projectiles(ctx: EffectContext, o: Projectiles): Effect {
   const t = o.trail;
-  const shots = o.flights.map(f => ({ f, fx: new Fx(ctx.layer, o.sprite, o.scale) }));
+  // Each flight's landing, worked out once a sample (the flight's path read at its end, live as the path is) for its
+  // rubble and burst to read.
+  const shots = o.flights.map(f => ({ f, fx: new Fx(ctx.layer, o.sprite, o.scale), land: { x: 0, y: 0, offsetX: 0, offsetY: 0 } }));
   const parts: { fx: Fx; born: number; duration: number; point: Origin; dx: number; dy: number; height: number; fall: number; opacity: number; angle: number; spin: number }[] = [];
   const bursts: Effect[] = [];
   const add = (sprites: Frame[], born: number, duration: number, point: Origin, scale: number, dx: number, dy: number, height: number, fall: number, opacity: number, spin: boolean) => {
     if (!sprites.length || duration <= 0) return;
     parts.push({ fx: new Fx(ctx.layer, pick(sprites), scale), born, duration, point, dx, dy, height, fall, opacity, spin: spin ? sym() * Math.PI * 4 : 0, angle: spin ? sym() * Math.PI : 0 });
   };
-  for (const { f } of shots) {
+  for (const { f, land } of shots) {
     if (t.intervalMs > 0) for (let ms = f.startMs + t.intervalMs; ms < f.landMs; ms += t.intervalMs) {
       const point = f.path((ms - f.startMs) / (f.landMs - f.startMs)), fade = f.fadeInMs ? Math.min(1, (ms - f.startMs) / f.fadeInMs) : 1;
       add(t.sprites, ms, t.lifetimeMs, point, o.scale * t.scale * (0.8 + rand() * 0.4), sym() * t.drift, 0, 0, t.fall * (0.7 + rand() * 0.6), t.opacity * fade, false);
     }
-    // Read live, so a shot at a champion on the move bursts where it lands.
-    const land: Origin = { get x() { return f.path(1).x; }, get y() { return f.path(1).y; }, get offsetX() { return f.path(1).offsetX; }, get offsetY() { return f.path(1).offsetY; } };
+    // Read live (`land`, each sample), so a shot at a champion on the move bursts where it lands.
     if (o.burst && t.sprites.length) bursts.push(burst(ctx, { ...o.burst, scale: o.scale * t.scale }, t.sprites, land, f.landMs));
     const r = o.rubble;
     if (r) for (let k = 0; k < r.count; k++) {
@@ -186,9 +187,10 @@ function projectiles(ctx: EffectContext, o: Projectiles): Effect {
     impactMs: Number.isFinite(first) ? first : 0,
     durationMs: Math.max(0, ...o.flights.map(f => f.landMs), ...parts.map(p => p.born + p.duration), ...bursts.map(b => b.durationMs)),
     sample(ms) {
-      for (const { f, fx } of shots) {
-        const r = clamp01((ms - f.startMs) / (f.landMs - f.startMs)), p = f.path(r);
-        Object.assign(fx, { x: p.x, y: p.y, xOffset: p.offsetX, yOffset: p.offsetY });
+      for (const { f, fx, land } of shots) {
+        const r = clamp01((ms - f.startMs) / (f.landMs - f.startMs)), p = f.path(r), q = f.path(1);
+        land.x = q.x; land.y = q.y; land.offsetX = q.offsetX; land.offsetY = q.offsetY;
+        fx.x = p.x; fx.y = p.y; fx.xOffset = p.offsetX; fx.yOffset = p.offsetY;
         if (o.faceTravel) {
           const a = project(f.path(Math.max(0, r - 0.001))), b = project(f.path(Math.min(1, r + 0.001)));
           fx.rotation = Math.atan2(b.x - a.x, a.y - b.y);
@@ -227,8 +229,11 @@ function burst(ctx: EffectContext, c: BurstConfig, sprites: Frame[], origin: Ori
     durationMs: startMs + c.durationMs,
     sample(ms) {
       const t = clamp01((ms - startMs) / c.durationMs), out = 1 - (1 - t) ** 3, opacity = ms < startMs || !ctx.visible(origin) ? 0 : (1 - t) ** 2;
-      for (const { fx, dx, dy } of parts) {
-        Object.assign(fx, { x: origin.x, y: origin.y, xOffset: origin.offsetX + dx * out, yOffset: origin.offsetY + dy * out - (c.fall ?? 0) * t * t, opacity });
+      // Read once: the origin may be live, worked out on each read.
+      const x = origin.x, y = origin.y, ox = origin.offsetX, oy = origin.offsetY, fall = (c.fall ?? 0) * t * t;
+      for (const p of parts) {
+        const fx = p.fx;
+        fx.x = x; fx.y = y; fx.xOffset = ox + p.dx * out; fx.yOffset = oy + p.dy * out - fall; fx.opacity = opacity;
         fx.draw();
       }
     },
@@ -255,7 +260,8 @@ function rubble(ctx: EffectContext, c: RubbleConfig, sprites: Frame[], points: P
     sample(ms) {
       const n = clamp01((ms - startMs) / Math.max(1, c.durationMs));
       for (const p of parts) {
-        Object.assign(p.fx, { x: p.origin.x + p.dx * n, y: p.origin.y + p.dy * n, yOffset: 4 * n * (1 - n) * p.height, rotation: p.angle + p.spin * n });
+        const fx = p.fx;
+        fx.x = p.origin.x + p.dx * n; fx.y = p.origin.y + p.dy * n; fx.yOffset = 4 * n * (1 - n) * p.height; fx.rotation = p.angle + p.spin * n;
         p.fx.opacity = ms < startMs || !ctx.visible(p.fx) ? 0 : 1 - n;
         p.fx.draw();
       }
@@ -685,10 +691,11 @@ export const resetFists: SelfEffect = (ctx, centre) => {
       const a = clamp01((ms - c.appearMs) / c.bumpMs), fade = clamp01((ms - hold) / c.fadeMs), back = clamp01((ms - bump) / c.holdMs);
       const gap = c.spread + (c.contact - c.spread) * a * a + c.recoil * back;
       const opacity = ms < 0 || !ctx.visible(centre) ? 0 : Math.min(1, ms / c.appearMs) * (1 - fade);
-      fists.forEach((fx, i) => {
-        Object.assign(fx, { x: centre.x, y: centre.y, xOffset: centre.offsetX + (i === 0 ? -gap : gap), yOffset: centre.offsetY + c.height, opacity });
+      for (let i = 0; i < fists.length; i++) {
+        const fx = fists[i];
+        fx.x = centre.x; fx.y = centre.y; fx.xOffset = centre.offsetX + (i === 0 ? -gap : gap); fx.yOffset = centre.offsetY + c.height; fx.opacity = opacity;
         fx.draw();
-      });
+      }
     },
     dispose() { for (const fx of fists) fx.sprite.destroy(); },
   };
@@ -756,6 +763,14 @@ export const shieldBubble = (seconds: number): SelfEffect => (ctx, centre, caste
     return s;
   };
   const bubble = sprite(false), ripple = sprite(true), total = seconds * 1000;
+  const put = (s: Sprite, scale: number, alpha: number, shown: boolean, x: number, y: number) => {
+    s.visible = shown && alpha > 0;
+    s.position.set(x, y);
+    s.scale.set(scale * ART);
+    s.alpha = alpha;
+    // In front of the caster, whose feet are at y + tall / 2, and behind the row below.
+    s.zIndex = y + (tall / 2) * ART + B * 0.3;
+  };
   return {
     impactMs: 0,
     durationMs: total,
@@ -765,17 +780,8 @@ export const shieldBubble = (seconds: number): SelfEffect => (ctx, centre, caste
       const grow = 1 - (1 - clamp01(ms / c.inMs)) ** 3, out = clamp01((ms - (total - c.outMs)) / c.outMs);
       const shimmer = 0.9 + 0.1 * Math.cos((2 * Math.PI * Math.max(0, ms - c.inMs)) / c.shimmerMs);
       const r = clamp01((ms - c.rippleDelayMs) / c.rippleMs);
-      for (const [s, scale, alpha] of [
-        [bubble, c.from + (1 - c.from) * grow + 0.04 * out * out, grow * (1 - out) * shimmer],
-        [ripple, 1 + (c.rippleTo - 1) * (1 - (1 - r) ** 2), ms < c.rippleDelayMs ? 0 : 0.7 * (1 - r) ** 2],
-      ] as const) {
-        s.visible = shown && alpha > 0;
-        s.position.set(x, y);
-        s.scale.set(scale * ART);
-        s.alpha = alpha;
-        // In front of the caster, whose feet are at y + tall / 2, and behind the row below.
-        s.zIndex = y + (tall / 2) * ART + B * 0.3;
-      }
+      put(bubble, c.from + (1 - c.from) * grow + 0.04 * out * out, grow * (1 - out) * shimmer, shown, x, y);
+      put(ripple, 1 + (c.rippleTo - 1) * (1 - (1 - r) ** 2), ms < c.rippleDelayMs ? 0 : 0.7 * (1 - r) ** 2, shown, x, y);
     },
     dispose() { bubble.destroy(); ripple.destroy(); },
   };

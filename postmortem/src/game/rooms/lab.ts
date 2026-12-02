@@ -759,7 +759,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
       }
 
       // The fighters' shadows run from the lamps.
-      const bodies: LitBody[] = ctx.bodies().filter(b => b.fighter);
+      const bodies: LitBody[] = ctx.fighters();
       const sources: FireLight[] = lamps.map(l => ({ gx: l.l.x * PX, gy: l.l.gy * PX, power: l.k * 0.8, flick: l.k }));
       night.update(dt, bodies, sources, 1);
 

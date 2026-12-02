@@ -21,12 +21,12 @@ import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
 import { clipToLand, landTexture, type LandTexture } from './landsheet';
 import { FOOT_OFFSET, footSize, footTexture } from './fx/pixel';
 import { THEMES } from './themes';
-import { createFx, parseFx, type FxLayers, type FxModule, type FxUnit, type MoveKind } from './fx';
+import { createFx, parseFx, type FxFrame, type FxLayers, type FxModule, type FxUnit, type MoveKind } from './fx';
 import { generateWorld, Tile, type Entity, type Portal, type World } from './world';
 import { Iris } from './iris';
 import type { Change } from './lab/changes';
 import { Marker, type MarkerDirection } from './marker';
-import { BUILDINGS, ROOMS, VIEW_TILES, type MinigameFrame, type Rect, type RoomScene, type ViewRect } from './rooms';
+import { BUILDINGS, ROOMS, VIEW_TILES, type MinigameFrame, type Rect, type RoomContext, type RoomScene, type ViewRect } from './rooms';
 import type { ArenaPanel } from './arena/types';
 import type { CaveScene } from './rooms/cave';
 import { Arcade } from './minigame/arcade';
@@ -207,6 +207,11 @@ interface Unit {
   tough?: { hp: number; dmg: number };
 }
 
+/** An entry of a room's `fighters()`. */
+type LitFighter = ReturnType<RoomContext['fighters']>[number];
+/** A level with none of the player's bodies. */
+const NO_UNITS: readonly Unit[] = [];
+
 type Move = { fx: number; fy: number; tx: number; ty: number; t: number; dur: number; dash?: boolean };
 
 /**
@@ -375,6 +380,21 @@ export class Game {
   /** Play-clock time (s) each ability is ready again, by id. */
   private readyAt = new Map<string, number>();
   private shown: { character: string; steps: number[] } | null = null;
+  /** `champions()`, kept while the bodies are the same. */
+  private championList: readonly Unit[] = [];
+  /** `viewRect()`'s rect, worked out again on each call. */
+  private viewBox: ViewRect = { x0: 0, y0: 0, x1: 0, y1: 0 };
+  /** The frame handed to the effects and a room's update, and the player's feet in it, filled again each frame. */
+  private fxFrame: FxFrame = { dt: 0, time: 0, view: this.viewBox, scale: 1, player: { x: 0, y: 0 } };
+  private roomFrame = { dt: 0, time: 0, view: this.viewBox, player: { x: 0, y: 0 } };
+  /** The player's feet, for the foliage. */
+  private playerFeet = { x: 0, y: 0 };
+  /** Whether the strays' `seen` this frame is outdoors. */
+  private strayOut = false;
+  private straySeen = (x: number, y: number) => this.strayOut && !!this.outdoor.visible[y * this.outdoor.world.width + x];
+  /** The player's bodies and their tiles, for `trackBushes`. */
+  private bushBodies: Unit[] = [];
+  private bushTiles: Point[] = [];
   /** The start islet's land from Tavi's row south, by tile index: the ability bar waits until the player leaves it. */
   private startIslet = new Set<number>();
   /** The player has first left the start islet (walked out past Tavi, or arrived anywhere else). */
@@ -1089,6 +1109,15 @@ export class Game {
     const def = ROOMS[name], world = def.world(), level = this.makeLevel(name, world), ground = new Container(), over = new Container();
     level.view.addChild(ground, level.shadows, level.telegraphs.view, level.sorted, over, level.bars);
     this.showLevel(level, false);
+    // `fighters()`'s array, and its entries, reused from call to call.
+    const fighters: LitFighter[] = [], kept: LitFighter[] = [];
+    const lit = (u: Unit) => {
+      let b = kept[fighters.length];
+      if (!b) kept.push((b = { sprite: '', frame: u.frame, x: 0, y: 0, alpha: 0, flip: 1, fighter: true, key: u.sprite }));
+      b.sprite = u.entity?.sprite ?? ''; b.frame = u.frame; b.x = u.x; b.y = u.y;
+      b.alpha = u.sprite.visible ? u.sprite.alpha : 0; b.flip = Math.sign(u.sprite.scale.x) || 1; b.key = u.sprite;
+      fighters.push(b);
+    };
     level.room = def.build({
       atlases: this.atlases, world, ground, shadows: level.shadows, sorted: level.sorted, over,
       renderer: this.app.renderer, time: () => this.time, playTime: () => this.playClock, fightTime: () => this.fightTime,
@@ -1110,12 +1139,13 @@ export class Game {
         return true;
       },
       panel: p => { if (this.level === level || !p) this.callbacks.onPanel?.(p); },
-      bodies: () => {
-        const mine = this.level === level ? this.champions() : [];
-        return [...level.units.filter(u => !u.dead && (u.entity || mine.includes(u))), ...mine.filter(u => !level.units.includes(u))].map(u => ({
-          sprite: u.entity?.sprite ?? '', frame: u.frame, x: u.x, y: u.y, alpha: u.sprite.visible ? u.sprite.alpha : 0,
-          flip: Math.sign(u.sprite.scale.x) || 1, fighter: !!u.foe || mine.includes(u), key: u.sprite,
-        }));
+      fighters: () => {
+        // The level's creatures, then the player's bodies not among them; each entry kept and filled again.
+        fighters.length = 0;
+        const mine = this.level === level ? this.champions() : NO_UNITS;
+        for (const u of level.units) if (!u.dead && (u.entity || mine.includes(u)) && (u.foe || mine.includes(u))) lit(u);
+        for (const u of mine) if (!level.units.includes(u)) lit(u);
+        return fighters;
       },
       blocked: (x, y) => this.targets().some(t => t.tile.x === x && t.tile.y === y),
       shake: amount => { if (this.level === level) this.kick = Math.max(this.kick, amount); },
@@ -1344,9 +1374,10 @@ export class Game {
     this.updateAbilityBar();
     this.updateMarkers();
     this.updateCursor();
-    const view = this.viewRect(), outdoors = this.level === this.outdoor;
+    const view = this.viewRect(), outdoors = this.level === this.outdoor, feet = this.playerFeet;
+    feet.x = this.player.x; feet.y = this.player.y;
     if (outdoors) {
-      this.foliage.update(this.time, dt, { x: this.player.x, y: this.player.y }, view);
+      this.foliage.update(this.time, dt, feet, view);
       // Whole art pixels, so the clouds' steps stay on the ground's grid as they drift.
       const px = B / ART_RES;
       this.clouds.tilePosition.set(Math.round((this.time * 9) / px) * px, Math.round((this.time * 4) / px) * px);
@@ -1356,19 +1387,19 @@ export class Game {
       this.cullBuildings(view);
     }
     // Out of every room's sight, a stray that bolted comes home. On the play clock, as its pets and frights: held with play.
-    const ov = this.outdoor.visible, ow = this.outdoor.world.width;
-    this.strays?.update(this.paused ? 0 : dt, this.playClock, (x, y) => outdoors && !!ov[y * ow + x]);
+    this.strayOut = outdoors;
+    this.strays?.update(this.paused ? 0 : dt, this.playClock, this.straySeen);
     if (outdoors) {
       this.updatePrize(dt);
     } else if (!this.minigame) {
-      this.level.room!.update({ dt, time: this.time, view, player: { x: this.player.x, y: this.player.y } });
+      this.level.room!.update(this.roomFrameOf(dt, this.time));
       // Rubble comes and goes in a room with sight, so what the player sees is cast again whenever it or the tiles change.
       if (this.level.room!.sight) this.updateFov();
     } else if (!this.paused || this.survey) {
       // A minigame holds still, its clock too, while play is held; showing a new map whole, it is drawn as it stands,
       // no time passing, so its guards and their sight show from the start.
       const step = this.paused ? 0 : dt;
-      this.level.room!.update({ dt: step, time: this.playClock, view, player: { x: this.player.x, y: this.player.y } });
+      this.level.room!.update(this.roomFrameOf(step, this.playClock));
       // Rubble comes and goes in a room with sight, so what the player sees is cast again whenever it or the tiles change.
       if (this.level.room!.sight) this.updateFov();
     }
@@ -1382,7 +1413,7 @@ export class Game {
     if (this.deathScene && !this.deathScene.update(dt, this.app.screen.width, this.app.screen.height)) this.deathScene = null;
     // The effects belong to the islands, but for the grade, which is the camera's.
     if (this.fx.length) {
-      const f = { dt, time: this.time, view, scale: this.camera.scale.x, player: { x: this.player.x, y: this.player.y } };
+      const f = this.fxFrameOf(dt);
       for (const m of this.fx) if (outdoors || m.name === 'grade') m.update(f);
     }
     // Their camera shake too, which a room never sees.
@@ -1523,7 +1554,7 @@ export class Game {
     if (!this.player || this.dead || this.busy || !this.destination(id)) return false;
     this.queued = null;
     // Out of view (at the war room's table, framed on it), there is nothing to watch go: it lands at once.
-    const v = this.viewRect(), p = this.player, seen = p.x >= v.x0 + B && p.x <= v.x1 - B && p.y >= v.y0 + B && p.y <= v.y1 - 2 * B;
+    const v = this.viewRect({ x0: 0, y0: 0, x1: 0, y1: 0 }), p = this.player, seen = p.x >= v.x0 + B && p.x <= v.x1 - B && p.y >= v.y0 + B && p.y <= v.y1 - 2 * B;
     this.beaming = { to: () => this.destination(id) ?? { level: 'outdoor', ...this.outdoor.world.start }, t: seen ? 0 : BEAM_OUT, switched: false, beams: this.beams('out') };
     return true;
   }
@@ -1886,10 +1917,13 @@ export class Game {
     if (m.t >= 1) f.move = null;
   }
 
-  /** Where the camera heads: above the player's feet, and in a room held over its middle and kept inside it. */
-  private cameraTarget(): Point {
+  /**
+   * Where the camera heads: above the player's feet, and in a room held over its middle and kept inside it. `room`:
+   * `roomView()`, if the caller has it already.
+   */
+  private cameraTarget(room?: { x: number; y: number; zoom: number } | null): Point {
     if (this.tour) return this.tour.at(this.time * SHOWCASE_SPEED * B);
-    const view = this.roomView();
+    const view = room === undefined ? this.roomView() : room;
     if (view) return this.steered(view);
     let px = this.player.x, py = this.player.y - B * 0.4;
     const c = this.level.room?.camera, foe = this.focus();
@@ -1986,9 +2020,9 @@ export class Game {
     // A room's zoom for the player's place eases at the centre's own rate, so the two move as one. Its last sliver
     // (under half a pixel at the screen's edge) lands at once: against a centre rounded to whole pixels, an easing
     // tail that small only flickers the edges by a pixel.
-    const k = 1 - Math.exp(-dt * FOLLOW), zoomTo = this.roomView()?.zoom ?? 1;
+    const k = 1 - Math.exp(-dt * FOLLOW), room = this.roomView(), zoomTo = room?.zoom ?? 1;
     this.roomZoom = Math.abs(zoomTo - this.roomZoom) * height < 1 ? zoomTo : this.roomZoom + (zoomTo - this.roomZoom) * k;
-    const target = this.cameraTarget();
+    const target = this.cameraTarget(room);
     this.cam.x += (target.x - this.cam.x) * k;
     this.cam.y += (target.y - this.cam.y) * k;
     let scale = this.viewScale(), cx = this.cam.x, cy = this.cam.y;
@@ -2049,11 +2083,12 @@ export class Game {
     if (!this.player || this.destroyed) return;
     this.updateCamera(0);
     if (this.level !== this.outdoor) return;
-    const view = this.viewRect();
-    this.foliage.update(this.time, 0, { x: this.player.x, y: this.player.y }, view);
+    const view = this.viewRect(), feet = this.playerFeet;
+    feet.x = this.player.x; feet.y = this.player.y;
+    this.foliage.update(this.time, 0, feet, view);
     this.cullBuildings(view);
     this.fog.update(0, this.time, view);
-    const f = { dt: 0, time: this.time, view, scale: this.camera.scale.x, player: { x: this.player.x, y: this.player.y } };
+    const f = this.fxFrameOf(0);
     for (const m of this.fx) if (m.name === 'fogedge') m.update(f);
   };
 
@@ -2077,10 +2112,26 @@ export class Game {
     }
   }
 
-  private viewRect() {
+  /** The world rect on screen, a tile larger each way (two below), into `v`: the frame's rect, worked out again on each call. */
+  private viewRect(v: ViewRect = this.viewBox): ViewRect {
     const s = this.camera.scale.x, { width, height } = this.app.screen;
     const x0 = -this.camera.position.x / s, y0 = -this.camera.position.y / s;
-    return { x0: x0 - B, y0: y0 - B, x1: x0 + width / s + B, y1: y0 + height / s + 2 * B };
+    v.x0 = x0 - B; v.y0 = y0 - B; v.x1 = x0 + width / s + B; v.y1 = y0 + height / s + 2 * B;
+    return v;
+  }
+
+  /** The effects' frame, filled for now (the view as `viewRect` last worked it out). */
+  private fxFrameOf(dt: number): FxFrame {
+    const f = this.fxFrame;
+    f.dt = dt; f.time = this.time; f.scale = this.camera.scale.x; f.player.x = this.player.x; f.player.y = this.player.y;
+    return f;
+  }
+
+  /** A room's frame, filled for now (the view as `viewRect` last worked it out). */
+  private roomFrameOf(dt: number, time: number) {
+    const f = this.roomFrame;
+    f.dt = dt; f.time = time; f.player.x = this.player.x; f.player.y = this.player.y;
+    return f;
   }
 
   private animateUnits(dt: number) {
@@ -2528,7 +2579,12 @@ export class Game {
   // ------------------------------------------------------------------ camps
 
   /** The player's bodies: the player, and Issac behind Cassi. */
-  private champions(): Unit[] { return this.partner ? [this.player, this.partner.unit] : [this.player]; }
+  private champions(): readonly Unit[] {
+    // Made again only when a body changes; a caller holding the old array keeps it as it was.
+    const c = this.championList, p = this.partner?.unit;
+    if (c[0] !== this.player || c[1] !== p || c.length !== (p ? 2 : 1)) this.championList = p ? [this.player, p] : [this.player];
+    return this.championList;
+  }
 
   private groupCamps() {
     const at = new Map<string, Unit>();
@@ -3150,12 +3206,20 @@ export class Game {
     }
   }
 
+  /** How many of its HUD's steps an ability's cooldown has left. */
+  private cooldownStep(a: Ability) {
+    return clamp(Math.ceil((((this.readyAt.get(a.id) ?? 0) - this.playClock) / a.cooldown) * COOLDOWN_STEPS), 0, COOLDOWN_STEPS);
+  }
+
   /** Tells the HUD when the champion changes or a cooldown passes one of its steps. */
   private updateAbilityHud() {
-    const abilities = abilitiesFor(this.sprite);
-    const steps = abilities.map(a => clamp(Math.ceil((((this.readyAt.get(a.id) ?? 0) - this.playClock) / a.cooldown) * COOLDOWN_STEPS), 0, COOLDOWN_STEPS));
-    const shown = this.shown;
-    if (shown && shown.character === this.sprite && shown.steps.every((v, i) => v === steps[i])) return;
+    const abilities = abilitiesFor(this.sprite), shown = this.shown;
+    if (shown && shown.character === this.sprite) {
+      let same = true;
+      for (let i = 0; i < shown.steps.length && same; i++) same = i < abilities.length && shown.steps[i] === this.cooldownStep(abilities[i]);
+      if (same) return;
+    }
+    const steps = abilities.map(a => this.cooldownStep(a));
     this.shown = { character: this.sprite, steps };
     this.callbacks.onAbilities(abilities.map((a, i) => ({ id: a.id, name: a.name, input: a.key ? keyName(a.key) : a.input, icon: a.icon, step: steps[i] })));
   }
@@ -3367,10 +3431,12 @@ export class Game {
 
   /** Keeps each body's time in its bush cluster: a step into another cluster, or off bushes, starts it again. */
   private trackBushes() {
-    const bodies: [Unit, Point][] = [[this.player, this.tile]];
-    if (this.partner) bodies.push([this.partner.unit, this.partner.tile]);
-    for (const [u, tile] of bodies) {
-      const bush = bushCluster(this.level.world, tile), b = this.bushTime.get(u);
+    const bodies = this.bushBodies, tiles = this.bushTiles;
+    bodies[0] = this.player; tiles[0] = this.tile;
+    bodies.length = tiles.length = 1;
+    if (this.partner) { bodies.push(this.partner.unit); tiles.push(this.partner.tile); }
+    for (let i = 0; i < bodies.length; i++) {
+      const u = bodies[i], tile = tiles[i], bush = bushCluster(this.level.world, tile), b = this.bushTime.get(u);
       if (!b || b.bush !== bush) this.bushTime.set(u, { bush, since: this.fightTime });
     }
   }

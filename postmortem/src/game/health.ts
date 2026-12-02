@@ -1,4 +1,4 @@
-import { Container, Graphics, Sprite } from 'pixi.js';
+import { Container, Sprite, Texture } from 'pixi.js';
 import type { Atlases } from './atlas';
 import { B } from './foliage';
 
@@ -27,17 +27,33 @@ export function settle(h: Health, dt: number): boolean {
   return h.hp < 1 || h.trail !== h.hp;
 }
 
-/** The visualiser's health bar (`z_`): its frame sprite, filled with health, a heal filling in, the damage trail and shield. */
+/**
+ * The visualiser's health bar (`z_`): its frame sprite, filled with health, a heal filling in, the damage trail and shield.
+ * The fill is a fixed set of white sprites, one per segment per row, tinted once and stretched to each frame's share:
+ * a Graphics redrawn as the trail eases would rebuild its context, and its group, every frame.
+ */
 export class HealthBar {
   readonly view = new Container();
-  private fill = new Graphics();
+  private fill = new Container();
+  /** One per segment (health, healing, damage, shield) per row of `FILL_ROWS`, segment-major. */
+  private rects: Sprite[] = [];
   /** The health last drawn: hp, trail and shield. */
   private drawn = [NaN, NaN, NaN];
 
-  constructor(atlases: Atlases, private color: number, private damageColor: number) {
+  constructor(atlases: Atlases, color: number, damageColor: number) {
     const frame = new Sprite(atlases.frame('ui-atlas', 16, 0).texture);
     frame.position.set(-W / 2, -H / 2);
     this.fill.position.set(-W / 2, -H / 2);
+    for (const tint of [color, halve(color), damageColor, HEALTH_BAR.shieldColor]) {
+      for (const [y] of FILL_ROWS) {
+        // Texture.WHITE is 1x1, so a sprite's scale is its size in frame pixels; an empty one is 0 wide.
+        const r = new Sprite({ texture: Texture.WHITE, tint });
+        r.position.set(0, y);
+        r.scale.set(0, 1);
+        this.rects.push(r);
+        this.fill.addChild(r);
+      }
+    }
     this.view.addChild(frame, this.fill);
     this.view.scale.set((HEALTH_BAR.width * B) / W);
   }
@@ -53,20 +69,21 @@ export class HealthBar {
     d[0] = h.hp; d[1] = h.trail; d[2] = h.shield;
     // As the visualiser splits it: the bar spans max health, or more when a shield pushes past it.
     const t = h.hp, damage = Math.max(0, h.trail - t), healing = Math.max(0, t - h.trail), n = Math.max(0, h.shield);
-    const total = Math.max(1, t + damage + n), span = W - 2 * INSET;
-    const g = this.fill.clear();
-    const segment = (a: number, b: number, color: number) => {
-      if (b <= a) return;
-      const x0 = INSET + (span * a) / total, x1 = INSET + (span * b) / total;
-      for (const [y, r0, r1] of FILL_ROWS) {
-        const l = Math.max(x0, r0), r = Math.min(x1, r1);
-        if (r > l) g.rect(l, y, r - l, 1).fill(color);
-      }
-    };
-    segment(0, t - healing, this.color);
-    segment(t - healing, t, halve(this.color));
-    segment(t, t + damage, this.damageColor);
-    segment(t + damage, t + damage + n, HEALTH_BAR.shieldColor);
+    const total = Math.max(1, t + damage + n);
+    this.segment(0, 0, t - healing, total);
+    this.segment(1, t - healing, t, total);
+    this.segment(2, t, t + damage, total);
+    this.segment(3, t + damage, t + damage + n, total);
+  }
+
+  /** Stretches segment `i`'s row sprites over [a, b) of `total`, each cut to its row's rounded ends. */
+  private segment(i: number, a: number, b: number, total: number) {
+    const span = W - 2 * INSET, x0 = INSET + (span * a) / total, x1 = INSET + (span * b) / total;
+    for (let j = 0; j < FILL_ROWS.length; j++) {
+      const s = this.rects[i * FILL_ROWS.length + j], row = FILL_ROWS[j];
+      const l = Math.max(x0, row[1]), r = Math.min(x1, row[2]);
+      if (b > a && r > l) { s.x = l; s.scale.x = r - l; } else s.scale.x = 0;
+    }
   }
 
   destroy() { this.view.destroy({ children: true }); }

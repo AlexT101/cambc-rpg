@@ -429,7 +429,7 @@ export function buildHall(ctx: RoomContext): RoomScene {
     fighterFilter: () => night.lift,
     darkness: () => night.level,
     update({ dt, time, view }) {
-      const bodies: LitBody[] = ctx.bodies().filter(b => b.fighter);
+      const bodies: LitBody[] = ctx.fighters();
       const sources: FireLight[] = [];
       for (const f of fires) {
         f.flick = flicker(time, f.seed);

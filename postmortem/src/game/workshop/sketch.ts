@@ -82,6 +82,8 @@ export class Sketch {
   private shown: Int8Array;
   private camps = new Map<number, { type: string; since: number }>();
   private spawns: Frame['spawns'] = null;
+  /** The last frame's spawns compared with those shown. */
+  private spawnsSeen: Frame['spawns'] = null;
   /** How many of the spawns show: team A's first, then its mirror. */
   private spawnCount = 0;
   private beats: Beat[] = [];
@@ -100,6 +102,10 @@ export class Sketch {
   /** How far the mirror's scrape has run, 0 to 1. */
   private scrape = 0;
   private dirty = true;
+  /** Each tile's kind as `draw` last found it. */
+  private kinds: Int8Array | null = null;
+  /** The image's pixels as words. */
+  private px: Uint32Array | null = null;
 
   /** `cell`: art pixels a tile, if not the easel's (`cellFor`). */
   constructor(readonly attempt: Attempt, private palette: Palette, speed = 1, cell?: number) {
@@ -309,7 +315,11 @@ export class Sketch {
         else this.camps.set(c.key, { type: c.type, since: time });
         this.dirty = true;
       }
-      if (b.frame.spawns && JSON.stringify(this.spawns) !== JSON.stringify(b.frame.spawns)) { this.spawns = b.frame.spawns; this.spawnCount = b.reveal === 'spawn' ? 0 : 2; this.dirty = true; }
+      // Each frame's spawns compared once, not every frame the beat runs.
+      if (b.frame.spawns && b.frame.spawns !== this.spawnsSeen) {
+        this.spawnsSeen = b.frame.spawns;
+        if (JSON.stringify(this.spawns) !== JSON.stringify(b.frame.spawns)) { this.spawns = b.frame.spawns; this.spawnCount = b.reveal === 'spawn' ? 0 : 2; this.dirty = true; }
+      }
       // A new spawn shows team A's, then its mirror.
       const count = b.reveal !== 'spawn' ? 2 : p >= 0.55 ? 2 : p >= 0.15 ? 1 : 0;
       if (this.spawns && count > this.spawnCount) { this.spawnCount = count; this.dirty = true; }
@@ -349,7 +359,8 @@ export class Sketch {
       d[j] = (c >> 16) & 255; d[j + 1] = (c >> 8) & 255; d[j + 2] = c & 255; d[j + 3] = 255;
     };
     // The canvas's edge, its south and east sides in shade.
-    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (x === 0 || y === 0 || x === cw - 1 || y === ch - 1) put(x, y, x === cw - 1 || y === ch - 1 ? PRIMER_EDGE : PRIMER);
+    for (let x = 0; x < cw; x++) { put(x, 0, x === cw - 1 ? PRIMER_EDGE : PRIMER); put(x, ch - 1, PRIMER_EDGE); }
+    for (let y = 1; y < ch - 1; y++) { put(0, y, PRIMER); put(cw - 1, y, PRIMER_EDGE); }
     const wipe = this.mirrorWipe;
     const kindAt = (tx: number, ty: number): number => {
       if (tx < 0 || ty < 0 || tx >= W || ty >= H) return -2;
@@ -367,8 +378,14 @@ export class Sketch {
       for (let s = 0; s < this.spawnCount; s++) { const r = this.spawns[s]; if (tx >= r[0] && tx < r[0] + r[2] && ty >= r[1] && ty < r[1] + r[3]) return s; }
       return -1;
     };
-    for (let ty = 0; ty < H; ty++) for (let tx = 0; tx < W; tx++) {
-      const kind = kindAt(tx, ty), team = kind >= 0 ? spawnTeam(tx, ty) : -1;
+    // Each tile's kind once, as each pixel of a lit lip reads the tile above's.
+    const kinds = (this.kinds ??= new Int8Array(W * H));
+    // Each pixel written whole, its four bytes in one.
+    const px = (this.px ??= new Uint32Array(d.buffer, d.byteOffset, cw * ch));
+    for (let ty = 0, i = 0; ty < H; ty++) for (let tx = 0; tx < W; tx++, i++) kinds[i] = kindAt(tx, ty);
+    for (let ty = 0, i = 0; ty < H; ty++) for (let tx = 0; tx < W; tx++, i++) {
+      const kind = kinds[i], team = kind >= 0 ? spawnTeam(tx, ty) : -1, above = ty > 0 ? kinds[i - W] : -2;
+      const age = time - this.wet[i], wet = kind >= 0 && age < WET;
       for (let v = 0; v < k; v++) for (let u = 0; u < k; u++) {
         const x = 1 + tx * k + u, y = 1 + ty * k + v;
         let c: number;
@@ -377,17 +394,14 @@ export class Sketch {
           // Spawns in team colour, ringed a step darker where there is room.
           const edge = k >= 3 && (u === 0 || v === 0 || u === k - 1 || v === k - 1) && spawnTeam(tx + (u === 0 ? -1 : u === k - 1 ? 1 : 0), ty + (v === 0 ? -1 : v === k - 1 ? 1 : 0)) !== team;
           c = edge ? TEAM_DARK[team] : k >= 2 && u === 0 && v === 0 ? TEAM_LIGHT[team] : TEAM[team];
-        } else if (kind === T.Wall) c = k >= 2 && v === 0 && kindAt(tx, ty - 1) !== T.Wall ? pal.wallLit : pal.wall;
-        else if (kind === T.Hole) c = k >= 2 && v === 0 && kindAt(tx, ty - 1) !== T.Hole && kindAt(tx, ty - 1) >= 0 ? pal.holeLip : pal.hole;
+        } else if (kind === T.Wall) c = k >= 2 && v === 0 && above !== T.Wall ? pal.wallLit : pal.wall;
+        else if (kind === T.Hole) c = k >= 2 && v === 0 && above !== T.Hole && above >= 0 ? pal.holeLip : pal.hole;
         else if (kind === T.Bush) c = k >= 2 && (u + v + tx + ty) % 2 === 0 ? pal.bushLit : pal.bush;
         else if (kind === T.Altar) c = altarPx(k, u, v);
         else c = pal.ground;
         // Fresh paint a step paler, drying back over WET seconds in dithered steps.
-        if (kind >= 0) {
-          const age = time - this.wet[ty * W + tx];
-          if (age < WET && bayer4(x, y) < 1 - age / WET) c = mix(c, 0xfff6e0, 0.32);
-        }
-        put(x, y, c);
+        if (wet && bayer4(x, y) < 1 - age / WET) c = pale(c);
+        px[y * cw + x] = word(c);
       }
     }
     for (const [key, camp] of this.camps) {
@@ -404,7 +418,7 @@ export class Sketch {
         const behind = lead - x, a = behind < 0 ? 0.5 : behind < 2 ? 0.75 : 0.42 * (1 - behind / trail);
         if (behind >= 2 && bayer4(x, y) > a / 0.42) continue;
         const j = (y * cw + x) * 4, k = behind >= 2 ? 0.3 : a;
-        for (let c = 0; c < 3; c++) d[j + c] = Math.round(d[j + c] + ([255, 250, 228][c] - d[j + c]) * k);
+        for (let c = 0; c < 3; c++) d[j + c] = Math.round(d[j + c] + (SWEEP[c] - d[j + c]) * k);
       }
     }
     // A rejected canvas scraped back to primer from its edges in, in dithered steps.
@@ -424,8 +438,20 @@ export class Sketch {
 /** Seconds fresh paint shows paler. */
 const WET = 0.22;
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t)) * 0.75 + t * 0.25;
+/** The sweep's light. */
+const SWEEP = [255, 250, 228];
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const bayer4 = (x: number, y: number) => (BAYER4[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+/** An opaque colour as the word holding its four bytes in an image's order (red first in memory). */
+const LITTLE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+const word = (c: number) => (LITTLE ? (0xff000000 | ((c & 255) << 16) | (c & 0xff00) | ((c >> 16) & 255)) >>> 0 : ((c << 8) | 255) >>> 0);
+/** A colour in fresh paint, a step paler: made once a colour. */
+const PALE = new Map<number, number>();
+function pale(c: number) {
+  let p = PALE.get(c);
+  if (p === undefined) PALE.set(c, (p = mix(c, 0xfff6e0, 0.32)));
+  return p;
+}
 function mix(a: number, b: number, t: number) {
   const ch = (c: number, s: number) => (c >> s) & 255;
   return [16, 8, 0].reduce((o, s) => o | (Math.round(ch(a, s) + (ch(b, s) - ch(a, s)) * t) << s), 0);

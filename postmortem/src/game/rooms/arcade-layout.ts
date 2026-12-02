@@ -386,7 +386,7 @@ export function paintArcade(ctx: RoomContext): ArcadeLook {
       for (const [k, l] of marqueeLights.entries()) l.core!.alpha = 0.9 + 0.1 * valueNoise(time * 2, k, 79);
       shadowLights[0].power = lights[0].power * signK;
       shadowLights[0].flick = signK;
-      night.update(dt, ctx.bodies().filter(b => b.fighter), shadowLights, 1);
+      night.update(dt, ctx.fighters(), shadowLights, 1);
     },
   };
 }

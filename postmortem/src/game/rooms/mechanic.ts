@@ -762,7 +762,7 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
       ripple.position.set(SUMP.x * PX, SUMP.y1 * PX);
 
       // The player's shadow runs from the lamps.
-      const bodies = ctx.bodies().filter(b => b.fighter);
+      const bodies = ctx.fighters();
       night.update(dt, bodies, sources, 1);
     },
   };

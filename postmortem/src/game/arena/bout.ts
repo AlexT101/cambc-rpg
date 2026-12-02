@@ -104,6 +104,8 @@ export class Bout {
   private effects: { effect: Effect; t: number; onImpact?: () => void }[] = [];
   private gems: { g: Graphics; from: Point; to: () => Point; t: number; lift: number }[] = [];
   private puffs: { s: Sprite; x: number; y: number; vx: number; vy: number; age: number; life: number }[] = [];
+  /** `bodies()`'s entries, kept from call to call. */
+  private lit: LitBody[] = [];
   private time = 0;
 
   /** The host's effects, drawn only over the set: a fighter off it shows nothing it does. */
@@ -648,31 +650,8 @@ export class Bout {
   }
 
   private place(dt: number) {
-    const all: Actor[] = [...this.figs, ...this.camps.values()];
-    const s = IMPACT_SHAKE, art = B / 40;
-    for (const a of all) {
-      a.shown += (a.show - a.shown) * Math.min(1, dt * (a.show ? 8 : 5));
-      if (Math.abs(a.show - a.shown) < 0.01) a.shown = a.show;
-      const age = this.time - a.hitAt, hit = a.hitAt >= 0 && age < s.durationMs / 1000;
-      const shake = hit ? Math.round(chirp(age, s.durationMs / 1000, clamp(a.hitSize, s.minDamageFraction, 0.5), s.startHz, s.endHz) * s.amplitude * 40) * art : 0;
-      const b = a.body;
-      // A dying body sinks as it fades.
-      const sink = a.alive ? 0 : (1 - a.shown) * B * 0.25;
-      b.position.set(a.x + a.nudge.x + shake, a.y - a.hop + a.nudge.y + sink);
-      b.scale.set(a.flip * (B / 40), B / 40);
-      b.zIndex = a.y;
-      b.alpha = a.shown;
-      b.visible = a.shown > 0.01;
-      b.tint = hit && age < 0.09 ? 0xff4a4a : hit && age < 0.18 ? 0xff9a9a : 0xffffff;
-      b.breathe(this.time / 3.2 + (a.x * 0.013) % 1);
-      settle(a.health, dt);
-      a.bar.place(a.x + a.nudge.x, a.y - a.hop + a.nudge.y, a.frame.anchorY);
-      a.bar.draw(a.health);
-      const camp = !('f' in a);
-      a.bar.view.visible = b.visible && a.alive && (!camp || a.health.hp < 1 || a.health.trail < 1);
-      a.bar.view.alpha = a.shown;
-      if (a.stun) a.stun.place({ x: b.position.x / B - 0.5, y: (a.y + a.nudge.y) / B - 0.5 }, a.frame.anchorY / 40);
-    }
+    for (const a of this.figs) this.placeOne(a, dt);
+    for (const a of this.camps.values()) this.placeOne(a, dt);
     for (const f of this.figs) if (f.channel) {
       const c = f.channel;
       c.lit += (c.done / c.turns - c.lit) * Math.min(1, dt * 8);
@@ -685,9 +664,42 @@ export class Bout {
     }
   }
 
-  /** The fighters on the set, for the light map's shadows. */
-  bodies(): LitBody[] {
-    return this.figs.filter(f => f.shown > 0.05).map(f => ({ frame: f.frame, x: f.x + f.nudge.x, y: f.y + f.nudge.y, alpha: f.shown, flip: f.flip, fighter: true, key: f.body }));
+  /** A fighter's or camp's body, bar and stun, eased and placed for the frame. */
+  private placeOne(a: Actor, dt: number) {
+    const s = IMPACT_SHAKE, art = B / 40;
+    a.shown += (a.show - a.shown) * Math.min(1, dt * (a.show ? 8 : 5));
+    if (Math.abs(a.show - a.shown) < 0.01) a.shown = a.show;
+    const age = this.time - a.hitAt, hit = a.hitAt >= 0 && age < s.durationMs / 1000;
+    const shake = hit ? Math.round(chirp(age, s.durationMs / 1000, clamp(a.hitSize, s.minDamageFraction, 0.5), s.startHz, s.endHz) * s.amplitude * 40) * art : 0;
+    const b = a.body;
+    // A dying body sinks as it fades.
+    const sink = a.alive ? 0 : (1 - a.shown) * B * 0.25;
+    b.position.set(a.x + a.nudge.x + shake, a.y - a.hop + a.nudge.y + sink);
+    b.scale.set(a.flip * (B / 40), B / 40);
+    b.zIndex = a.y;
+    b.alpha = a.shown;
+    b.visible = a.shown > 0.01;
+    b.tint = hit && age < 0.09 ? 0xff4a4a : hit && age < 0.18 ? 0xff9a9a : 0xffffff;
+    b.breathe(this.time / 3.2 + (a.x * 0.013) % 1);
+    settle(a.health, dt);
+    a.bar.place(a.x + a.nudge.x, a.y - a.hop + a.nudge.y, a.frame.anchorY);
+    a.bar.draw(a.health);
+    const camp = !('f' in a);
+    a.bar.view.visible = b.visible && a.alive && (!camp || a.health.hp < 1 || a.health.trail < 1);
+    a.bar.view.alpha = a.shown;
+    if (a.stun) a.stun.place({ x: b.position.x / B - 0.5, y: (a.y + a.nudge.y) / B - 0.5 }, a.frame.anchorY / 40);
+  }
+
+  /** The fighters on the set, for the light map's shadows: onto `out`, as entries kept and filled again on each call. */
+  bodies(out: LitBody[]) {
+    let n = 0;
+    for (const f of this.figs) {
+      if (!(f.shown > 0.05)) continue;
+      let l = this.lit[n++];
+      if (!l) this.lit.push((l = { frame: f.frame, x: 0, y: 0, alpha: 0, flip: 1, fighter: true, key: f.body }));
+      l.frame = f.frame; l.x = f.x + f.nudge.x; l.y = f.y + f.nudge.y; l.alpha = f.shown; l.flip = f.flip; l.key = f.body;
+      out.push(l);
+    }
   }
 
   destroy() {

@@ -54,8 +54,12 @@ export interface RoomContext {
   fightTime(): number;
   /** The iris or a beam holds the screen (coming in or going out): the play clock runs on under it. */
   busy(): boolean;
-  /** The level's creatures and props: their sprite, feet in world pixels, how far faded in, facing (±1), and whether it fights. */
-  bodies(): { sprite: string; frame: Frame; x: number; y: number; alpha: number; flip: number; fighter: boolean; key: object }[];
+  /**
+   * The level's fighters (the player's bodies, and its creatures that fight): their sprite, feet in world pixels, how
+   * far faded in, facing (±1). The array and its entries are the level's own, filled again on each call: read them
+   * this frame, and keep none.
+   */
+  fighters(): { sprite: string; frame: Frame; x: number; y: number; alpha: number; flip: number; fighter: boolean; key: object }[];
   /** Whether one of the player's bodies stands on a tile. */
   blocked(x: number, y: number): boolean;
   /** Camera kick, in tiles. */

@@ -291,7 +291,10 @@ export class Foliage {
     if (this.swayTexture) {
       this.cull(view);
       this.swayTexture.update(time);
-      this.last = { time, player: { x: player.x, y: player.y }, view };
+      // Kept for `claim`, as copies: the caller fills the same point and rect again each frame.
+      const last = this.last;
+      last.time = time; last.player.x = player.x; last.player.y = player.y;
+      last.view.x0 = view.x0; last.view.y0 = view.y0; last.view.x1 = view.x1; last.view.y1 = view.y1;
       // The blades within reach of the player go to the CPU, to be pressed aside.
       const x0 = Math.floor((player.x - REACH) / CHUNK), x1 = Math.floor((player.x + REACH) / CHUNK);
       const y0 = Math.floor((player.y - REACH) / CHUNK), y1 = Math.floor((player.y + REACH) / CHUNK);

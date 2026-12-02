@@ -143,7 +143,8 @@ export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
 
   // ---------------------------------------------------------------- the run's shards
   /** Shards of each family and stat this run, emblems' five included; and the last one given, shown lit a while. */
-  let shards = fresh(), last: { family: Family; stat: Stat; until: number } | null = null;
+  type Lit = { family: Family; stat: Stat; until: number };
+  let shards = fresh(), last: Lit | null = null;
   function fresh() { return Object.fromEntries(FAMILIES.map(f => [f.id, { strength: 0, health: 0, focus: 0 }])) as Record<Family, Record<Stat, number>>; }
   const emblems = (f: Family) => Math.max(...STAT_LIST.map(s => Math.floor(shards[f][s] / 5)));
   const has = (f: Family) => STAT_LIST.some(s => shards[f][s] >= 5);
@@ -291,11 +292,20 @@ export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
 
   // ---------------------------------------------------------------- the HUD
   const hud = new Strip();
-  const drawHud = () => {
+  /** What the strip was last built from: it is built again only when one of these changes, not every frame. */
+  let hudFloor = NaN, hudRun = NaN, hudBest = NaN, hudMessage: string[] | null = null, hudSaying = false;
+  const hudLines = () => {
     const where = floor === 0 ? 'THE TOP' : `FLOOR ${floor}`;
     // The altar's floors aren't counted down: the altar shows when it comes.
     const line1 = `${where}   ${ink('GEMS', INK.pink)} ${run}${best ? `   ${ink(`SAVED FLOOR ${best}`, INK.dim)}` : ''}`;
-    hud.set(now < messageUntil ? [line1, ...message.map(m => ink(m, INK.gold))] : [line1]);
+    return now < messageUntil ? [line1, ...message.map(m => ink(m, INK.gold))] : [line1];
+  };
+  const drawHud = () => {
+    const saying = now < messageUntil;
+    if (floor !== hudFloor || run !== hudRun || best !== hudBest || message !== hudMessage || saying !== hudSaying) {
+      hudFloor = floor; hudRun = run; hudBest = best; hudMessage = message; hudSaying = saying;
+      hud.set(hudLines());
+    }
     drawKit();
   };
 
@@ -310,8 +320,28 @@ export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
   let kitShown = '';
   const num = (v: number) => (Number.isInteger(v) ? `${v}` : v.toFixed(1));
   const cell = (html: string, css = '') => `<td style="padding:0 calc(5 * var(--px));text-align:right;${css}">${html}</td>`;
+  /**
+   * What the panel was last built from: the champion, the run's gems, every shard count (read afresh, as a scripted
+   * check may change one in place) and the shard shown lit. It is built again only when one of these changes.
+   */
+  let kitBodies: string[] | null = null, kitRun = NaN, kitLast: Lit | null = null, kitLit = false;
+  const kitShards: number[] = new Array(FAMILIES.length * STAT_LIST.length).fill(NaN);
+  const kitChanged = () => {
+    const lit = !!last && now < last.until;
+    let changed = bodies !== kitBodies || run !== kitRun || last !== kitLast || lit !== kitLit;
+    for (let f = 0, i = 0; f < FAMILIES.length; f++) for (let k = 0; k < STAT_LIST.length; k++, i++) {
+      const n = shards[FAMILIES[f].id][STAT_LIST[k]];
+      if (n !== kitShards[i]) { kitShards[i] = n; changed = true; }
+    }
+    kitBodies = bodies; kitRun = run; kitLast = last; kitLit = lit;
+    return changed;
+  };
   function drawKit() {
-    if (!bodies.length) return;
+    if (!bodies.length || !kitChanged()) return;
+    const html = kitHtml();
+    if (html !== kitShown) { kit.innerHTML = html; kitShown = html; }
+  }
+  function kitHtml() {
     const lit = last && now < last.until ? last : null;
     const twins = bodies.length > 1;
     const name = CHAMPIONS.find(c => c.sprite === bodies[0])?.name ?? '';
@@ -343,7 +373,7 @@ export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
       const k = emblems(f.id);
       html += `<div style="margin-top:calc(4 * var(--px))">${ink(`${f.name.toUpperCase()} EMBLEM${k > 1 ? ` x${k}` : ''}`, INK.gold)}<br>${ink(f.emblem.toUpperCase(), INK.dim)}</div>`;
     }
-    if (html !== kitShown) { kit.innerHTML = html; kitShown = html; }
+    return html;
   }
 
   const altarLabel = () => `Altar: Save Floor ${floor}`;

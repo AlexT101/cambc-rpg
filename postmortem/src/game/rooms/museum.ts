@@ -652,7 +652,18 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
   // Daylight through the door, warm on the mat.
   pool(262, 712, 1.6, 0.7, 0xffe2a8, 0.18);
 
-  const live: { s: Sprite; frames: Texture[]; age: number; ride: Sprite; dx: number; dy: number }[] = [];
+  // Each glinter's star, made once at its depth and shown by its alpha: adding and destroying one per glint rebuilt
+  // the room's draw order. One a glinter is enough, as a glint is gone (0.42 s) long before the next (1.6 s or more).
+  const flashes = glinters.map(g => {
+    const s = new Sprite(g.frames[0]);
+    s.anchor.set(0.5);
+    s.scale.set(CPX);
+    s.blendMode = 'add';
+    s.zIndex = g.z;
+    s.alpha = 0;
+    sorted.addChild(s);
+    return { s, age: 0, live: false, dx: 0, dy: 0 };
+  });
   const scene: RoomScene = {
     entry: { x: 10, y: 27, facing: 1 },
     camera: {
@@ -698,30 +709,28 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
         m.s.alpha = 0.32 * Math.sin(Math.PI * m.v) * (0.6 + 0.4 * Math.sin(time * 2.3 + m.phase * 3));
       }
       // Glints on what shines: a star now and then on a facet, gone in half a second.
-      for (const g of glinters) {
-        const s = g.sprite;
+      for (let i = 0; i < glinters.length; i++) {
+        const g = glinters[i], s = g.sprite;
         if (s.position.x < view.x0 || s.position.x > view.x1 || s.position.y < view.y0 || s.position.y > view.y1) continue;
         g.next -= dt;
         if (g.next > 0) continue;
         g.next = 1.6 + Math.random() * 3.2;
-        const [px, py] = g.points[Math.floor(Math.random() * g.points.length)], fl = new Sprite(g.frames[0]);
-        fl.anchor.set(0.5);
-        fl.scale.set(CPX);
-        fl.blendMode = 'add';
-        fl.zIndex = g.z;
-        sorted.addChild(fl);
+        const [px, py] = g.points[Math.floor(Math.random() * g.points.length)], fl = flashes[i];
         // It rides what it shines on, so a floating altar carries its glint.
-        const dx = px * CPX * (Math.sign(s.scale.x) || 1) + CPX / 2, dy = py * CPX + CPX / 2;
-        fl.position.set(s.position.x + dx, s.position.y + dy);
-        live.push({ s: fl, frames: g.frames, age: 0, ride: s, dx, dy });
+        fl.dx = px * CPX * (Math.sign(s.scale.x) || 1) + CPX / 2;
+        fl.dy = py * CPX + CPX / 2;
+        fl.age = 0;
+        fl.live = true;
+        fl.s.alpha = 1;
       }
-      for (let i = live.length - 1; i >= 0; i--) {
-        const l = live[i];
+      for (let i = 0; i < glinters.length; i++) {
+        const l = flashes[i];
+        if (!l.live) continue;
         l.age += dt;
-        const k = Math.floor(l.age / 0.07);
-        if (k >= l.frames.length) { l.s.destroy(); live.splice(i, 1); continue; }
-        l.s.texture = l.frames[k];
-        l.s.position.set(l.ride.position.x + l.dx, l.ride.position.y + l.dy);
+        const k = Math.floor(l.age / 0.07), frames = glinters[i].frames, ride = glinters[i].sprite;
+        if (k >= frames.length) { l.live = false; l.s.alpha = 0; continue; }
+        l.s.texture = frames[k];
+        l.s.position.set(ride.position.x + l.dx, ride.position.y + l.dy);
       }
     },
   };

@@ -403,6 +403,8 @@ export function buildArena(ctx: RoomContext): RoomScene {
   /** The spots: how far up (0 to 1), and where they head. */
   let spots = 0, spotsTo = 0;
   let cheerAt = -1, roarAt = -1;
+  /** The light's bodies this frame: the room's fighters, then the bout's. */
+  const litBodies: LitBody[] = [];
   const host = {
     atlases, sorted, bars, fx: { atlases, layer: night.effects, visible: () => true }, lift: night.lift,
     shake: (a: number) => ctx.shake(a), cheer: () => scene.cheer!(), roar: () => scene.roar!(),
@@ -573,7 +575,10 @@ export function buildArena(ctx: RoomContext): RoomScene {
       current?.stage?.foliage.update(time, dt, { x: -1e9, y: -1e9 }, view);
 
       // ------------------------------------------------ light
-      const bodies: LitBody[] = [...ctx.bodies().filter(x => x.fighter), ...(b?.bodies() ?? [])];
+      const bodies = litBodies;
+      bodies.length = 0;
+      for (const x of ctx.fighters()) bodies.push(x);
+      b?.bodies(bodies);
       const sources: FireLight[] = [];
       for (const f of fires) {
         f.flick = flicker(time, f.seed);

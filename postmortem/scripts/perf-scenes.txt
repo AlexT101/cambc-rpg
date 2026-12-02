@@ -18,6 +18,8 @@ warroom|?room=warroom|w:900;shot;a:600
 lab|?room=lab|w:900;shot;d:600
 arena|?room=arena|w:900;shot;a:600
 workshop|?room=workshop|w:700;shot;a:600
+# The workshop's painter: E at the Ladder book before the door, the canvas painting stage by stage; Exit Easel and shooting while it paints.
+paint|?room=workshop|w:150;e:100;run:1500;shot;click:1349,846;run:600;click:720,300;run:150;shot;click:900,350;run:1200;shot;click:600,350;run:2500;shot;run:3000;shot
 hall|?room=hall|w:900;shot;d:600
 arcade|?at=101,70|w:300;shot;run:1500;shot;d:500
 brainvat|?at=95,90|d:500;shot;w:500
@@ -25,3 +27,5 @@ garagedoor|?at=184,114|a:500;shot;d:500
 mechanic|?room=mechanic|w:900;shot;a:600
 # The Hedge Garden (an arcade game, straight to play): walking into a guard's sight, its meter filling, then the chase.
 hedge|?room=hedge&intro=0|run:600;shot;d:700;shot;w:600;shot;w:100;shot;w:100;shot;w:100;shot;run:100;shot;run:900;shot;run:1500;shot
+# The Deep Mine (straight to play): the top, E at the ladder down, a fight, the floor cleared (its shard lit in the kit), the message running out.
+mine|?room=mine&intro=0|run:300;shot;d:1300;e:100;run:1800;shot;click:900,450;run:400;click:600,450;run:400;shot;eval:game.level.units.filter(u=>!u.dead&&["wolf","elk","golem-sprite"].includes(u.entity?.sprite)).forEach(u=>game.hit(u,1e6));run:1500;shot;run:900;shot
