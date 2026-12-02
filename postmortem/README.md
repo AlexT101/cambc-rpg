@@ -110,7 +110,7 @@ Code paths below are under `src/game/`, except `App.tsx`, `ui.ts`, `arena-ui.tsx
 
 All but `?fx=` and `?ui=` are dev features: `DEV` in `src/dev.ts` turns them on together with the F and P keys and `window.game`. It follows Vite's mode (on in the dev server, off in `npm run build`), so a release build drops them with nothing to strip by hand; set it to `true` or `false` to override.
 
-**Bakes.** Rerun `npm run bake` after terrain changes. Bake keys include the island seams and `BAKE_VERSION` in `ground.ts`: bump it when the cut changes, rebake, and delete the stale images by hand. Bakes are lossless WebP; lossy compression smears the flat palette.
+**Bakes.** Rerun `npm run bake` after terrain changes. Bake keys include the island seams and `BAKE_VERSION` in `ground.ts`: bump it whenever anything but the key's own inputs changes a bake's pixels (the cut, the worker, the colour snapping), rebake, and delete the stale images by hand. This matters on the live site: `vercel.json` caches `/baked/` for a year by name, so an image changed under an old key stays stale for returning visitors. Bakes are lossless WebP; lossy compression smears the flat palette.
 
 **Screenshots.** `node scripts/shot.mjs "?at=82,78" PREFIX STEPS...` drives installed Chrome headlessly (`PORT=N` for another dev port, here and in `bake.mjs`; `VIEW=1600x900` for a viewport other than 1440 by 900; `MOBILE=390x844` to emulate a touch-only phone).
 

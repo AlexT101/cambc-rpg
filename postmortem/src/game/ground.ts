@@ -14,7 +14,11 @@ export interface BakedGround {
 const RIM = 0.62;
 const RIM_EAST = 0.74;
 
-/** Bump when the bake or the coastline cut changes, so stale pre-baked images are ignored. */
+/**
+ * Bump when anything but the key's own inputs changes a bake's pixels (the coastline cut, the worker, the colour
+ * snapping), then rebake and delete the old images: the live site caches /baked/ for a year by name (vercel.json),
+ * so a changed image under an unchanged key would stay stale for returning visitors.
+ */
 const BAKE_VERSION = 6;
 
 /** A key for an island's ground image: its place, tiles and palette, and the resolution (FNV-1a). */
