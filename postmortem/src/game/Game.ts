@@ -90,8 +90,8 @@ export const VERBS = ['killed', 'eviscerated', 'demolished', 'obliterated', 'fla
 const STUN_SECONDS = 2.25;
 /** How far, in tiles, a click may miss a camp's sprite and still target it. */
 const CLICK_LEEWAY = 0.5;
-/** Zoom limits: in to about 7 tiles top to bottom, out to about 27. */
-const MIN_ZOOM = 0.4, MAX_ZOOM = 1.6;
+/** Zoom limits: in to about 7 tiles top to bottom, out to about 18. */
+const MIN_ZOOM = 0.6, MAX_ZOOM = 1.6;
 /** The farthest a fight eases the view out to keep a boss in it. */
 const FIGHT_ZOOM = 0.62;
 /** Seconds the view takes to glide out to a minigame's framing, and back. */

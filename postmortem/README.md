@@ -271,7 +271,7 @@ Each room's file names the files that paint it; its header comment describes it.
 | C | Champion select. |
 | T | Teleport. |
 | Escape | The menu, where nothing else takes Escape (see [HUD](#hud)). |
-| + / − | Zoom, 0.4× to 1.6×. Zoomed in, a room that sets its own view (`RoomScene.view`) keeps the player on screen and stays inside its bounds; zoomed out, its view is as at 1×, so the void past its walls can show (the hall's edges keep moving one way as the player walks). |
+| + / − | Zoom, 0.6× to 1.6×. Zoomed in, a room that sets its own view (`RoomScene.view`) keeps the player on screen and stays inside its bounds; zoomed out, its view is as at 1×, so the void past its walls can show (the hall's edges keep moving one way as the player walks). |
 | F | Dev: fog off and on. |
 | P | Dev: freeze bosses; golems and monoliths skip their warned attacks while frozen, as their warnings would never land (hits still land, and a knockout resolves at once). |
 
