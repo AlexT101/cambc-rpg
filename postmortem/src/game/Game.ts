@@ -55,7 +55,13 @@ const VOID_COLOR = 0x0d0e12;
 const SHOWCASE_TILES = 13, SHOWCASE_SPEED = 0.33;
 /** Sight is a circle, closer than the game's 17-tile square, so the fog shows on screen. */
 const SIGHT_RADIUS = 7.5;
-const STEP_MS = 200;
+/** A straight step crosses its tile in this many ms; a diagonal in DIAGONAL_MS. */
+const STEP_MS = 200, DIAGONAL_MS = STEP_MS * 1.3;
+/**
+ * A hop's ms, the walk's one beat, straight or diagonal: a straight step's tile is crossed sooner than its hop, so the
+ * bounce keeps the same tempo whichever way the body goes, and on a diagonal each hop is a tile.
+ */
+const HOP_MS = DIAGONAL_MS;
 /**
  * Every boss blow on the player's bodies is this much harder than its script's figure: the fights' difficulty knob
  * (`?dmg=`), set from playtests.
@@ -204,6 +210,28 @@ interface Unit {
 type Move = { fx: number; fy: number; tx: number; ty: number; t: number; dur: number; dash?: boolean };
 
 /**
+ * A body's hop, on its own beat rather than its steps' (HOP_MS): `phase` counts hops, its fraction how far through one,
+ * 0 on the ground. Walking, it runs a hop per HOP_MS; stopped (or dashing) mid-hop, it comes down three times as
+ * fast where it stands.
+ */
+class Gait {
+  phase = 0;
+  get airborne() { return this.phase % 1 > 0; }
+  /** Height through the hop, 0 to 1. */
+  get bounce() { return Math.sin(Math.PI * (this.phase % 1)); }
+  /** Advances the hop; true in the frame it lands. */
+  update(dt: number, walking: boolean): boolean {
+    if (!walking && !this.airborne) return false;
+    const before = Math.floor(this.phase);
+    this.phase += (dt * 1000) / (walking ? HOP_MS : HOP_MS / 3);
+    if (Math.floor(this.phase) === before) return false;
+    if (!walking) this.phase = Math.floor(this.phase);
+    return true;
+  }
+  ground() { this.phase = 0; }
+}
+
+/**
  * A place the player can be: the islands outdoors, or a room. Each has its own world, layers, units and sight;
  * only the one the player is in is shown and updated.
  */
@@ -278,13 +306,15 @@ export class Game {
   private bossFrozen = false;
   private move: Move | null = null;
   /** Issac, walking a step behind Cassi. */
-  private partner: { unit: Unit; tile: { x: number; y: number }; facing: number; move: Move | null; breath: number } | null = null;
+  private partner: { unit: Unit; tile: { x: number; y: number }; facing: number; move: Move | null; breath: number; gait: Gait } | null = null;
   private champ = 'Prism';
   private tile = { x: 0, y: 0 };
   private facing = 1;
   private time = 0;
   /** The player's breath, in cycles: it only advances while standing, so a step holds the breath where it is. */
   private playerBreath = 0;
+  /** The player's hop, apart from its steps (see HOP_MS). */
+  private gait = new Gait();
   /** What holds play (an overlay, the death screen, a reveal), so one closing doesn't resume play under another. */
   private pauses = new Set<string>();
   private get paused() { return this.pauses.size > 0; }
@@ -812,7 +842,7 @@ export class Game {
     const old = this.partner?.unit;
     this.partner = null;
     const tile = sprite ? this.partnerSpot() : null;
-    if (sprite && tile) this.partner = { unit: this.addUnit(sprite, tile.x, tile.y, this.facing < 0), tile, facing: this.facing, move: null, breath: 0 };
+    if (sprite && tile) this.partner = { unit: this.addUnit(sprite, tile.x, tile.y, this.facing < 0), tile, facing: this.facing, move: null, breath: 0, gait: new Gait() };
     if (!old) return;
     if (this.partner) this.handOver(old, this.partner.unit);
     this.dropUnit(old);
@@ -1420,6 +1450,8 @@ export class Game {
     u.x = (t.x + 0.5) * B;
     u.y = (t.y + 0.72) * B;
     u.nudge = undefined;
+    if (u === this.player) this.gait.ground();
+    else if (u === this.partner?.unit) this.partner.gait.ground();
     this.placeUnit(u, 0);
   }
 
@@ -1606,11 +1638,15 @@ export class Game {
     const p = this.player, t = Math.min(1, m.t);
     p.x = lerp(m.fx, m.tx, t);
     p.y = lerp(m.fy, m.ty, t);
-    // A dash slides flat, as the visualiser's does; a step hops.
-    const bounce = m.dash ? 0 : Math.sin(Math.PI * t);
-    this.placeUnit(p, bounce * B * 0.16);
+    // A step hops on the walk's beat; a dash slides flat, as the visualiser's does, but for a hop still coming down.
+    this.hop(p, this.facing, this.gait.bounce);
+  }
+
+  /** A body raised `bounce` (0 to 1) of a hop, stretched up through it. */
+  private hop(u: Unit, facing: number, bounce: number) {
+    this.placeUnit(u, bounce * B * 0.16);
     const s = B / 40;
-    p.sprite.scale.set(this.facing * s * (1 + 0.06 * bounce), s * (1 - 0.05 * bounce));
+    u.sprite.scale.set(facing * s * (1 + 0.06 * bounce), s * (1 - 0.05 * bounce));
   }
 
   /**
@@ -1634,6 +1670,9 @@ export class Game {
 
   private stepPlayer(dt: number) {
     const p = this.player;
+    // The hop's beat; one still in the air once the walk stops comes down in place.
+    const landed = this.gait.update(dt, !!this.move && !this.move.dash);
+    if (!this.move && (landed || this.gait.airborne)) this.hop(p, this.facing, this.gait.bounce);
     let spare = 0;
     if (this.move) {
       const m = this.move;
@@ -1673,7 +1712,7 @@ export class Game {
     }
     if (dx) this.facing = dx;
     this.tile = { x: x + dx, y: y + dy };
-    this.move = { fx: p.x, fy: p.y, tx: (this.tile.x + 0.5) * B, ty: (this.tile.y + 0.72) * B, t: 0, dur: dx && dy ? STEP_MS * 1.3 : STEP_MS };
+    this.move = { fx: p.x, fy: p.y, tx: (this.tile.x + 0.5) * B, ty: (this.tile.y + 0.72) * B, t: 0, dur: dx && dy ? DIAGONAL_MS : STEP_MS };
     const reach = this.exitAt(this.tile.x, this.tile.y)?.reach;
     if (reach !== undefined) {
       const m = this.move;
@@ -1694,7 +1733,7 @@ export class Game {
    */
   private stepTwins(to: { a: Point; b: Point } | null, dx: number, dy: number) {
     if (!to) { if (dx) this.facing = dx; return; }
-    const p = this.player, f = this.partner, dur = dx && dy ? STEP_MS * 1.3 : STEP_MS;
+    const p = this.player, f = this.partner, dur = dx && dy ? DIAGONAL_MS : STEP_MS;
     const still = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
     const bump = (u: Unit, tile: () => Point, sx: number) => {
       // How far it leans, in sprite pixels: 6 straight, 4 a side on a diagonal. Out over the first 40%, back over the rest.
@@ -1800,13 +1839,15 @@ export class Game {
 
   private stepPartner(dt: number) {
     const f = this.partner, m = f?.move;
-    if (!f || !m) return;
+    if (!f) return;
+    // Its own hop, on the same beat as the player's: the two start walking together, so they hop together.
+    const landed = f.gait.update(dt, !!m && !m.dash);
+    if (!m) { if (landed || f.gait.airborne) this.hop(f.unit, f.facing, f.gait.bounce); return; }
     m.t += (dt * 1000) / m.dur;
-    const t = Math.min(1, m.t), u = f.unit, s = B / 40, arc = m.dash ? 0 : Math.sin(Math.PI * t);
+    const t = Math.min(1, m.t), u = f.unit;
     u.x = lerp(m.fx, m.tx, t);
     u.y = lerp(m.fy, m.ty, t);
-    this.placeUnit(u, arc * B * 0.16);
-    u.sprite.scale.set(f.facing * s * (1 + 0.06 * arc), s * (1 - 0.05 * arc));
+    this.hop(u, f.facing, f.gait.bounce);
     if (m.t >= 1) f.move = null;
   }
 
@@ -2021,14 +2062,14 @@ export class Game {
       // Each creature breathes at its own tempo, within 8% of the period, so neighbours drift in and out of step.
       else this.breathe(u, this.time / (BREATH_PERIOD * (0.92 + 0.016 * u.bob)));
     }
-    if (!this.move) {
+    if (!this.move && !this.gait.airborne) {
       this.player.sprite.scale.set(this.facing * (B / 40), B / 40);
       this.playerBreath += dt / (BREATH_PERIOD * 0.85);
       this.breathe(this.player, this.playerBreath);
     }
     if (this.sinking !== null && !this.move) this.sink(clamp((this.time - this.sinking) / SINK_TIME, 0, 1));
     const f = this.partner;
-    if (f && !f.move) {
+    if (f && !f.move && !f.gait.airborne) {
       f.unit.sprite.scale.set(f.facing * (B / 40), B / 40);
       f.breath += dt / (BREATH_PERIOD * 0.85);
       this.breathe(f.unit, f.breath);

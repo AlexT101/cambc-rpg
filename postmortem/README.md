@@ -263,7 +263,7 @@ Each room's file names the files that paint it; its header comment describes it.
 
 | Key | Does |
 | --- | --- |
-| WASD | Walk: one hop per 200 ms step, diagonals 1.3× slower. |
+| WASD | Walk: a tile per 200 ms, a diagonal per 260 ms; the hop keeps one 260 ms beat either way, so a straight walk glides a little ahead of its hops. |
 | Click | Basic attack. |
 | R-Click, Q, E | The champion's kit. |
 | E, Enter | Talk to an NPC, read an exhibit or go through a door in reach (this takes E over Issac's Reset); at the war room's table, step up to it. |
