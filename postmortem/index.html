@@ -16,10 +16,15 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Pantheon Postmortem: the title over the coliseum's island, ringed by its chasm." />
     <meta name="twitter:card" content="summary_large_image" />
+    <!-- The void's color (styles.css's --void), so a browser that tints its own frame blends it into the page. -->
+    <meta name="theme-color" content="#0d0e12" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon.svg" />
   </head>
   <body>
+    <noscript>
+      <p style="position: fixed; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; padding: 0 24px; background: #0d0e12; color: #ece6d6; font: 20px Georgia, serif; text-align: center;">Pantheon's postmortem is a game and needs JavaScript to run.</p>
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -47,6 +47,7 @@ The site is a game you explore, not an article. You walk Prism, the champion at 
 - The organizers allow their assets in postmortems.
 - The tab's icon (`public/icon.svg`) is our website's, from pantheonofducks.com.
 - The link preview (`public/og.png`, 1200 by 630, in `index.html`'s `og:` tags) is made by `npm run og` (see [Running it](#running-it)): the title card's name, POSTMORTEM and rule, centred, over the coliseum's island in its ring of chasm. The tags' `https://SITE_URL` is a placeholder until the site has its address.
+- `index.html` also sets `theme-color` to the void's `#0d0e12`, and with JavaScript off shows one line on the void instead of a blank page (its styles inline, so it doesn't depend on `styles.css`, which in dev arrives through the script).
 - Our teammate's ultra-secret-pantheon-tech is ours to use, except its `sfx/` files: they're Riot Games', so leave them out, and the site needs no Riot fan-content notice.
 
 ## Writing the game's words
