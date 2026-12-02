@@ -83,7 +83,7 @@ const RADIO_LINES = [
   'Our line to the ladder. We booked unranked scrims against teams we chose, on maps and sides we chose, against one fixed version of each opponent\'s bot. By the end the team could run up to 100 sets of 5 games an hour.',
   'From 6 to 13 November we played 39,330 of them: 16,175 against Mite, 13,835 against Intercontinental Fish and 2,320 against BattleCats. Re-running 10 live games reproduced all 10 exactly.',
   'We downloaded the replays, and the ladder\'s ranked games between the top teams. Mite\'s retreat rules came out of 495 ranked replays and 375 scrims; BattleCats\' fixed drafts, out of 3,564 replays.',
-  'We kept the whole ladder too: 762,746 games between 808 teams from 4 to 7 November. That is how we knew counter-picks barely matter: of 66 pairs of champions, none countered the other by more than chance.',
+  'We kept the whole ladder too: 762,746 games between 808 teams from 4 to 7 November. That is how we knew counter-picks made no measurable difference: of 66 pairs of champions, none countered the other by more than chance.',
   'From those we built local stand-ins that play each rival\'s live drafts map by map. With them, our local results matched live ones better: map by map, the correlation rose from 0.06 to 0.34.',
 ];
 /** Each head's version, read off the shelf: our main bots in the order they came. */

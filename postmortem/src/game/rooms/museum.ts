@@ -51,7 +51,15 @@ const TX_KEYING = '1010111011100000000000000000';
  * The exhibits, a tour from the door: two rows of six, the first about the economy and the clock, the second about
  * risk, and the dais about the draft, the altar and the rival we feared. Every number is from research/CHANGES.md and
  * EXPERIMENTS.md, but the hourglass's finals count: our "Turn rollover" turns in replays/finals/ (603 of 686,031
- * champion turns over our 168 games, 97 of them in the 42 against Claudus Maximus); the fuel passes with GPT-6 Astra
+ * champion turns over our 168 games, 97 of them in the 42 against Claudus Maximus). The hourglass's deaths, the
+ * distance-map check (32-55k held back though `Pathing::to_group` is cached for the game; "dropped ~8% of the Prism's
+ * gems") and what it skipped (farm's carry picks, `prism_eta`, `leave_for_prism`, which returns Leave::no short of
+ * fuel): CHANGES 520; the 4k goal check, CHANGES 521; the checks themselves, bots/finals `fuel_ok` gates (bot.cc
+ * `goal_least`, farm.cc and capture.cc `group_ready`). The escape planner: EXPERIMENTS "Escape planner fuel" and
+ * CHANGES 478 (oc-escape-v1 ~43k a build, 33.9% against the previous bot; the exact rewrite ~10k, oc-esc-f9 51.3%,
+ * as bots/ocean plays; 600,725 out-of-fuel turns against 90,034). The ward's 23%: bots/finals params.h `reveal_mass`
+ * (0.234, tuned from CHANGES' 0.25). The bush: CHANGES 98 (196 deaths in v38's ladder replays; "deaths on stepping
+ * into a bush 63 vs 81", -22%). The Monolith's 20 rounds: CHANGES 144 (`params::burst_rounds`). The fuel passes with GPT-6 Astra
  * and Fish's OCaml finding are the team's own account. The altar's floor is CHANGES 458, then 508. The rules manual's
  * token and coverage counts are the team's own; its example is cambc-rules.yaml's `fuel.end_turn`, found by
  * tools/probes' `probe-endturn-fuel` and in no doc. The recall: cambc-rules.yaml's `recall.channel`; the feint, CHANGES
@@ -86,9 +94,13 @@ const EXHIBITS: Exhibit[] = [
     x: 3, y: 14, label: 'Hourglass', show: { kind: 'hourglass' },
     lines: [
       'Every turn gets 100,000 fuel. Run out and you lose the rest of the turn.',
-      'A fifth of our Prism\'s deaths came from her turns running short of fuel. One cause was a needless fuel check, which had also cost her about 8% of her gems.',
-      'Starting a new goal with under 4,000 fuel left ran out 98% of the time, so we stopped doing it.',
-      'Our escape planner looks five turns ahead in a 15x15 area. With 43,000 fuel per plan it won 33.9% of games. With 10,000, it won about 51%.',
+      'A fifth of our Prism\'s deaths came on turns where she ran out of fuel.',
+      'To avoid running out, our code checks how much fuel is left before expensive work, and skips the work if there isn\'t enough.',
+      'Starting a new goal with under 4,000 fuel left ran out 98% of the time, so we added a check to skip it.',
+      'A check can be too careful, though. One kept back up to 55,000 fuel to build a map of walking distances, even after that map was built and saved for the game.',
+      'On turns with less fuel left than that, our champions didn\'t plan which gem captures to leave to our Prism, and she ended up with about 8% fewer gems.',
+      'Our escape planner looks five turns ahead in a 15x15 area. Its first version spent about 43,000 fuel on each plan, so retreating champions often ran out mid-turn. It won only 33.9% of games against our previous bot.',
+      'We rewrote it to make exactly the same plans for about 10,000 fuel each, and it won 51.3%.',
       'In the finals our champions still ran out on 603 of 686,031 turns, about 3.6 a game. We ran pass after pass of fuel optimizations with GPT-6 Astra, but never got it down to zero.',
       'Intercontinental Fish found that bots written in OCaml got more favorable fuel limits. We didn\'t know about that until after the final submission deadline.',
     ],
@@ -117,14 +129,14 @@ const EXHIBITS: Exhibit[] = [
     lines: [
       'Before the game starts, our draft picks a ward tile for each camp group and altar, and our champions favor those tiles when they ward.',
       'With the plan, each champion placed 28 wards a game instead of 18, and surprise deaths fell by a quarter.',
-      'When something we can\'t see hits us, we ward the bush covering about a quarter or more of the spots it could be standing in.',
+      'When something we can\'t see hits us, we ward a bush that covers at least 23% of the spots it could be standing in.',
     ],
   },
   {
     x: 3, y: 10, label: 'Ghost', show: { kind: 'ghost' },
     lines: [
       'Our first rule for staying alive: never step onto a tile we\'d have to run from right away. Deaths fell by about 29%.',
-      'A bush won\'t hide you if there\'s an enemy ward in it you can\'t see. In our ladder games, 196 deaths came from bushes like that. Accounting for it cut our deaths stepping into bushes from 81 to 63.',
+      'A bush won\'t hide you if there\'s an enemy ward in it you can\'t see. In one version\'s ladder replays, 196 of our deaths were on bushes like that. Once we accounted for it, deaths right after stepping into a bush fell by 22% in our tests.',
       'We now count a fight as lost if our champion falls before any of theirs. Deaths went from 5.41 a game to 4.93.',
       'But most of the ways we tried to make our Prism more careful lost, because she spent less time farming.',
     ],
@@ -133,7 +145,7 @@ const EXHIBITS: Exhibit[] = [
     x: 7, y: 10, label: 'Monolith', show: { kind: 'sprite', name: 'monolith', low: true },
     lines: [
       '200 gems and 20,000 health. On maps with one, the top teams captured it in more than half their games. We managed 17%.',
-      'Then we started attacking a Monolith whenever the team could clear it fast. Our captures went from 121 to 208.',
+      'Then we started attacking a Monolith whenever the team could clear it within 20 rounds. Our captures went from 121 to 208.',
       'If one is in reach of our spawn, we attack it from there and heal at the end of every turn. On one test map, we won in about 660 rounds instead of 1,400.',
     ],
   },
@@ -176,9 +188,7 @@ const EXHIBITS: Exhibit[] = [
   {
     x: 6, y: 5, label: 'Prism Statue', show: { kind: 'statue', name: 'prism' },
     lines: [
-      'Our draft picked her in 90% of three-pick teams, 94% of four-pick teams and 95% of five-pick teams.',
-      'The draft is a model trained on games our bot played in a lab, against itself and stand-ins for our rivals. One retraining was worth about 3 points of win rate, but the gain came from that mix of opponents, not from fresher games.',
-    ],
+      'Our draft picked her in 90% of three-pick teams, 94% of four-pick teams and 95% of five-pick teams.',    ],
   },
   {
     x: 10, y: 5, label: 'Altar', show: { kind: 'altar' },

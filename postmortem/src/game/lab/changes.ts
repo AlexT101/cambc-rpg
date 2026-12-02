@@ -19,7 +19,7 @@ export const CHANGES: Change[] = [
   // research/CHANGES.md, 507 ("56.8% of 40,960 at the real budget", against the bot it branched from).
   {
     title: 'Load Up the Prism', rate: 56.8, vs: 'vs our previous version', games: 40960,
-    text: 'Our team lets Prism take its gem captures. Every gem she carries adds Focus, so her spells hit harder and she wins duels against smaller bags.',
+    text: 'Our allies leave their gem captures to Prism. Every gem she carries adds Focus, so her spells hit harder and she wins duels against smaller bags.',
   },
   // research/CHANGES.md, 458 ("53.7% (53.2-54.1) of 40,960", held out).
   {
@@ -142,13 +142,13 @@ export const CHANGES: Change[] = [
   // final bot (combat/support.cc, economy/capture.cc).
   {
     title: 'Keep Willow With the Pack', rate: 52.2, vs: 'vs our previous version', games: 40960,
-    text: 'Our healer Willow farmed on her own and held 12.7% of our camp gems, where Intercontinental Fish\'s held 2.8%. We had her stay within 2 tiles of the ally with the most teammates nearby, and hand her captures to the others.',
+    text: 'Our healer Willow farmed on her own and held 12.7% of our camp gems, where Intercontinental Fish\'s held 2.8%. We had her stay within 2 tiles of the ally with the most teammates nearby, and leave a camp\'s capture to any ally standing on it with her.',
   },
   // research/CHANGES.md, 526 ("35.6% (35.0-36.3)" of 20,400 against our bot at 525; "the draft swap alone 29.0%"); kept
   // only as a sparring bot: the final draft has no required or banned picks.
   {
     title: 'Feed Vesper Instead of Prism', rate: 35.6, vs: 'vs our bot at the time, which drafted Prism', games: 20400,
-    text: 'We built a version that never drafted Prism and fed its gold to Vesper Vale, as Intercontinental Fish did. Swapping the draft alone won 29%. With Vesper fed and a plan to stop Prism\'s big tributes, it reached 35.6%.',
+    text: 'We built a version that never drafted Prism and fed its gold to Vesper Vale, as Intercontinental Fish did. Swapping the draft alone won 29%. With Vesper fed and a plan to stop the big tributes our bot\'s Prism made, it reached 35.6%.',
   },
   // research/EXPERIMENTS.md, "Camp aggro: waking a Monolith onto a nearer enemy is an even exchange; stopped" (first form
   // "50.0% of 40,960"; "Its woken camps dealt 77k to the enemy and 81k to us"; the later forms reach 1.2:1 and 1.84:1 but
