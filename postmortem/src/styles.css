@@ -253,12 +253,14 @@ kbd {
 
 /* The menu (Escape): the title card's name and rule over the world, dimmed as the other menus dim it, and the
    teleport menu's boxes under them. The name keeps the title card's sizes; the rest is in --px, at the UI's scale
-   but only as far up as the whole still fits (the name's 200 px or so, then about 170 px at scale 1). */
+   but only as far up as the whole still fits (the name's 182 px, then the buttons' 426 px at scale 1, with Sound and Music). */
 .pause-menu {
   position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
   /* Darker than the other menus' 0.66: the name and the pages' text sit over the world, not over cards of their own. */
   background: rgba(5, 6, 9, 0.84); animation: fade 0.2s ease-out;
-  --px: min(calc(1px * var(--ui)), max(1px, calc((88vh - 200px) / 170)));
+  --px: min(calc(1px * var(--ui)), max(1px, calc((88vh - 182px) / 426)));
+  /* Shorter than even the shortest layout below, the menu (or its page) scrolls, the focused button kept in view. */
+  align-items: safe center; overflow-y: auto; scrollbar-width: none; padding: 16px 0; scroll-padding: 16px 0;
 }
 .pause-body {
   display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center;
@@ -270,6 +272,33 @@ kbd {
 .pause-body .tc-tag { font-size: 24px; filter: drop-shadow(0 3px 0 #3a2c14) drop-shadow(0 2px 0 #0b0c10); }
 .pause-body .tc-rule { margin: 20px 0; }
 .pause-list { display: flex; flex-direction: column; gap: calc(10 * var(--px)); width: calc(240 * var(--px)); margin-top: calc(4 * var(--px)); }
+/* The faint line under Teleport, half the buttons' width. */
+.pause-rule { align-self: center; width: calc(120 * var(--px)); height: 2px; margin: calc(4 * var(--px)) 0; background: var(--gold-dim); opacity: 0.55; }
+/* Sound and Music, side by side; only the left one's cursor shows, the right's falling between them. */
+.pause-row { display: grid; grid-template-columns: 1fr 1fr; gap: calc(10 * var(--px)); }
+.pause-row .tp-item { padding-left: 0; padding-right: 0; }
+.pause-row .tp-item + .tp-item.focused::before { display: none; }
+/* A toggle that's off: grey where the others are gold, its border dashed; lighter grey when focused. (fx.css draws the
+   frames' version.) */
+.tp-item.off { color: #8f8c84; border-color: #6f6d67; border-style: dashed; box-shadow: 0 0 0 calc(4 * var(--px)) rgba(0, 0, 0, 0.6); }
+.tp-item.off.focused {
+  color: #d8d4c8; border-color: #aeaa9f;
+  box-shadow: 0 0 0 calc(3 * var(--px)) #1a1710, 0 0 0 calc(5 * var(--px)) #aeaa9f, 0 0 0 calc(7 * var(--px)) #1a1710,
+    0 0 0 calc(9 * var(--px)) rgba(174, 170, 159, 0.35);
+}
+/* A short window: the name at 40 and 16 px (5 and 2 px pixels), closer together. */
+@media (max-height: 650px) {
+  .pause-menu { --px: min(calc(1px * var(--ui)), max(1px, calc((88vh - 110px) / 426))); }
+  .pause-body { gap: 8px; }
+  .pause-body .tc-name { font-size: 40px; filter: drop-shadow(0 3px 0 #3a2c14) drop-shadow(0 2px 0 #0b0c10); }
+  .pause-body .tc-tag { font-size: 16px; filter: drop-shadow(0 2px 0 #3a2c14) drop-shadow(0 1px 0 #0b0c10); }
+  .pause-body .tc-rule { margin: 8px 0; }
+}
+/* Shorter still: the buttons alone. */
+@media (max-height: 570px) {
+  .pause-menu { --px: min(calc(1px * var(--ui)), max(1px, calc(88vh / 426))); }
+  .pause-body > .tc-name, .pause-body > .tc-tag, .pause-body > .tc-rule { display: none; }
+}
 /* The Controls page: keys right-aligned against what they do, in the prompt's pixel face. */
 /* Its own scale: the UI's, as far up as the panel fits (about 380 px tall at scale 1). */
 .pause-menu .pause-panel { --px: min(calc(1px * var(--ui)), max(1px, calc(88vh / 380))); width: calc(360 * var(--px)); }

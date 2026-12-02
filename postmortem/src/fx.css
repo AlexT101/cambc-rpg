@@ -37,6 +37,16 @@
 .fx-frames .champ.focused .champ-art { outline: calc(2 * var(--px)) solid rgba(201, 168, 106, 0.35); outline-offset: calc(2 * var(--px)); }
 .fx-frames .tp-item.focused { border-image: var(--fx-frame-lit) 6 / calc(6 * var(--px)); box-shadow: none; outline: calc(2 * var(--px)) solid rgba(201, 168, 106, 0.35); outline-offset: calc(2 * var(--px)); }
 .fx-frames .tp-item.focused::before { animation: fx-bob 0.8s steps(2) infinite; }
+/* A toggle that's off (the menu's Sound and Music): no frame, but a grey dashed line where its gold ring would be, over
+   the panel's fill; lighter grey when focused, the focus ring grey to match. */
+.fx-frames .tp-item.off {
+  border-image: none; border-color: transparent; background-clip: border-box; color: #8f8c84;
+  outline: calc(2 * var(--px)) dashed #6f6d67; outline-offset: calc(-4 * var(--px));
+}
+.fx-frames .tp-item.off.focused {
+  color: #d8d4c8; outline-color: #aeaa9f;
+  box-shadow: 0 0 0 calc(2 * var(--px)) #0b0c10, 0 0 0 calc(4 * var(--px)) rgba(174, 170, 159, 0.35);
+}
 .fx-frames .champ-grid { animation: fx-pop 0.3s steps(5) both; }
 .fx-frames .hotbar.arrive > * { animation: fx-pop 0.3s steps(5) both; }
 .fx-frames .champ { transition: transform 0.1s steps(2); }

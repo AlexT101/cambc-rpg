@@ -436,17 +436,34 @@ function Credits({ onClose, embedded = false }: { onClose: () => void; embedded?
 }
 
 /** The menu's buttons, in order; Fullscreen only where the page may go full screen, Sound and Music only where there is sound. */
-type MenuItem = 'resume' | 'controls' | 'fullscreen' | 'sound' | 'music' | 'credits' | 'clear';
+type MenuItem = 'resume' | 'controls' | 'champions' | 'teleport' | 'fullscreen' | 'sound' | 'music' | 'credits' | 'clear';
 const MENU: MenuItem[] = [
-  'resume', 'controls', ...(document.fullscreenEnabled ? ['fullscreen' as const] : []), ...(sound.enabled ? ['sound' as const, 'music' as const] : []), 'credits', 'clear',
+  'resume', 'controls', 'champions', 'teleport', ...(document.fullscreenEnabled ? ['fullscreen' as const] : []), ...(sound.enabled ? ['sound' as const, 'music' as const] : []), 'credits', 'clear',
 ];
-function menuLabel(item: MenuItem, fullscreen: boolean, muted: boolean, musicMuted: boolean) {
+/** The menu's rows: one button each, but Sound and Music side by side. */
+const MENU_ROWS: MenuItem[][] = MENU.reduce<MenuItem[][]>((rows, item) => {
+  if (item === 'music' && rows.at(-1)?.[0] === 'sound') rows.at(-1)!.push(item);
+  else rows.push([item]);
+  return rows;
+}, []);
+/**
+ * The button a step moves the menu's focus to from button `i`: up or down a row (to the column it was in, or the row's
+ * last), wrapping; left or right along a row of two, wrapping, and nowhere in a row of one.
+ */
+function menuStep(i: number, [dx, dy]: [number, number]) {
+  const r = MENU_ROWS.findIndex(row => row.includes(MENU[i])), c = MENU_ROWS[r].indexOf(MENU[i]);
+  const n = MENU_ROWS.length, row = MENU_ROWS[dy ? (r + dy + n) % n : r];
+  return MENU.indexOf(dy ? row[Math.min(c, row.length - 1)] : row[(c + dx + row.length) % row.length]);
+}
+function menuLabel(item: MenuItem, fullscreen: boolean) {
   switch (item) {
     case 'resume': return 'Resume';
     case 'controls': return 'Controls';
+    case 'champions': return 'Champions';
+    case 'teleport': return 'Teleport';
     case 'fullscreen': return fullscreen ? 'Exit Fullscreen' : 'Fullscreen';
-    case 'sound': return muted ? 'Sound: Off' : 'Sound: On';
-    case 'music': return musicMuted ? 'Music: Off' : 'Music: On';
+    case 'sound': return 'Sound';
+    case 'music': return 'Music';
     case 'credits': return 'Credits';
     case 'clear': return 'Clear Progress';
   }
@@ -526,17 +543,24 @@ function controls(): [string[], string][] {
 
 /**
  * The menu, opened by Escape: the title card's name over the world, dimmed as the other menus dim it, and a column of
- * buttons boxed as the teleport menu's places. Controls shows the keys on a panel as the credits'; Fullscreen takes the
+ * buttons boxed as the teleport menu's places. Controls shows the keys on a panel as the credits'; Champions and Teleport
+ * close it for the champion and teleport menus, as C and T open them; Fullscreen takes the
  * page full screen or back, the menu staying open; Credits shows the credits as the tome by the spawn does. Clear
  * Progress asks first, on a panel as the Controls page's: Clear forgets everything kept across visits (`save.ts`) and
  * loads the page afresh. Each page goes back to the menu (Escape, a click
  * outside or its button; E too on the Controls page); from the menu, Resume, Escape or a click outside closes it.
  */
-function PauseMenu({ onClose }: { onClose: () => void }) {
+function PauseMenu({ onClose, onOpen }: { onClose: () => void; onOpen: (to: 'champions' | 'teleport') => void }) {
   const [view, setView] = useState<'menu' | 'controls' | 'credits' | 'clear'>('menu');
   const [focus, setFocus] = useState(0);
   const [clearFocus, setClearFocus] = useState(0);
   const pressed = useRef(new Set<string>());
+  const backdrop = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null);
+  // In a window too short for the whole menu, it scrolls to keep the focused button in view; a page opens from its top.
+  useLayoutEffect(() => {
+    if (view === 'menu') list.current?.querySelector('.tp-item.focused')?.scrollIntoView({ block: 'nearest' });
+    else backdrop.current?.scrollTo(0, 0);
+  }, [focus, view]);
   const fullscreen = useFullscreen();
   const [muted, setMuted] = useState(sound.muted);
   const [musicMuted, setMusicMuted] = useState(sound.musicMuted);
@@ -551,12 +575,13 @@ function PauseMenu({ onClose }: { onClose: () => void }) {
   const choose = useCallback((i: number) => {
     const item = MENU[i];
     if (item === 'resume') onClose();
+    else if (item === 'champions' || item === 'teleport') onOpen(item);
     else if (item === 'fullscreen') toggleFullscreen();
     else if (item === 'sound') { sound.setMuted(!sound.muted); setMuted(sound.muted); }
     else if (item === 'music') { sound.setMusicMuted(!sound.musicMuted); setMusicMuted(sound.musicMuted); }
     else if (item === 'clear') { setClearFocus(0); setView('clear'); }
     else setView(item);
-  }, [onClose]);
+  }, [onClose, onOpen]);
   const clear = useCallback((i: number) => {
     if (i === 0) back();
     else clearAndReload();
@@ -587,14 +612,14 @@ function PauseMenu({ onClose }: { onClose: () => void }) {
         else if (k === 'escape') { e.preventDefault(); back(); }
         return;
       }
-      const step = STEPS[k]?.[1];
+      const step = STEPS[k];
       if (!e.repeat) pressed.current.add(k);
       if (k === 'tab') e.preventDefault();
       if (step) {
         e.preventDefault();
         // A walk key still held from before the menu opened steps nothing until pressed again.
         if (!pressed.current.has(k)) return;
-        setFocus(i => (i + step + MENU.length) % MENU.length);
+        setFocus(i => menuStep(i, step));
         return;
       }
       if (e.repeat) return;
@@ -607,18 +632,33 @@ function PauseMenu({ onClose }: { onClose: () => void }) {
 
   return (
     <>
-      <div className="pause-menu" onClick={view === 'menu' ? onClose : back}>
+      <div className="pause-menu" ref={backdrop} onClick={view === 'menu' ? onClose : back}>
         {view === 'menu' && (
           <div className="pause-body" onClick={e => e.stopPropagation()}>
             <h1 className="tc-name">Pantheon</h1>
             <div className="tc-tag">Postmortem</div>
             <div className="tc-rule"><i /><b /><i /></div>
-            <div className="pause-list">
-              {MENU.map((item, i) => (
-                <button key={item} className={`tp-item${i === focus ? ' focused' : ''}`} onMouseEnter={() => setFocus(i)} onClick={() => choose(i)}>
-                  {menuLabel(item, fullscreen, muted, musicMuted)}
-                </button>
-              ))}
+            <div className="pause-list" ref={list}>
+              {MENU_ROWS.map(row => {
+                const buttons = row.map(item => {
+                  const i = MENU.indexOf(item);
+                  // Sound and Music are toggles: lit when on, faded behind a dashed grey border when off.
+                  const on = item === 'sound' ? !muted : item === 'music' ? !musicMuted : undefined;
+                  return (
+                    <button key={item} className={`tp-item${i === focus ? ' focused' : ''}${on === false ? ' off' : ''}`} aria-pressed={on}
+                      onMouseEnter={() => setFocus(i)} onClick={() => choose(i)}>
+                      {menuLabel(item, fullscreen)}
+                    </button>
+                  );
+                });
+                return (
+                  <Fragment key={row[0]}>
+                    {row.length > 1 ? <div className="pause-row">{buttons}</div> : buttons}
+                    {/* A faint line sets the four ways back into play apart from the settings. */}
+                    {row[0] === 'teleport' && <div className="pause-rule" aria-hidden />}
+                  </Fragment>
+                );
+              })}
             </div>
           </div>
         )}
@@ -976,6 +1016,18 @@ export default function App() {
   const closeCredits = useCallback(() => { setCredits(false); game.current?.setPaused(false, 'credits'); sound.play('menu-close'); }, []);
   const closeTested = useCallback(() => { setTested(null); game.current?.setPaused(false, 'lab'); game.current?.dismissed(); }, []);
   const closePause = useCallback(() => { setMenu(false); game.current?.setPaused(false, 'menu'); sound.play('menu-close'); }, []);
+  // The menu's Champions and Teleport buttons: the menu gives way to C's or T's menu, the world paused throughout.
+  // Champions does nothing where C couldn't open its menu.
+  const openFromPause = useCallback((to: 'champions' | 'teleport') => {
+    const g = game.current;
+    if (!g || (to === 'champions' && !g.canChooseChampion)) return;
+    g.setPaused(true, to);
+    setMenu(false);
+    g.setPaused(false, 'menu');
+    if (to === 'champions') setChoosing(true);
+    else setPlacing(true);
+    sound.play('menu-open');
+  }, []);
   const closeMenu = () => { setChoosing(false); game.current?.setPaused(false, 'champions'); sound.play('menu-close'); };
   const pick = (name: string) => { game.current?.setCharacter(name); closeMenu(); };
   const closePlaces = useCallback(() => { setPlacing(false); game.current?.setPaused(false, 'teleport'); sound.play('menu-close'); }, []);
@@ -1023,7 +1075,7 @@ export default function App() {
       {tested && <LabCard key={tested.title} change={tested} onClose={closeTested} />}
       {choosing && <ChampionMenu current={game.current?.character ?? 'Prism'} onPick={pick} onClose={closeMenu} />}
       {placing && <TeleportMenu onPick={place} onClose={closePlaces} />}
-      {menu && <PauseMenu onClose={closePause} />}
+      {menu && <PauseMenu onClose={closePause} onOpen={openFromPause} />}
       {death && <DeathScreen death={death} onRetry={retry} />}
       {title && <TitleCard status={status} onOpen={() => { markTitleSeen(); game.current?.setPaused(false, 'title'); }} onDone={() => setTitle(false)} />}
     </>
