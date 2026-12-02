@@ -1,24 +1,24 @@
 # Minigames
 
-Minigame rooms for the postmortem, each built first as a quick playtest MVP to find out whether it's fun. Five are kept, played from cabinets in an arcade room ([The arcade](#the-arcade)). None is merged into `postmortem` yet. Everything lives on `pm-arcade`: the five MVPs merged behind one shared minigame interface ([The scaffold](#the-scaffold-pm-arcade)), then a second round on each game and the arcade room, one agent each, squashed to one commit per agent.
+Minigame rooms for the postmortem, each built first as a quick playtest MVP to find out whether it's fun. Five are kept, played from cabinets in an arcade room ([The arcade](#the-arcade)). All of it is on `main`, merged from `pm-arcade`: the five MVPs merged behind one shared minigame interface ([The scaffold](#the-scaffold-pm-arcade)), then a second round on each game and the arcade room, one agent each, squashed to one commit per agent.
 
 This file records what each game is meant to be, what its MVP does today, and what playtesting has said. The numbers and rules under "The MVP" are the MVP's first guesses, not decisions: tune or replace them as playtesting calls for. Only the points under "Direction" come from the user.
 
 ## Status
 
-All five games and the arcade room run from one checkout of `pm-arcade` (worktree `.claude/worktrees/arcade`, port 5187). Each game is also reached by URL.
+All five games and the arcade room run from `main`. Each game is also reached by URL.
 
 | Game | Status | Levels | Second round (on `pm-arcade`) | Agent's branch | MVP branch | URL |
 | --- | --- | --- | --- | --- | --- | --- |
-| [The arcade](#the-arcade) | The room, its house and door, the scoreboard | | `903540d4` | `pm-arcade-room` | (scaffold `9cdd5747`) | `?room=arcade` |
-| [Deep Mine](#deep-mine) | Kept; second round done | generated | `cb72704b` | `pm-mine-2` | `pm-mine` | `?room=mine` |
-| [Hedge Garden](#hedge-garden) | Kept; second round done | 5 | `d713ead7` | `pm-hedge-2` | `pm-hedge` | `?room=hedge` |
-| [Dash Gauntlet](#dash-gauntlet) | Kept; second round done | 5 | `61441a27` | `pm-dash-2` | `pm-dash` | `?room=dash` |
-| [Mirror Hall](#mirror-hall) | Kept; second round done | 5 | `6b2c2f4a` | `pm-mirror-2` | `pm-mirror` | `?room=mirror` |
-| [Tactics Table](#tactics-table) | Kept; second round done | 5 | `31621efd` | `pm-tactics-2` | `pm-tactics` | `?room=tactics` |
-| [Monster Pit](#monster-pit-scrapped) | **Scrapped** (the Deep Mine was preferred) | | | | `pm-pit` | `?room=pit` (on `pm-pit` only) |
+| [The arcade](#the-arcade) | The room, its house and door, the scoreboard | | `ef6d6fe6` | `pm-arcade-room` | (scaffold `b6c91936`) | `?room=arcade` |
+| [Deep Mine](#deep-mine) | Kept; second round done | generated | `451e66b5` | `pm-mine-2` | `pm-mine` | `?room=mine` |
+| [Hedge Garden](#hedge-garden) | Kept; second round done | 5 | `7ce0ec29` | `pm-hedge-2` | `pm-hedge` | `?room=hedge` |
+| [Dash Gauntlet](#dash-gauntlet) | Kept; second round done | 5 | `9d4cbb64` | `pm-dash-2` | `pm-dash` | `?room=dash` |
+| [Mirror Hall](#mirror-hall) | Kept; second round done | 5 | `4f8a900b` | `pm-mirror-2` | `pm-mirror` | `?room=mirror` |
+| [Tactics Table](#tactics-table) | Kept; second round done | 5 | `e5e6cf2f` | `pm-tactics-2` | `pm-tactics` | `?room=tactics` |
+| [Monster Pit](#monster-pit-scrapped) | **Scrapped** (the Deep Mine was preferred) | | | | `pm-pit` (deleted) | |
 
-History: `pm-arcade` was cut from `postmortem` at `3e1190f8`. It merges the five MVP branches (each one commit on `postmortem`), adds the scaffold (`9cdd5747`) and its follow-ups, then one squashed commit per second-round agent, whose message lists the agent's own commits. The private remote keeps only `postmortem` and `pm-arcade`. The MVP branches, the agents' branches and `pm-pit` are kept unchanged as local branches in the main checkout, for reference.
+History: `pm-arcade` was cut from `postmortem` (now `main`) at `10d6a917`. It merges the five MVP branches (each one commit on `postmortem`), adds the scaffold (`b6c91936`) and its follow-ups, then one squashed commit per second-round agent, whose message lists the agent's own commits. `pm-arcade` was then merged into `postmortem`. None of these branches is kept: their work is all on `main`, except the scrapped Monster Pit's.
 
 ## The arcade
 
@@ -94,7 +94,7 @@ History: `pm-arcade` was cut from `postmortem` at `3e1190f8`. It merges the five
   - On a Linux machine of its own (a Claude Code cloud session), `bash postmortem/scripts/setup-cloud.sh` does all of it: the npm packages, cambc 5.0.1, the art (already committed, in `src/visualiser/`), and a Chrome that renders WebGL without a GPU (a wrapper at `/opt/google/chrome/chrome` adding SwiftShader's flags, since most scripts launch Chrome with Windows GPU flags). Each step is skipped once done.
 - **Scratch scripts:** anything scratch goes in the worktree's `postmortem/.tmp/`, which is gitignored, so removing the worktree deletes it. Commit any script worth keeping, under `scripts/`.
 - **Merging:** the five MVPs, and then the second round's six branches, are merged on `pm-arcade`. Their per-game hooks in `Game.ts`, `rooms/index.ts`, `App.tsx` and `teleport.ts` are gone, folded into the shared interface ([The scaffold](#the-scaffold-pm-arcade)). New work on a game should touch only that game's own files. A change a game needs in a shared file is asked for first, so the branches don't conflict again.
-- **The second round's branches** (done, squashed onto `pm-arcade`), each cut from `pm-arcade` at `dbbbe286` and worked in a cloud session of its own:
+- **The second round's branches** (done, squashed onto `pm-arcade`), each cut from `pm-arcade` at `8bffd67b` and worked in a cloud session of its own:
 
   | Work | Branch | Worktree | Port |
   | --- | --- | --- | --- |
@@ -531,7 +531,7 @@ Heart of Ruin 150/1000, Marcella 200/1200 and Prism 150/700 against Varg 300/100
 
 Wave survival in an arena, with a shop between waves selling the game's shards and emblems. Scrapped because the Deep Mine was preferred. Its idea of growing the champion survives there as a random shard per floor (see [Deep Mine](#deep-mine)).
 
-The MVP stays on `pm-pit` (`rooms/monsterpit.ts`) for reference, since a later Deep Mine could reuse parts of it:
+Its MVP (`rooms/monsterpit.ts`) was deleted with its branch, `pm-pit`. Parts of it a later Deep Mine could have reused, to rebuild if wanted:
 - the shard and emblem stats, built from the yaml's growth values;
 - damage in the game's units, scaled by shards;
 - monsters that attack only with line of sight, so pillars give cover.

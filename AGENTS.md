@@ -9,6 +9,8 @@ Always read `cambc-rules.yaml` if you haven't already. Your next message should 
 
 The engine is cambc 5.0.1.
 
+This repo is the private `cambc-rpg` (remote `origin`), worked on `main`. Its root commit squashes the history of the public `cambc-autumn` up to the end of the competition. That repo is no longer a remote, and nothing here goes to it.
+
 ## The postmortem
 
 Read [postmortem/README.md](postmortem/README.md) before working on it. The live site, https://cambc.alext.app/, lets browsers cache `/assets/` and `/baked/` for a year without checking for a newer copy (`postmortem/vercel.json`), so a file there must never change under the same name:

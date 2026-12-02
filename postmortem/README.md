@@ -2,7 +2,7 @@
 
 Pantheon finished 1st of 831 at Cambridge Battlecode Autumn 2026. Our postmortem is a small open-world retro RPG built on the game's own art (Pixi v8, React and Vite).
 
-**Release:** the site is hosted on Vercel at https://cambc.alext.app/, built from the private `cambc-rpg` remote (`rpg`) with `postmortem/` as the root directory; never push the `postmortem` branch to `origin`. `vercel.json` lets browsers cache `/assets/` and `/baked/` for good, since every name there changes with its content: Vite hashes what it builds and imports (the visualiser's art is in `src/visualiser/`, imported rather than served from `public/`, for this reason), and a bake's name is its key. So anything a page asks for by a fixed name belongs in `public/` outside those two folders, which keep the default caching.
+**Release:** the site is hosted on Vercel at https://cambc.alext.app/, built from `main` of this repo's remote, `origin` (the private `cambc-rpg`), with `postmortem/` as the root directory. `vercel.json` lets browsers cache `/assets/` and `/baked/` for good, since every name there changes with its content: Vite hashes what it builds and imports (the visualiser's art is in `src/visualiser/`, imported rather than served from `public/`, for this reason), and a bake's name is its key. So anything a page asks for by a fixed name belongs in `public/` outside those two folders, which keep the default caching.
 
 This file covers what the code can't tell you quickly: what the site is for, how to write for it, how to run and check it, where things live, and the rules that are decisions rather than accidents. How each piece looks and moves is described in the comment at the top of its file; read that before changing it.
 
@@ -421,7 +421,7 @@ Code: `fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and `?fx=` fla
 ## Development notes
 
 - Everything the postmortem work writes stays inside `D:/cambc-autumn`, never in `../`, `/tmp`, `%TEMP%` or the home folder: worktrees go under `.claude/worktrees/`, screenshots under `postmortem/.shots/`, and other scratch files under `postmortem/.tmp/` (all gitignored). For a tool that writes to the system temp folder, point `TMP`, `TEMP` and `TMPDIR` at `postmortem/.tmp/`.
-- Vite allows one dev server per checkout: parallel work needs separate worktrees (`git worktree add -b pm-NAME .claude/worktrees/NAME postmortem`, run from the repo root) on separate ports.
+- Vite allows one dev server per checkout: parallel work needs separate worktrees (`git worktree add -b pm-NAME .claude/worktrees/NAME main`, run from the repo root) on separate ports.
 - Stopped background Vite servers can survive: kill the PID holding the port (`netstat -ano | grep :PORT`).
 - A branch switch can leave a server serving stale code: restart it with `--force`.
 - Experiments stay on their own branch until reviewed.
