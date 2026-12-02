@@ -153,6 +153,7 @@ const GROUPS = [
     'step-snow': ['on snow'],
     'step-stone': ['on stone'],
     'step-floor': ['indoors'],
+    'step-bush': ['a step into or out of a bush outdoors, over the footstep (the player\'s, as its blades shiver)', 'quiet (`MIX` 0.04); softer leaving, louder in a dash'],
     door: ['a door used'],
     'menu-open': ['the Escape menu, C\'s champions and T\'s teleports opened; a page of the menu (Controls, Credits, Clear Progress); the credits read at the tome'],
     'menu-close': ['each of those closed, or a page gone back from'],

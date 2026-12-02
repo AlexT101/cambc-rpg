@@ -1761,6 +1761,10 @@ export class Game {
   private fxMove(fx: number, fy: number, tx: number, ty: number, kind: MoveKind) {
     if (this.level !== this.outdoor) return;
     for (const m of this.fx) m.move?.({ x: fx, y: fy }, { x: tx, y: ty }, kind);
+    // Brushing into a bush or out of one, as fx/rustle.ts shivers its blades (by its tiles): softer leaving, harder in a dash.
+    const bush = (x: number, y: number) => this.world.isBush(Math.floor(x / B), Math.floor(y / B - 0.22));
+    const into = bush(tx, ty), out = bush(fx, fy);
+    if (into || out) sound.play('step-bush', { gain: (into ? 1 : 0.6) * (kind === 'dash' ? 1.4 : 1) });
   }
 
   /** The player where its move has got to: along its line, hopping and squashing with the hop (a dash slides flat). */

@@ -56,7 +56,7 @@ if (import.meta.env.DEV) for (const [event, entries] of Object.entries(LAB_LEVEL
  * Events whose pick is settled (by ear): the audition panel doesn't list them, and a pick kept from an earlier audition
  * doesn't override theirs. Their other candidates stay in scripts/sfx.mjs and sfx-candidates/, to audition again in dev.
  */
-const SETTLED = new Set(['menu-open', 'menu-close', 'dash', 'step-grass', 'step-leaves', 'step-stone', 'engine-run', 'door', 'bow-shot', 'attack-reset', 'vesper-feather', 'stellar-beam', 'stellar-stars', 'prism-barrage-hit', 'prism-barrage-cast', 'prism-beam', 'prism-beam-hit', 'sky-beams', 'step-floor', 'stellar-shower-hit', 'stellar-shower', 'prism-bolt', 'cluster-gem', 'cluster-gold', 'hit-magic', 'hit-arrow', 'slash', 'hit-punch', 'hit-blade', 'hit-claw', 'ruin-slam', 'lab-pass', 'lab-run', 'lab-fail', 'talk', 'talk-open', 'talk-open-champ', 'teleport-out', 'teleport-in', 'champ-swap', 'loot-gem', 'loot-gold', 'stun', 'hurt', 'ward-launch', 'game-win', 'gold-appear', 'gold-taken', 'tribute-give', 'tribute-burst', 'willow-wisps', 'monster-attack', 'monster-death', 'monster-slam', 'monster-wake', 'shield-up', 'step-snow', 'heal', 'shield-pop', 'victory', 'rock-fall', 'cave-rumble', 'mine-pick',
+const SETTLED = new Set(['menu-open', 'menu-close', 'dash', 'step-grass', 'step-leaves', 'step-bush', 'step-stone', 'engine-run', 'door', 'bow-shot', 'attack-reset', 'vesper-feather', 'stellar-beam', 'stellar-stars', 'prism-barrage-hit', 'prism-barrage-cast', 'prism-beam', 'prism-beam-hit', 'sky-beams', 'step-floor', 'stellar-shower-hit', 'stellar-shower', 'prism-bolt', 'cluster-gem', 'cluster-gold', 'hit-magic', 'hit-arrow', 'slash', 'hit-punch', 'hit-blade', 'hit-claw', 'ruin-slam', 'lab-pass', 'lab-run', 'lab-fail', 'talk', 'talk-open', 'talk-open-champ', 'teleport-out', 'teleport-in', 'champ-swap', 'loot-gem', 'loot-gold', 'stun', 'hurt', 'ward-launch', 'game-win', 'gold-appear', 'gold-taken', 'tribute-give', 'tribute-burst', 'willow-wisps', 'monster-attack', 'monster-death', 'monster-slam', 'monster-wake', 'shield-up', 'step-snow', 'heal', 'shield-pop', 'victory', 'rock-fall', 'cave-rumble', 'mine-pick',
   'cassi-blast', 'cassi-blue-blast', 'cassi-blue-hit', 'cassi-stun-wave', 'amb-meadow', 'amb-autumn', 'amb-snow', 'amb-barren', 'amb-slate', 'amb-coliseum', 'amb-museum', 'amb-cave', 'amb-fire', 'amb-hum', 'amb-hall', 'amb-night', 'amb-ether', 'music-meadow', 'music-autumn', 'music-snow', 'music-mesa', 'music-cave', 'music-rooms', 'sleep-arrow-hit', 'death', 'game-lose', 'body-fall', 'reveal', 'respawn', 'recall-end', 'recall-start']);
 
 /** The candidate each event plays until the audition panel (`lab.ts`, dev only) picks another; 'off' is silence. */
@@ -65,7 +65,7 @@ const PICKS: Record<string, string> = {
   'amb-meadow': 'forest-edge', 'amb-autumn': 'coast', 'amb-snow': 'winter-wind', 'amb-barren': 'desert-wind', 'amb-slate': 'lapping',
   'amb-coliseum': 'crowd', 'amb-museum': 'dream-drone', 'amb-cave': 'eerie-cave', 'amb-fire': 'woodstove', 'amb-hum': 'buzz',
   'amb-hall': 'spellbound', 'amb-night': 'crickets', 'amb-ether': 'eternity-phrase',
-  'step-grass': 'kenney', 'step-leaves': 'kenney', 'step-snow': 'kenney', 'step-stone': 'concrete', 'step-floor': 'concrete',
+  'step-grass': 'kenney', 'step-leaves': 'kenney', 'step-snow': 'kenney', 'step-stone': 'concrete', 'step-floor': 'concrete', 'step-bush': 'bamboo-swish',
   'prism-bolt': 'glass-medium', 'prism-barrage-cast': 'epic-whoosh', 'prism-barrage-hit': 'crash-ice-rock',
   'prism-beam': 'off', 'prism-beam-hit': 'ice-impact',
   'monster-wake': 'dumais-call', 'monster-attack': 'bite', 'monster-death': 'dumais-death', 'monster-slam': 'falling-rocks',
@@ -122,6 +122,8 @@ const MIX: Record<string, Partial<Mix>> = {
   'step-snow': { gain: 0.12, pitch: 0.04, level: 0.16, voices: 2 },
   'step-stone': { gain: 0.1, pitch: 0.04, level: 0.16, voices: 2 },
   'step-floor': { gain: 0.1, pitch: 0.04, level: 0.16, voices: 2 },
+  // Brushing through a bush, over the step: a swish well under it (chosen by ear at 40% of 0.1), wandering more.
+  'step-bush': { gain: 0.04, pitch: 0.06, level: 0.2, voices: 2 },
   // The biggest impacts: full level, ducking the rest. Barrage's landing is the loudest crash in the game.
   'prism-barrage-hit': { gain: 0.75, pitch: 0.03, duck: true },
   'ruin-slam': { gain: 0.7, pitch: 0.03, voices: 2, duck: true },
@@ -361,6 +363,11 @@ class Sound {
     }
   }
 
+  /** A `LAB_LEVELS` entry's fraction of the event's gain, when one is picked (dev); 1 otherwise. */
+  private labScale(event: string) {
+    return LAB_LEVELS[event]?.[this.picks[event] ?? '']?.[1] ?? 1;
+  }
+
   private urls(event: string): string[] {
     return BANK.get(event)?.get(this.picks[event] ?? '') ?? [];
   }
@@ -403,7 +410,7 @@ class Sound {
     src.buffer = buf;
     src.playbackRate.value = (o.rate ?? 1) * (mix.rate ?? 1) * (1 + (random() * 2 - 1) * mix.pitch);
     const g = c.createGain();
-    g.gain.value = mix.gain * (o.gain ?? 1) * stack * (1 - random() * mix.level) / (1 + Math.max(0, d - NEAR) / 4);
+    g.gain.value = mix.gain * this.labScale(event) * (o.gain ?? 1) * stack * (1 - random() * mix.level) / (1 + Math.max(0, d - NEAR) / 4);
     let node: AudioNode = src.connect(g);
     // Far off, duller: the air takes the top first.
     if (d > NEAR + 0.5) {
@@ -498,7 +505,7 @@ class Sound {
   /** A bed's way to `dest`: its level, the beds' EQ, then its own low-pass if it has one. Returns the way in. */
   private bedChain(event: string, dest: AudioNode) {
     const c = this.ctx!, out = c.createGain(), mix = mixOf(event);
-    out.gain.value = mix.gain * (LAB_LEVELS[event]?.[this.picks[event] ?? '']?.[1] ?? 1);
+    out.gain.value = mix.gain * this.labScale(event);
     const filter = (type: BiquadFilterType, hz: number, gain = 0, q = 0.707) => {
       const f = c.createBiquadFilter();
       Object.assign(f, { type });

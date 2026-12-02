@@ -239,6 +239,18 @@ const SOUNDS = {
     wood: kenney('impact-sounds', 'footstep_wood'),
     carpet: kenney('impact-sounds', 'footstep_carpet'),
   },
+  // Pushing into or out of a bush outdoors, over the footstep (Game.ts's fxMove, as fx/rustle.ts shivers its blades).
+  'step-bush': {
+    // A hand through green leaves and twigs: each gesture's first 0.45 s, from its onset (silencedetect at -40 dB).
+    brush: takes({ ...S(2018, 'Articulated Sounds - Rustle Tones', 'RUSTLE Studio performed green leaves twigs brush moves.LR.wav'), fade: 0.2 },
+      [[2.18, 2.63], [3.83, 4.28], [15.12, 15.57], [16.91, 17.36], [19.81, 20.26], [23.02, 23.47], [25.78, 26.23], [27.38, 27.83]]),
+    // Four quick swishes of dry bamboo leaves, each whole.
+    'bamboo-swish': takes(S(2023, 'Rogue Waves - Druid Magic', 'SWSH_Dry Bamboo Leaf Swishes 1_RogueWaves_DruidMagic.wav'), [[0.03, 0.55], [0.95, 1.5], [2.04, 2.58], [2.8, 3.3]]),
+    // Dry leaves handled: crunchier, nearer the autumn islands. Slices of one continuous take.
+    'leaves-pile': takes({ ...S(2018, 'Soundrangers - Foley Elements Foliage', 'leaves_pile_pick_up_04.wav'), fade: 0.2 }, [[0.4, 0.85], [1.0, 1.45], [1.6, 2.05], [2.2, 2.65]]),
+    // A foot dragged through dry grass and shrubs: one take, its drag.
+    'grass-drag': [{ ...S(2020, 'PMSFX - STEPS Dry Grass & Shrubs', 'PM_SDGS_213 Footstep Step Dry Grass Skid Drag.wav'), start: 0.2, dur: 0.5, hard: true, fade: 0.2 }],
+  },
   // --------------------------------------------------------------- Prism
   // Her basic attack: a crystal bolt, heard as it lands.
   'prism-bolt': {

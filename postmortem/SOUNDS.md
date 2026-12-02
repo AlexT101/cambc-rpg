@@ -124,7 +124,7 @@ Grouped as the game uses them; `node scripts/sounds-md.mjs` writes these tables.
 
 | Event | Where it plays | Pick | Pick's source | Licence | Notes | Others |
 |---|---|---|---|---|---|---|
-| `amb-meadow` | the heartland's islands (and any theme not below); the Hedge Garden | coniferous-noon | Justsoundeffects - Forest Ambiences: BIRDSong_Spring Noon Coniferous Forest Coal Tit Wind_JSE_FA.wav | Sonniss GDC 2024 |  | 2 |
+| `amb-meadow` | the heartland's islands (and any theme not below); the Hedge Garden | forest-edge | Justsoundeffects - Forest Ambiences: AMBForst_Spring Afternoon Edge of Mixed Forest Yellowhammer Eurasian Blackcap Tree Pipit Insects_JSE_FA.wav | Sonniss GDC 2024 |  | 2 |
 | `amb-autumn` | the autumn islands | coast | Soundrangers - Nature Ambience: coastal_ambience_01_120_loop.wav | Sonniss GDC 2018 |  | 2 |
 | `amb-snow` | the snow islands | winter-wind | Borys Peter - Blowing winds: wind winter open space v2.wav | Sonniss GDC 2019 |  | 1 |
 | `amb-barren` | the mesa (barren) islands; the Dash Gauntlet | desert-wind | Soundrangers - Wind: wind_desert_01_60_loop.wav | Sonniss GDC 2018 |  | 1 |
@@ -211,6 +211,7 @@ Grouped as the game uses them; `node scripts/sounds-md.mjs` writes these tables.
 | `step-snow` | on snow | kenney | Kenney impact-sounds: footstep_snow ×5 | CC0 (Kenney) |  | 2 |
 | `step-stone` | on stone | concrete | Kenney impact-sounds: footstep_concrete ×5 | CC0 (Kenney) |  | 2 |
 | `step-floor` | indoors | concrete | Kenney impact-sounds: footstep_concrete ×5 | CC0 (Kenney) |  | 2 |
+| `step-bush` | a step into or out of a bush outdoors, over the footstep (the player's, as its blades shiver) | bamboo-swish | Rogue Waves - Druid Magic: SWSH_Dry Bamboo Leaf Swishes 1_RogueWaves_DruidMagic.wav | Sonniss GDC 2023 | quiet (`MIX` 0.04); softer leaving, louder in a dash | 3 |
 | `door` | a door used | kenney-open | Kenney rpg-audio: doorOpen ×2 | CC0 (Kenney) |  | 3 |
 | `menu-open` | the Escape menu, C's champions and T's teleports opened; a page of the menu (Controls, Credits, Clear Progress); the credits read at the tome | click | OpenGameArt 10-clicks-and-switches: click.1.ogg | CC0 (OpenGameArt) |  | 25 |
 | `menu-close` | each of those closed, or a page gone back from | book-close | Freesound 123819: 123819__assrel__cm_samples_book_close.wav | CC0 (Freesound) |  | 19 |
