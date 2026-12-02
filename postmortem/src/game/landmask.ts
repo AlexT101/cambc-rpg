@@ -1,3 +1,4 @@
+import { blurAlpha } from './blur';
 import { clamp, fbmGrid } from './noise';
 import type { World } from './world';
 
@@ -26,24 +27,19 @@ export class LandMask {
     const r = this.res;
     this.w = world.width * r;
     this.h = world.height * r;
-    const src = document.createElement('canvas');
-    src.width = this.w;
-    src.height = this.h;
-    const sctx = src.getContext('2d')!;
-    sctx.fillStyle = '#fff';
-    for (let y = 0; y < world.height; y++) for (let x = 0; x < world.width; x++) if (world.isLand(x, y)) sctx.fillRect(x * r, y * r, r, r);
-    const blurred = document.createElement('canvas');
-    blurred.width = this.w;
-    blurred.height = this.h;
-    const bctx = blurred.getContext('2d', { willReadFrequently: true })!;
-    bctx.filter = `blur(${r * 0.45}px)`;
-    bctx.drawImage(src, 0, 0);
-    const data = bctx.getImageData(0, 0, this.w, this.h).data;
+    const tiles = new Uint8Array(this.w * this.h);
+    for (let y = 0; y < world.height; y++) for (let x = 0; x < world.width; x++) {
+      if (!world.isLand(x, y)) continue;
+      for (let j = 0; j < r; j++) tiles.fill(255, (y * r + j) * this.w + x * r, (y * r + j) * this.w + (x + 1) * r);
+    }
+    // Blurred in JavaScript, not by the canvas's filter: the coast cut here must match the one the baked grounds were
+    // cut to, in every browser (Safari's canvas has drawn this blur sharp, and engines round it differently).
+    const blurred = blurAlpha(tiles, this.w, this.h, r * 0.45);
     this.value = new Float32Array(this.w * this.h);
     const ox = world.origin.x * r, oy = world.origin.y * r;
     const xs = Float64Array.from({ length: this.w }, (_, x) => (x - ox) / (r * 1.6)), ys = Float64Array.from({ length: this.h }, (_, y) => (y - oy) / (r * 1.6));
     const noise = fbmGrid(xs, ys, seed, 3, new Float64Array(this.w * this.h));
-    for (let i = 0; i < this.w * this.h; i++) this.value[i] = data[i * 4 + 3] / 255 + (noise[i] - 0.5) * 0.3;
+    for (let i = 0; i < this.w * this.h; i++) this.value[i] = blurred[i] / 255 + (noise[i] - 0.5) * 0.3;
   }
 
   /** Signed land value at a point in tile units; > 0.5 is land. */

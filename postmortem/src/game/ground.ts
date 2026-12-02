@@ -19,7 +19,7 @@ const RIM_EAST = 0.74;
  * snapping), then rebake and delete the old images: the live site caches /baked/ for a year by name (vercel.json),
  * so a changed image under an unchanged key would stay stale for returning visitors.
  */
-const BAKE_VERSION = 6;
+const BAKE_VERSION = 7;
 
 /** A key for an island's ground image: its place, tiles and palette, and the resolution (FNV-1a). */
 export function groundKey(world: World, island: Island, resolution: number): string {

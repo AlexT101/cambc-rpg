@@ -329,6 +329,8 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
     { always: atlases.sprite('characters', 'prism', 0).texture.source, grey: atlases.sprite('effects', 'smoke', 0).texture.source }, AMBIENT,
   );
   night.set(true, true);
+  // The player walks right up to the workbench, the desks and the cabinet: lit as the floor it stands on, not as their faces behind it.
+  night.lightFightersAtFeet();
   // Its own render group: dust comes and goes in it, rebuilding only its draw order, not the room's.
   const air = new Container({ isRenderGroup: true });
   over.addChild(night.overlay, air, night.effects);

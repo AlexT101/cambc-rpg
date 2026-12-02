@@ -267,6 +267,8 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
     { always: ctx.atlases.sprite('characters', 'prism', 0).texture.source, grey: ctx.atlases.sprite('effects', 'smoke', 0).texture.source }, AMBIENT,
   );
   night.set(true, true);
+  // The player walks right up to the worktable, the easel and the shelves: lit as the floor it stands on, not as their faces behind it.
+  night.lightFightersAtFeet();
 
   // A swaying plant takes its own light with it: its rows' light replaces what was under them in the light map. No
   // two rows overlap (a plant's are a row pair each, the plants far apart), so every row's cut goes in before any

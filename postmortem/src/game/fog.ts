@@ -1,4 +1,5 @@
 import { BufferImageSource, Container, GlProgram, Mesh, MeshGeometry, RenderTexture, Shader, Texture, UniformGroup, type Renderer, type TextureSource, type WebGLRenderer } from 'pixi.js';
+import { blurAlpha, canvasBlurWorks } from './blur';
 import { B } from './foliage';
 import { clamp, fbm, fbmGrid, periodicFbm } from './noise';
 import type { World } from './world';
@@ -94,6 +95,8 @@ const BAND = 4.5;
 const WOBBLE = 1.6;
 /** The mask's blur, in its own pixels. */
 const BLUR = S * 1.1;
+/** WebGL1's fog, where the canvas can't blur: the scratch canvas its cells are drawn up on before the blur. */
+let fogScratch: HTMLCanvasElement | null = null;
 /**
  * How far, in cells, a cell's cover reaches into the blurred mask: the blur's reach (its box passes span under 3
  * sigma) and the upscale's cell, with room to spare. A redraw recomputes this far round the cells that changed, from
@@ -621,10 +624,30 @@ export class FogOfWar {
     lctx.rect(X, Y, W, H);
     lctx.clip();
     lctx.clearRect(X, Y, W, H);
-    lctx.filter = `blur(${BLUR}px)`;
-    lctx.imageSmoothingEnabled = true;
     const sw = sx1 - sx0 + 1, sh = sy1 - sy0 + 1;
-    lctx.drawImage(small, sx0, sy0, sw, sh, sx0 * S, sy0 * S, sw * S, sh * S);
+    if (canvasBlurWorks()) {
+      lctx.filter = `blur(${BLUR}px)`;
+      lctx.imageSmoothingEnabled = true;
+      lctx.drawImage(small, sx0, sy0, sw, sh, sx0 * S, sy0 * S, sw * S, sh * S);
+    } else {
+      // Where the canvas draws a blur sharp (older Safari), the cells drawn up unblurred on a scratch canvas, their
+      // alpha blurred in JavaScript, and the region put back.
+      const TW = sw * S, TH = sh * S, scratch = (fogScratch ??= document.createElement('canvas'));
+      if (scratch.width !== TW || scratch.height !== TH) Object.assign(scratch, { width: TW, height: TH });
+      const tctx = scratch.getContext('2d', { willReadFrequently: true })!;
+      tctx.clearRect(0, 0, TW, TH);
+      tctx.imageSmoothingEnabled = true;
+      tctx.drawImage(small, sx0, sy0, sw, sh, 0, 0, TW, TH);
+      const t = tctx.getImageData(0, 0, TW, TH).data, a = new Uint8Array(TW * TH);
+      for (let i = 0; i < TW * TH; i++) a[i] = t[i * 4 + 3];
+      const soft = blurAlpha(a, TW, TH, BLUR), out = new ImageData(W, H), o = out.data, ox = X - sx0 * S, oy = Y - sy0 * S;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const k = (y * W + x) * 4;
+        o[k] = o[k + 1] = o[k + 2] = 255;
+        o[k + 3] = soft[(oy + y) * TW + ox + x];
+      }
+      lctx.putImageData(out, X, Y);
+    }
     lctx.restore();
     // Fray the edge: push coverage around with the grain, then sharpen into wisps.
     const d = lctx.getImageData(X, Y, W, H).data, LW = large.width, grain = this.grain;

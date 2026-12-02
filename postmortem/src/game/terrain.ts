@@ -1,5 +1,6 @@
 import { BufferImageSource, Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import type { Atlases, Frame } from './atlas';
+import { blurAlpha, canvasBlurWorks } from './blur';
 import { B } from './foliage';
 import { ART_RES, CLIFF_ROWS, type LandMask } from './landmask';
 import { clamp, fbm, mixColor, scaleColor } from './noise';
@@ -471,9 +472,18 @@ function blurredRects(cols: number, rows: number, res: number, blur: number, alp
   const sctx = sharp.getContext('2d')!;
   sctx.fillStyle = '#000';
   draw((x, y, w, h) => sctx.fillRect((x + pad) * res, (y + pad) * res, w * res, h * res));
-  const ctx = c.getContext('2d')!;
-  ctx.filter = `blur(${(blur / B) * res}px)`;
-  ctx.drawImage(sharp, 0, 0);
+  const ctx = c.getContext('2d')!, sigma = (blur / B) * res;
+  if (canvasBlurWorks()) {
+    ctx.filter = `blur(${sigma}px)`;
+    ctx.drawImage(sharp, 0, 0);
+  } else {
+    // Where the canvas draws a blur sharp (older Safari), the same blur in JavaScript: black, its alpha blurred.
+    const img = sctx.getImageData(0, 0, c.width, c.height), px = img.data, n = c.width * c.height, a = new Uint8Array(n);
+    for (let i = 0; i < n; i++) a[i] = px[i * 4 + 3];
+    const soft = blurAlpha(a, c.width, c.height, sigma);
+    for (let i = 0; i < n; i++) { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 0; px[i * 4 + 3] = soft[i]; }
+    ctx.putImageData(img, 0, 0);
+  }
   if (!steps) {
     const sprite = new Sprite(Texture.from(c));
     sprite.scale.set(B / res);

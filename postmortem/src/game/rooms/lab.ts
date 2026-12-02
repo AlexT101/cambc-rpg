@@ -298,6 +298,8 @@ export function buildLab(ctx: RoomContext): RoomScene {
     { always: atlases.sprite('characters', 'prism', 0).texture.source, grey: atlases.sprite('effects', 'smoke', 0).texture.source }, AMBIENT,
   );
   night.set(true, true);
+  // The player walks right up to the machine, the benches and the shelves: lit as the floor it stands on, not as their faces behind it.
+  night.lightFightersAtFeet();
   const glowLayer = new Container({ isRenderGroup: true });
   over.addChild(night.overlay, night.effects, glowLayer);
 
