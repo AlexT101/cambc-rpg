@@ -7,6 +7,7 @@ import { buildWalls, buildWallShadows } from '../terrain';
 import { Tile, World } from '../world';
 import { DASH_LEVELS, DASH_REGROW } from './dash-levels';
 import type { RoomContext, RoomScene } from './index';
+import { keyName } from '../../keys';
 
 /**
  * The Dash Gauntlet: a time trial as Vendetta over floor islands and holes, crossed by her dash, which here comes back
@@ -49,11 +50,14 @@ export const info: MinigameInfo = {
   id: 'dash',
   title: 'Dash Gauntlet',
   blurb: 'Race Vendetta across islands over the void, breaking gem clusters to get her dash back.',
-  rules: [
-    'Get from the blue pad to the gold pad as fast as you can.',
-    'Q dashes two tiles over holes, the way you are holding or toward the pointer.',
-    'Your dash starts used up. Break a gem cluster to ready it, as a kill does in the game.',
-  ],
+  // Read as the rules show, so the dash's key is named as this keyboard prints it (A on AZERTY).
+  get rules() {
+    return [
+      'Get from the blue pad to the gold pad as fast as you can.',
+      `${keyName('q')} dashes two tiles over holes, the way you are holding or toward the pointer.`,
+      'Your dash starts used up. Break a gem cluster to ready it, as a kill does in the game.',
+    ];
+  },
   levels: DASH_LEVELS.length,
 };
 

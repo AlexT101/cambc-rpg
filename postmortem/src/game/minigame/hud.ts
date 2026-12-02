@@ -1,4 +1,5 @@
 import './hud.css';
+import { keyOf } from '../../keys';
 
 /**
  * The minigames' HUD kit, in the islands' own HUD style (`hud.css`): the status strip, the result banner, and the
@@ -220,7 +221,7 @@ export function overlay(spec: OverlaySpec): { close(): void } {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     // Every key stops here, so none reaches the game while the overlay is up.
     e.stopPropagation();
-    const k = e.key.toLowerCase();
+    const k = keyOf(e);
     if (['tab', ' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k)) e.preventDefault();
     const up = ['arrowup', 'w'].includes(k), down = ['arrowdown', 's'].includes(k), go = ['e', 'enter', ' '].includes(k);
     if (listOpen) {

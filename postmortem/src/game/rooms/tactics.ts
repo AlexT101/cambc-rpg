@@ -11,6 +11,7 @@ import {
 import { TacticsHud, type Act, type Card, type Chip, type View } from '../tactics/hud';
 import { Tile, World } from '../world';
 import type { MinigameFrame, RoomContext, RoomScene } from './index';
+import { keyOf } from '../../keys';
 
 /**
  * The Tactics Table: a turn-based puzzle under the game's rules (`tactics/rules.ts`), one puzzle a level
@@ -240,7 +241,7 @@ export function buildTactics(ctx: RoomContext): RoomScene {
 
   const onKey = (e: KeyboardEvent) => {
     if (!active || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.mg-overlay')) return;
-    const k = e.key.toLowerCase();
+    const k = keyOf(e);
     if (k === 'escape') {
       // Escape lets go of an aimed action first; else it asks to leave, as in every game.
       if (mode !== null) { mode = null; show(); }

@@ -45,6 +45,7 @@ import { Tour } from './tour';
 import { Ward } from './ward';
 import { GLYPH, Tribute } from './tribute';
 import { DEV } from '../dev';
+import { keyName, keyOf, layoutReady } from '../keys';
 
 const VOID_COLOR = 0x0d0e12;
 /** The showcase's view: tiles across the screen's shorter side, and its pan in tiles a second. */
@@ -442,6 +443,8 @@ export class Game {
     this.callbacks.onStatus('Loading sprites…');
     this.atlases = await atlases;
     const shrubImage = await shrubs;
+    // The ability bar names keys as this keyboard prints them; long since read by now.
+    await layoutReady;
     if (this.destroyed) return;
 
     const land = new LandMask(this.world);
@@ -1010,7 +1013,7 @@ export class Game {
   // ------------------------------------------------------------------ input
 
   private onKeyDown = (e: KeyboardEvent) => {
-    const k = e.key.toLowerCase();
+    const k = keyOf(e);
     // Tab advances dialogue: a spare one would take the focus out of the page, and the keys with it.
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'tab'].includes(k)) e.preventDefault();
     // Beaming, the player has no say until it lands.
@@ -1050,8 +1053,9 @@ export class Game {
       if (!e.repeat && !this.paused && !this.travel) this.trigger(ability, this.keyTarget(ability));
       return;
     }
-    if (k === '=' || k === '+') this.zoom = clamp(this.zoom * 1.15, MIN_ZOOM, MAX_ZOOM);
-    if (k === '-') this.zoom = clamp(this.zoom / 1.15, MIN_ZOOM, MAX_ZOOM);
+    // Zoom goes by what the key prints, as AZERTY's - and = aren't where a US keyboard has them (its - is on the 6).
+    if (e.key === '=' || e.key === '+') this.zoom = clamp(this.zoom * 1.15, MIN_ZOOM, MAX_ZOOM);
+    if (e.key === '-') this.zoom = clamp(this.zoom / 1.15, MIN_ZOOM, MAX_ZOOM);
     if (DEV && k === 'f') { this.fogEnabled = !this.fogEnabled; this.updateFov(); }
     if (DEV && k === 'p' && !e.repeat) {
       this.bossFrozen = !this.bossFrozen;
@@ -1061,7 +1065,7 @@ export class Game {
     }
     this.keys.add(k);
   };
-  private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.key.toLowerCase());
+  private onKeyUp = (e: KeyboardEvent) => this.keys.delete(keyOf(e));
   private onBlur = () => this.keys.clear();
   private onContextMenu = (e: Event) => e.preventDefault();
 
@@ -2874,7 +2878,7 @@ export class Game {
     const shown = this.shown;
     if (shown && shown.character === this.sprite && shown.steps.every((v, i) => v === steps[i])) return;
     this.shown = { character: this.sprite, steps };
-    this.callbacks.onAbilities(abilities.map((a, i) => ({ id: a.id, name: a.name, input: a.input, icon: a.icon, step: steps[i] })));
+    this.callbacks.onAbilities(abilities.map((a, i) => ({ id: a.id, name: a.name, input: a.key ? keyName(a.key) : a.input, icon: a.icon, step: steps[i] })));
   }
 
   /**

@@ -269,6 +269,8 @@ Each room's file names the files that paint it; its header comment describes it.
 | F | Dev: fog off and on. |
 | P | Dev: freeze bosses; golems and monoliths skip their warned attacks while frozen, as their warnings would never land (hits still land, and a knockout resolves at once). |
 
+Letter and digit keys are read by where they sit, not what they print (`src/keys.ts`'s `keyOf`, which every key handler goes through), so WASD and Q fall in the same places on AZERTY, QWERTZ, Dvorak or a Cyrillic layout, and the Tactics Table's 1–5 work where the number row types symbols. Zoom reads the printed + and −. Where the browser can read the layout (Chromium's `navigator.keyboard.getLayoutMap`), the ability bar and the Dash Gauntlet's rules name a key as the keyboard prints it (Q is A on AZERTY); the signpost keeps "WASD", as games name it.
+
 At the war room's table: click a tray piece to take it, then click or drag on the map to lay it (and its mirror); right-click or right-drag erases; click a rolled map to lay it out, or a plate to set symmetry, size or picks; hover names a piece, map, plate or statue; E, Enter, Escape, a walking key or the Exit Map Table button steps back.
 
 ## Teleport
@@ -356,6 +358,7 @@ Code: `ui.ts`, `App.tsx`, `styles.css`. All DOM UI scales through `--px` (`UI_SC
 
 - **Ability bar** (`Abilities`, `Game.updateAbilityBar`): shown outdoors and in a boss's room; hidden in the other rooms, and on the start islet until the player first walks out past Tavi. Only the bar and the purse over it hide: the abilities still cast. The purse also hides in an arcade minigame, which keeps its own count (the Deep Mine's gems) or none.
 - **Minigames** (`minigame/hud.ts`, `hud.css`): the arcade games' strip, banner and overlays are in this HUD's style: its panel and gold, never a yellow of their own.
+- **Fonts:** Silkscreen and Cormorant Garamond (500, 600) are served from the site (`@fontsource`, imported in `main.tsx`), not from Google Fonts.
 - **Credits** (`Credits`): E at the tome by the spawn opens a panel with a link to the competition's site. Its words are in GAME-TEXT.md.
 
 ## Effects

@@ -12,6 +12,7 @@ import type { Entity } from './game/world';
 import type { BossBar, Reveal } from './game/combat/boss';
 import type { ArenaPanel } from './game/arena/types';
 import { ICON_SIZE, TOUCH_ONLY, UI_SCALE } from './ui';
+import { keyOf } from './keys';
 
 /** Splash art per speaker: where the face sits in the 1920x1080 image (fractions) and how far to zoom. */
 const PORTRAITS: Record<string, { src: string; x: number; y: number; zoom: number }> = {
@@ -80,7 +81,7 @@ function ChampionMenu({ current, onPick, onClose }: { current: string; onPick: (
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       // Every key stops here, so none reaches the game while the menu is up; Tab moves no focus behind the menu's own.
       e.stopPropagation();
-      const k = e.key.toLowerCase(), step = STEPS[k];
+      const k = keyOf(e), step = STEPS[k];
       if (!e.repeat) pressed.current.add(k);
       if (k === 'tab') e.preventDefault();
       if (step) {
@@ -133,7 +134,7 @@ function TeleportMenu({ onPick, onClose }: { onPick: (id: string) => void; onClo
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       // Every key stops here, so none reaches the game while the menu is up; Tab moves no focus behind the menu's own.
       e.stopPropagation();
-      const k = e.key.toLowerCase(), step = STEPS[k]?.[1];
+      const k = keyOf(e), step = STEPS[k]?.[1];
       if (!e.repeat) pressed.current.add(k);
       if (k === 'tab') e.preventDefault();
       if (step) {
@@ -258,7 +259,7 @@ function Dialogue({ entity, onClose }: { entity: Entity; onClose: () => void }) 
       else onClose();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (!['e', ' ', 'enter', 'tab', 'escape'].includes(e.key.toLowerCase())) return;
+      if (!['e', ' ', 'enter', 'tab', 'escape'].includes(keyOf(e))) return;
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
@@ -323,7 +324,7 @@ function LabCard({ change, onClose }: { change: Change; onClose: () => void }) {
   const crack = useMemo(() => crackPath(change.title.length), [change.title]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!['e', ' ', 'enter', 'tab', 'escape'].includes(e.key.toLowerCase())) return;
+      if (!['e', ' ', 'enter', 'tab', 'escape'].includes(keyOf(e))) return;
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) onClose();
@@ -376,7 +377,7 @@ function Credits({ onClose }: { onClose: () => void }) {
   const link = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
+      const k = keyOf(e);
       // Every key stops here, so none reaches the game while the credits are up.
       e.stopPropagation();
       if (!['e', ' ', 'enter', 'tab', 'escape'].includes(k)) return;
@@ -628,7 +629,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (TOUCH_ONLY || e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (TOUCH_ONLY || keyOf(e) !== 'c' || e.ctrlKey || e.metaKey || e.altKey) return;
       // Kept from the game's own key handler even when it can't open the menu.
       e.stopPropagation();
       // Nor during the ward's cutscene or a change of level, as the teleport menu waits.
@@ -643,7 +644,7 @@ export default function App() {
   // T opens the teleport menu, wherever the player is, unless something else holds the screen or it is mid-change.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (TOUCH_ONLY || e.key.toLowerCase() !== 't' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (TOUCH_ONLY || keyOf(e) !== 't' || e.ctrlKey || e.metaKey || e.altKey) return;
       e.stopPropagation();
       const g = game.current;
       if (e.repeat || !g || talking || tested || credits || choosing || placing || reveal || status || title || death || !g.canTeleport) return;

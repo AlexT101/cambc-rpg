@@ -11,6 +11,8 @@
     "bake": "node scripts/bake.mjs"
   },
   "dependencies": {
+    "@fontsource/cormorant-garamond": "^5.3.0",
+    "@fontsource/silkscreen": "^5.3.0",
     "pixi.js": "8.23.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

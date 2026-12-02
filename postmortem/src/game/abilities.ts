@@ -17,7 +17,7 @@ export const ROUND = 0.75;
 interface AbilityBase {
   id: string;
   name: string;
-  /** The mouse button (MouseEvent.button) or key (KeyboardEvent.key, lower case) that casts it, and its label. */
+  /** The mouse button (MouseEvent.button) or key (`keyOf`, src/keys.ts) that casts it, and its label (a key's shown as `keyName` prints it). */
   button?: number;
   key?: string;
   input: string;

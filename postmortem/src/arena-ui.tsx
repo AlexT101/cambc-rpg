@@ -3,6 +3,7 @@ import { ABILITY_ATLAS, ROW } from './game/abilities';
 import { championSprite } from './game/arena/bout';
 import type { ArenaPanel, Fighter, Moment, PanelArt, Side, Tally } from './game/arena/types';
 import { UI_SCALE } from './ui';
+import { keyOf } from './keys';
 
 /**
  * The fight pit's panels over the game: the fight card (each side's fighters beside the pit, a bet under each), the
@@ -105,7 +106,7 @@ function useKeys(on: (k: string, e: KeyboardEvent) => boolean, deps: unknown[]) 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const k = e.key.toLowerCase();
+      const k = keyOf(e);
       if (on(k, e)) { e.preventDefault(); e.stopPropagation(); }
     };
     window.addEventListener('keydown', onKey, true);
