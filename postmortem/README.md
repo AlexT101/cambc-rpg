@@ -19,7 +19,7 @@ The site is a game you explore, not an article. You walk Prism, the champion at 
 
 ## Principles
 
-**A retro game first.** Everything is learned by playing: no instruction text on screen, except the ability bar's key labels, the signpost by the spawn (which names the keys nothing else shows: WASD, T, C, E), the map table's three guides, each gone once its tool is used, and each arcade game's rules, shown as it starts, which keep only its goal and what playing won't teach. Content is tied to something only we have: no generic gamification, and nothing the reference postmortems already did (DIET CODE's race to 1000 gems, Claudus Maximus's map quiz and six-moment replay).
+**A retro game first.** Everything is learned by playing: no instruction text on screen, except the ability bar's key labels, the signpost by the spawn (which names the keys nothing else shows: WASD, T, C, E), the map table's three guides, each gone once its tool is used, the Escape menu's Controls page, which shows only when asked for, and each arcade game's rules, shown as it starts, which keep only its goal and what playing won't teach. Content is tied to something only we have: no generic gamification, and nothing the reference postmortems already did (DIET CODE's race to 1000 gems, Claudus Maximus's map quiz and six-moment replay).
 
 **Keyboard and mouse only.** Touch and mobile play are not supported, and won't be: that is decided, not pending. A touch-only device gets a looping tour of the islands instead ([Touch devices](#touch-devices)).
 
@@ -265,6 +265,7 @@ Each room's file names the files that paint it; its header comment describes it.
 | E, Space, Enter, Tab, Click | Advance dialogue; Escape closes it. |
 | C | Champion select. |
 | T | Teleport. |
+| Escape | The menu, where nothing else takes Escape (see [HUD](#hud)). |
 | + / − | Zoom, 0.4× to 1.6×. Zoomed in, a room that sets its own view (`RoomScene.view`) keeps the player on screen and stays inside its bounds; zoomed out, its view is as at 1×, so the void past its walls can show (the hall's edges keep moving one way as the player walks). |
 | F | Dev: fog off and on. |
 | P | Dev: freeze bosses; golems and monoliths skip their warned attacks while frozen, as their warnings would never land (hits still land, and a knockout resolves at once). |
@@ -358,6 +359,7 @@ Code: `ui.ts`, `App.tsx`, `styles.css`. All DOM UI scales through `--px` (`UI_SC
 
 - **Ability bar** (`Abilities`, `Game.updateAbilityBar`): shown outdoors and in a boss's room; hidden in the other rooms, and on the start islet until the player first walks out past Tavi. Only the bar and the purse over it hide: the abilities still cast. The purse also hides in an arcade minigame, which keeps its own count (the Deep Mine's gems) or none.
 - **Minigames** (`minigame/hud.ts`, `hud.css`): the arcade games' strip, banner and overlays are in this HUD's style: its panel and gold, never a yellow of their own.
+- **Menu** (`PauseMenu`): Escape opens it wherever nothing else takes Escape, so not over another panel or a dialogue, at a room's table, in a minigame (where Escape steps back or asks to leave) or mid-change of level. It pauses the world, under the title card's PANTHEON and POSTMORTEM and its rule (the title card's own classes, the name smaller and the rule given more room), with three buttons boxed as the teleport menu's places: Resume, Controls (the keys, as `keyName` prints them, on a panel as the credits') and Credits (the tome's own `Credits`, over the menu's backdrop). A page goes back to the menu by Escape, E or a click outside; the menu closes by Resume, Escape or a click outside.
 - **Fonts:** Silkscreen and Cormorant Garamond (500, 600) are served from the site (`@fontsource`, imported in `main.tsx`), not from Google Fonts.
 - **Credits** (`Credits`): E at the tome by the spawn opens a panel with a link to the competition's site. Its words are in GAME-TEXT.md.
 

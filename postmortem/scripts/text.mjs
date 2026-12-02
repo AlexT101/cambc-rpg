@@ -314,6 +314,12 @@ function render(d, scans) {
   say(`Title: **${keep(d.ui.champMenu.title)}**. Cards: ${d.ui.champMenu.names.map(keep).join(', ')}.`);
   head(3, 'Teleport menu (T)');
   for (const s of d.ui.tpMenu) say(`- **${keep(s.head)}:** ${s.items.map(keep).join(', ')}`);
+  head(3, 'Menu (Escape)');
+  say(`Heading: **${keep(d.ui.pauseMenu.name)}** over **${keep(d.ui.pauseMenu.tag)}**, as on the title card. Buttons: ${d.ui.pauseMenu.items.map(keep).join(', ')}. Credits shows the credits (see "Credits").`, '');
+  say(`**${keep(d.ui.pauseMenu.controls.head)}** (keys as a US keyboard prints them; see README, Controls):`, '');
+  say('| Keys | Does |', '| --- | --- |');
+  for (const r of d.ui.pauseMenu.controls.rows) say(`| ${r.keys.map(keep).join(' ')} | ${keep(r.does)} |`);
+  say('', `Button: **${keep(d.ui.pauseMenu.controls.back)}**`);
   head(3, 'Death screen');
   say(`Example: **${keep(d.ui.death.line)}** Then: **${keep(d.ui.death.retry)}**`, '');
   say(`The verb changes with each death, drawn at random (all ten in a shuffled order before any repeats, never the same twice running): ${d.death.verbs.join(', ')}. Monsters: ${d.death.monsters.map(m => `a ${m}`.replace(/^a ([aeiou])/, 'an $1')).join(', ')}. ` +

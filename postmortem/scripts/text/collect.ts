@@ -130,7 +130,7 @@ function signStages(stages: string[]) {
   return { stages: out, accept: acceptLines(done), abandon: abandonLines(40) };
 }
 
-/** Each React panel read once: credits, menus, lab cards, the fight pit's panels, the death screen. */
+/** Each React panel read once: credits, menus (the Escape menu's Controls page too), lab cards, the fight pit's panels, the death screen. */
 async function ui(game: AnyGame) {
   const cb = game.callbacks;
   // The credits, as E at the tome opens them.
@@ -154,6 +154,23 @@ async function ui(game: AnyGame) {
   const tpMenu = [...document.querySelectorAll('.tp-section')].map(s => ({ head: text(s.querySelector('.tp-head')), items: all('.tp-item', s) }));
   key('Escape');
   await gone('.tp-menu');
+
+  // The menu (Escape): its heading and buttons, then its Controls page.
+  key('Escape');
+  const menu = await shown('.pause-menu');
+  const pauseMenu = {
+    name: text(menu.querySelector('.tc-name')), tag: text(menu.querySelector('.tc-tag')), items: all('.tp-item', menu),
+    controls: { head: '', rows: [] as { keys: string[]; does: string }[], back: '' },
+  };
+  (menu.querySelectorAll('.tp-item')[1] as HTMLElement).click();
+  const page = await shown('.pause-panel');
+  pauseMenu.controls.head = text(page.querySelector('.tp-head'));
+  pauseMenu.controls.rows = [...page.querySelectorAll('.pause-key')].map(k => ({ keys: all('kbd', k), does: text(k.nextElementSibling) }));
+  pauseMenu.controls.back = text(page.querySelector('.pause-back'));
+  key('Escape');
+  await gone('.pause-panel');
+  key('Escape');
+  await gone('.pause-menu');
 
   // Every lab card, as the machine presents it.
   const lab = [];
@@ -208,7 +225,7 @@ async function ui(game: AnyGame) {
   await wait(1500);
   key('Enter');
   await gone('.death');
-  return { credits, champMenu, tpMenu, lab, pitCard, pitWatch, results, death };
+  return { credits, champMenu, tpMenu, pauseMenu, lab, pitCard, pitWatch, results, death };
 }
 
 export async function collect(game: AnyGame, opts: { stages: string[] }) {

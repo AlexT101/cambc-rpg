@@ -226,6 +226,8 @@ kbd {
   /* The UI's scale, but only as far up as the panel still fits (about 330 px tall at scale 1). */
   --px: min(calc(1px * var(--ui)), max(1px, calc(88vh / 330)));
 }
+/* Within the menu, over its backdrop, which stays as the page changes: no dimming or fade of its own. */
+.credits.embedded { background: none; animation: none; }
 .credits-panel {
   display: flex; flex-direction: column; gap: calc(14 * var(--px)); width: calc(440 * var(--px));
   padding: calc(20 * var(--px)) calc(28 * var(--px)) calc(26 * var(--px)); text-align: center; background: var(--panel);
@@ -240,10 +242,43 @@ kbd {
   width: auto; align-self: center; margin-top: calc(10 * var(--px)); padding-left: calc(22 * var(--px)); padding-right: calc(22 * var(--px));
   text-decoration: none;
 }
-.credits-link.focused { transform: none; }
-.credits-link.focused::before { display: none; }
+.credits-link.focused, .pause-back.focused { transform: none; }
+.credits-link.focused::before, .pause-back.focused::before { display: none; }
 .credits-link:hover .credits-arrow { transform: translateX(calc(3 * var(--px))); }
 .credits-arrow { width: 0.875em; height: 0.625em; fill: currentColor; transition: transform 0.12s ease-out; }
+
+/* The menu (Escape): the title card's name and rule over the world, dimmed as the other menus dim it, and the
+   teleport menu's boxes under them. The name keeps the title card's sizes; the rest is in --px, at the UI's scale
+   but only as far up as the whole still fits (the name's 200 px or so, then about 130 px at scale 1). */
+.pause-menu {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  /* Darker than the other menus' 0.66: the name and the pages' text sit over the world, not over cards of their own. */
+  background: rgba(5, 6, 9, 0.84); animation: fade 0.2s ease-out;
+  --px: min(calc(1px * var(--ui)), max(1px, calc((88vh - 200px) / 130)));
+}
+.pause-body {
+  display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center;
+  animation: pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+/* The title card's name, smaller: 64 and 24 px keep Silkscreen's pixels whole (8 and 3 px, where the card's are 11 and
+   4), its shadows scaled to match; the rule with more room either side, setting the name apart from the buttons. */
+.pause-body .tc-name { font-size: 64px; filter: drop-shadow(0 4px 0 #3a2c14) drop-shadow(0 3px 0 #0b0c10); }
+.pause-body .tc-tag { font-size: 24px; filter: drop-shadow(0 3px 0 #3a2c14) drop-shadow(0 2px 0 #0b0c10); }
+.pause-body .tc-rule { margin: 20px 0; }
+.pause-list { display: flex; flex-direction: column; gap: calc(10 * var(--px)); width: calc(240 * var(--px)); margin-top: calc(4 * var(--px)); }
+/* The Controls page: keys right-aligned against what they do, in the prompt's pixel face. */
+/* Its own scale: the UI's, as far up as the panel fits (about 380 px tall at scale 1). */
+.pause-menu .pause-panel { --px: min(calc(1px * var(--ui)), max(1px, calc(88vh / 380))); width: calc(360 * var(--px)); }
+.pause-keys {
+  display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center;
+  gap: calc(10 * var(--px)) calc(18 * var(--px)); margin: calc(4 * var(--px)) 0;
+}
+.pause-key { display: flex; justify-content: flex-end; gap: calc(5 * var(--px)); }
+.pause-key kbd { margin: 0; }
+.pause-does {
+  text-align: left; font-family: var(--pixel); font-size: calc(13 * var(--px)); letter-spacing: 0.08em; color: var(--ink); text-transform: uppercase;
+}
+.pause-back { width: auto; align-self: center; margin-top: calc(6 * var(--px)); padding-left: calc(22 * var(--px)); padding-right: calc(22 * var(--px)); }
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: translateY(calc(10 * var(--px))); } }

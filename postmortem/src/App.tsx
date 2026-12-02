@@ -1,4 +1,4 @@
-import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArenaPanelView } from './arena-ui';
 import { TitleCard, markTitleSeen, titleSeen } from './fx-ui';
 import { rng } from './game/noise';
@@ -12,7 +12,7 @@ import type { Entity } from './game/world';
 import type { BossBar, Reveal } from './game/combat/boss';
 import type { ArenaPanel } from './game/arena/types';
 import { ICON_SIZE, TOUCH_ONLY, UI_SCALE } from './ui';
-import { keyOf } from './keys';
+import { keyName, keyOf } from './keys';
 
 /** Splash art per speaker: where the face sits in the 1920x1080 image (fractions) and how far to zoom. */
 const PORTRAITS: Record<string, { src: string; x: number; y: number; zoom: number }> = {
@@ -373,7 +373,7 @@ const BATTLECODE = 'https://2026a.battlecode.co.uk/';
  * The credits, read at the tome by the spawn: who made this and whom we thank, and a way to the competition's site.
  * E, Space, Tab, Escape or a click outside closes it; Enter or a click on the button opens the site in a new tab.
  */
-function Credits({ onClose }: { onClose: () => void }) {
+function Credits({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const link = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -390,7 +390,7 @@ function Credits({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose]);
   return (
-    <div className="credits" onPointerDown={e => { if (e.target === e.currentTarget && e.button === 0) onClose(); }}>
+    <div className={embedded ? 'credits embedded' : 'credits'} onPointerDown={e => { if (e.target === e.currentTarget && e.button === 0) onClose(); }}>
       <div className="credits-panel">
         <div className="tp-head">Credits</div>
         <p className="credits-text">This postmortem was built by <b>AlexT</b> on behalf of team <b>Pantheon</b>.</p>
@@ -404,6 +404,104 @@ function Credits({ onClose }: { onClose: () => void }) {
         </a>
       </div>
     </div>
+  );
+}
+
+/** The menu's buttons, in order. */
+const MENU = ['Resume', 'Controls', 'Credits'] as const;
+
+/** The menu's Controls page: each row's keys, as this keyboard prints them, and what they do. */
+function controls(): [string[], string][] {
+  return [
+    [['w', 'a', 's', 'd'].map(keyName), 'Move'],
+    [['Click'], 'Attack'],
+    [['R-Click', keyName('q')], 'Abilities'],
+    [[keyName('e')], 'Interact'],
+    [[keyName('t')], 'Teleport'],
+    [[keyName('c')], 'Champions'],
+    [['+', '−'], 'Zoom'],
+    [['Esc'], 'Menu'],
+  ];
+}
+
+/**
+ * The menu, opened by Escape: the title card's name over the world, dimmed as the other menus dim it, and a column of
+ * buttons boxed as the teleport menu's places. Controls shows the keys on a panel as the credits'; Credits shows the
+ * credits as the tome by the spawn does. Each page goes back to the menu (Escape, E, a click outside or its button);
+ * from the menu, Resume, Escape or a click outside closes it.
+ */
+function PauseMenu({ onClose }: { onClose: () => void }) {
+  const [view, setView] = useState<'menu' | 'controls' | 'credits'>('menu');
+  const [focus, setFocus] = useState(0);
+  const pressed = useRef(new Set<string>());
+  const back = useCallback(() => setView('menu'), []);
+  const choose = useCallback((i: number) => { if (i === 0) onClose(); else setView(i === 1 ? 'controls' : 'credits'); }, [onClose]);
+
+  useEffect(() => {
+    if (view === 'credits') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Every key stops here, so none reaches the game while the menu is up; Tab moves no focus behind the menu's own.
+      e.stopPropagation();
+      const k = keyOf(e);
+      if (view === 'controls') {
+        if (!['e', ' ', 'enter', 'tab', 'escape'].includes(k)) return;
+        e.preventDefault();
+        if (!e.repeat) back();
+        return;
+      }
+      const step = STEPS[k]?.[1];
+      if (!e.repeat) pressed.current.add(k);
+      if (k === 'tab') e.preventDefault();
+      if (step) {
+        e.preventDefault();
+        // A walk key still held from before the menu opened steps nothing until pressed again.
+        if (!pressed.current.has(k)) return;
+        setFocus(i => (i + step + MENU.length) % MENU.length);
+        return;
+      }
+      if (e.repeat) return;
+      if (['e', ' ', 'enter'].includes(k)) { e.preventDefault(); choose(focus); }
+      else if (k === 'escape') { e.preventDefault(); onClose(); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [view, focus, back, choose, onClose]);
+
+  return (
+    <>
+      <div className="pause-menu" onClick={view === 'menu' ? onClose : back}>
+        {view === 'menu' && (
+          <div className="pause-body" onClick={e => e.stopPropagation()}>
+            <h1 className="tc-name">Pantheon</h1>
+            <div className="tc-tag">Postmortem</div>
+            <div className="tc-rule"><i /><b /><i /></div>
+            <div className="pause-list">
+              {MENU.map((label, i) => (
+                <button key={label} className={`tp-item${i === focus ? ' focused' : ''}`} onMouseEnter={() => setFocus(i)} onClick={() => choose(i)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {view === 'controls' && (
+          <div className="credits-panel pause-panel" onClick={e => e.stopPropagation()}>
+            <div className="tp-head">Controls</div>
+            <div className="pause-keys">
+              {controls().map(([keys, does]) => (
+                <Fragment key={does}>
+                  <span className="pause-key">{keys.map(k => <kbd key={k}>{k}</kbd>)}</span>
+                  <span className="pause-does">{does}</span>
+                </Fragment>
+              ))}
+            </div>
+            <button className="tp-item focused pause-back" onClick={back}>Back</button>
+          </div>
+        )}
+      </div>
+      {view === 'credits' && <Credits onClose={back} embedded />}
+    </>
   );
 }
 
@@ -579,6 +677,7 @@ export default function App() {
   const [hint, setHint] = useState<string | null>(null);
   const [tested, setTested] = useState<Change | null>(null);
   const [credits, setCredits] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [cutscene, setCutscene] = useState(false);
   const [panel, setPanel] = useState<ArenaPanel | null>(null);
   const [banner, setBanner] = useState<{ title: string; subtitle?: string; victory?: boolean; n: number } | null>(null);
@@ -633,13 +732,13 @@ export default function App() {
       // Kept from the game's own key handler even when it can't open the menu.
       e.stopPropagation();
       // Nor during the ward's cutscene or a change of level, as the teleport menu waits.
-      if (e.repeat || talking || tested || credits || choosing || placing || reveal || status || title || death || cutscene || game.current?.changingLevel || game.current?.canChooseChampion === false) return;
+      if (e.repeat || menu || talking || tested || credits || choosing || placing || reveal || status || title || death || cutscene || game.current?.changingLevel || game.current?.canChooseChampion === false) return;
       game.current?.setPaused(true, 'champions');
       setChoosing(true);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [talking, tested, credits, choosing, placing, reveal, status, title, death, cutscene]);
+  }, [menu, talking, tested, credits, choosing, placing, reveal, status, title, death, cutscene]);
 
   // T opens the teleport menu, wherever the player is, unless something else holds the screen or it is mid-change.
   useEffect(() => {
@@ -647,7 +746,7 @@ export default function App() {
       if (TOUCH_ONLY || keyOf(e) !== 't' || e.ctrlKey || e.metaKey || e.altKey) return;
       e.stopPropagation();
       const g = game.current;
-      if (e.repeat || !g || talking || tested || credits || choosing || placing || reveal || status || title || death || !g.canTeleport) return;
+      if (e.repeat || !g || menu || talking || tested || credits || choosing || placing || reveal || status || title || death || !g.canTeleport) return;
       // In a minigame, T asks to leave it, back to the arcade.
       if (g.inMinigame) { g.leaveMinigame(); return; }
       g.setPaused(true, 'teleport');
@@ -655,7 +754,22 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [talking, tested, credits, choosing, placing, reveal, status, title, death]);
+  }, [menu, talking, tested, credits, choosing, placing, reveal, status, title, death]);
+
+  // Escape opens the menu where nothing else takes it: not over another panel or mid-change, and not at a room's
+  // table or in a minigame, where it steps back or asks to leave. Otherwise it goes on to the game untouched.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (TOUCH_ONLY || keyOf(e) !== 'escape' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const g = game.current;
+      if (!g || menu || talking || tested || credits || choosing || placing || reveal || status || title || death || cutscene || engaged || g.inMinigame || !g.canTeleport) return;
+      e.stopPropagation();
+      g.setPaused(true, 'menu');
+      setMenu(true);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [menu, talking, tested, credits, choosing, placing, reveal, status, title, death, cutscene, engaged]);
 
   const close = () => {
     setTalking(null);
@@ -664,6 +778,7 @@ export default function App() {
   };
   const closeCredits = useCallback(() => { setCredits(false); game.current?.setPaused(false, 'credits'); }, []);
   const closeTested = useCallback(() => { setTested(null); game.current?.setPaused(false, 'lab'); game.current?.dismissed(); }, []);
+  const closePause = useCallback(() => { setMenu(false); game.current?.setPaused(false, 'menu'); }, []);
   const closeMenu = () => { setChoosing(false); game.current?.setPaused(false, 'champions'); };
   const pick = (name: string) => { game.current?.setCharacter(name); closeMenu(); };
   const closePlaces = useCallback(() => { setPlacing(false); game.current?.setPaused(false, 'teleport'); }, []);
@@ -673,7 +788,7 @@ export default function App() {
   const revealed = useCallback(() => { setReveal(null); game.current?.endReveal(); }, []);
   const act = useCallback((a: string) => game.current?.roomAct(a), []);
   const arrived = useCallback(() => setArrive(false), []);
-  const hud = !TOUCH_ONLY && !status && !talking && !tested && !credits && !choosing && !placing && !title && !death && !reveal && !cutscene;
+  const hud = !TOUCH_ONLY && !status && !menu && !talking && !tested && !credits && !choosing && !placing && !title && !death && !reveal && !cutscene;
 
   return (
     <>
@@ -711,6 +826,7 @@ export default function App() {
       {tested && <LabCard key={tested.title} change={tested} onClose={closeTested} />}
       {choosing && <ChampionMenu current={game.current?.character ?? 'Prism'} onPick={pick} onClose={closeMenu} />}
       {placing && <TeleportMenu onPick={place} onClose={closePlaces} />}
+      {menu && <PauseMenu onClose={closePause} />}
       {death && <DeathScreen death={death} onRetry={retry} />}
       {title && <TitleCard status={status} onOpen={() => { markTitleSeen(); game.current?.setPaused(false, 'title'); }} onDone={() => setTitle(false)} />}
     </>
