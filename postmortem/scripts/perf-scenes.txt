@@ -25,6 +25,8 @@ arcade|?at=101,70|w:300;shot;run:1500;shot;d:500
 brainvat|?at=95,90|d:500;shot;w:500
 garagedoor|?at=184,114|a:500;shot;d:500
 mechanic|?room=mechanic|w:900;shot;a:600
+# The arcade hall: its screens and scoreboard repainting, a walk to the machines.
+arcaderoom|?room=arcade|run:600;shot;run:1100;shot;w:700;shot;run:2300;shot
 # The Hedge Garden (an arcade game, straight to play): walking into a guard's sight, its meter filling, then the chase.
 hedge|?room=hedge&intro=0|run:600;shot;d:700;shot;w:600;shot;w:100;shot;w:100;shot;w:100;shot;run:100;shot;run:900;shot;run:1500;shot
 # The Deep Mine (straight to play): the top, E at the ladder down, a fight, the floor cleared (its shard lit in the kit), the message running out.

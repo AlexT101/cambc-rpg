@@ -2,6 +2,7 @@ import { Container, defaultFilterVert, Filter, GlProgram, Mesh, RenderTexture, S
 import type { Frame } from '../atlas';
 import { B } from '../foliage';
 import { bayer, FOOT_OFFSET, footSize, footTexture, glowTexture, pixelTexture, setPixel } from '../fx/pixel';
+import { batchLift } from '../lift';
 import { valueNoise } from '../noise';
 
 /**
@@ -126,7 +127,7 @@ export class Night {
    * every few frames, rebuilding only its own draw order, not the room's.
    */
   readonly effects = new Container({ isRenderGroup: true });
-  /** For the fighters' bodies: lifts their colours at night. */
+  /** For the fighters' bodies (`liftBody`): lifts their colours at night, drawn in their own batch where it can be. */
   readonly lift: Filter;
   private readonly rt: RenderTexture;
   private readonly lights = new Container();
@@ -198,6 +199,7 @@ export class Night {
       resources: { liftUniforms: { uLift: { value: 0, type: 'f32' } } },
       resolution: 'inherit',
     });
+    batchLift(this.lift, renderer);
   }
 
   /** Whether it is dark at all, or falling dark. */

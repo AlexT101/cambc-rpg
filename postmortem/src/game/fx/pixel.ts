@@ -1,4 +1,4 @@
-import { Sprite, Texture } from 'pixi.js';
+import { Sprite, Texture, type Renderer } from 'pixi.js';
 import { B } from '../foliage';
 import { ART_RES } from '../landmask';
 import type { SpritePool } from './pool';
@@ -26,6 +26,12 @@ export function pixelTexture(w: number, h: number, paint: (img: ImageData) => vo
   t.source.scaleMode = 'nearest';
   return t;
 }
+
+/**
+ * Sends a texture to the GPU now (its texImage2D), as the first draw that shows it would, so that draw finds it there.
+ * A lost context drops it, and the next draw sends it again, as Pixi always does.
+ */
+export const upload = (renderer: Renderer, t: Texture) => renderer.texture.initSource(t.source);
 
 export function setPixel(img: ImageData, x: number, y: number, rgb: number, a = 255) {
   if (x < 0 || y < 0 || x >= img.width || y >= img.height) return;

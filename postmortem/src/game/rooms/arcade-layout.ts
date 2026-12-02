@@ -320,7 +320,7 @@ export function paintArcade(ctx: RoomContext): ArcadeLook {
   const boardLight = glowing(face.texture, boardX0, boardY0, [34, 14, mid, NORTH.face + 14, 0xffb870]);
 
   const paintBoard = (time: number) => {
-    // The Screen's scanlines dim odd rows; the face draws on a clear canvas, so start from transparent black.
+    // The Screen's scanlines dim odd rows, and each paint starts from black, every texel opaque.
     face.fill(0x000000);
     const set = (x: number, y: number, c: number) => face.set(x, y, c);
     const { face: f } = bd, cx = f.x + Math.floor(f.w / 2);
@@ -340,7 +340,7 @@ export function paintArcade(ctx: RoomContext): ArcadeLook {
     bd.bulbs.forEach((b, k) => { if ((k + walk) % 4 !== 0) set(b.x, b.y, 0xffe2a0); });
     face.flush();
   };
-  // The face's own canvas has no clear pixels yet: black is drawn as nothing over the glass by its blend.
+  // The face is opaque once painted: black is drawn as nothing over the glass by its blend.
   faceSprite.blendMode = 'add';
 
   // ------------------------------------------------ reading each from its own tile

@@ -1,7 +1,7 @@
-import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { Container, Graphics, GraphicsContext, Sprite, Texture } from 'pixi.js';
 import { B } from '../foliage';
 import type { FxFrame, FxHost, FxModule, Point } from './index';
-import { pixelTexture, PX, setPixel, snap, stepped } from './pixel';
+import { pixelTexture, PX, setPixel, snap, stepped, upload } from './pixel';
 
 /** The shockwave's radius each frame, as a fraction of the struck area's half-width plus a tile. */
 const RING_STEPS = [0.45, 0.7, 0.88, 1.0, 1.08, 1.13];
@@ -28,6 +28,19 @@ export function impact(host: FxHost): FxModule {
     if (!t) rings.set(r, (t = ring(r, 0xffb3ea)));
     return t;
   };
+  /** The shockwave's radius in art pixels round a strike `span` tiles across, centre to centre. */
+  const radiusOf = (span: number) => (((span + 1) / 2 + 1) * B) / PX;
+  // A barrage strikes within a 3 by 3 square, so its ring's six steps are drawn at one of three radii: painted and
+  // sent to the GPU here, as the effects load, rather than one a frame through the first barrage's rings.
+  for (let span = 0; span <= 2; span++) for (const k of RING_STEPS) upload(host.app.renderer, ringOf(Math.round(radiusOf(span) * k)));
+  {
+    // The first scorch's Graphics took about 2.6 ms at 4x throttle to build, Pixi's tessellation running for the first
+    // time: built here once, as a strike's nine specks, and dropped undrawn.
+    const warm = new GraphicsContext();
+    for (let i = 0; i < 9; i++) warm.rect(i * PX, 0, PX * (1 + (i & 1)), PX).fill({ color: i % 3 ? 0x1a1020 : 0x5a2a55 });
+    host.app.renderer.graphicsContext.updateGpuContext(warm);
+    warm.destroy();
+  }
   const scorches = new Container();
   const over = new Container();
   host.layers.ground.addChild(scorches);
@@ -49,7 +62,7 @@ export function impact(host: FxHost): FxModule {
       s.blendMode = 'add';
       s.position.set(snap(((x0 + x1) / 2 + 0.5) * B), snap(((y0 + y1) / 2 + 0.55) * B));
       over.addChild(s);
-      waves.push({ s, age: 0, radius: (((Math.max(x1 - x0, y1 - y0) + 1) / 2 + 1) * B) / PX });
+      waves.push({ s, age: 0, radius: radiusOf(Math.max(x1 - x0, y1 - y0)) });
       for (const t of seen) {
         const cx = (t.x + 0.5) * B, cy = (t.y + 0.55) * B;
         // A scatter of dark specks, the crystals' burn on the ground.

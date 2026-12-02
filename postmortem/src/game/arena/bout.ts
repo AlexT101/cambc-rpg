@@ -7,6 +7,7 @@ import { PX } from '../fx/pixel';
 import { chirp, dashTrail, IMPACT_SHAKE, MELEE_RAM, type Effect, type EffectContext, type Origin, type Point } from '../effects';
 import { B } from '../foliage';
 import { HEALTH_BAR, HealthBar, settle, type Health } from '../health';
+import { liftBody } from '../lift';
 import type { LitBody } from '../rooms/night';
 import {
   CAMP_ATTACKS, castSlash, healMotes, prismBeam, resetFists, ruinSlam, shieldBubble, StunOrbit, type Caster,
@@ -127,7 +128,7 @@ export class Bout {
         f, sprite, side: f.side, tile, maxHp: f.maxHp, want: null, late: false, bag: f.gems, channel: null,
       };
       if (tile) { fig.x = (tile.x + 0.5) * B; fig.y = (tile.y + 0.72) * B; } else fig.shown = fig.show = 0;
-      if (host.lift) fig.body.filters = [host.lift];
+      if (host.lift) liftBody(fig.body, host.lift);
       this.figs.push(fig);
     }
     // Facing the other side, as they square up.

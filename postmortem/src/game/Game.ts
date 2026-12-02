@@ -19,6 +19,7 @@ import { CAMP_ATTACKS, ruinSlam, shieldBubble, StunOrbit, type Caster } from './
 import { HEALTH_BAR, HealthBar, settle, type Health } from './health';
 import { ART_RES, CLIFF_ROWS, LandMask } from './landmask';
 import { clipToLand, landTexture, type LandTexture } from './landsheet';
+import { liftBody } from './lift';
 import { FOOT_OFFSET, footSize, footTexture } from './fx/pixel';
 import { THEMES } from './themes';
 import { createFx, parseFx, type FxFrame, type FxLayers, type FxModule, type FxUnit, type MoveKind } from './fx';
@@ -3542,12 +3543,12 @@ export class Game {
   /** Boss bodies follow their motion and tint, hidden ones fade from view, and channels draw their rings. */
   private updateFoes(dt: number) {
     const s = B / 40, fade = 1 - Math.exp(-dt * FADE);
-    // A room's light may call for a filter on the fighters' bodies (lifting them out of the dark at night).
-    const lit = this.level.room?.fighterFilter?.() ?? null, filters = lit ? [lit] : null;
+    // A room's light may lift the fighters' bodies out of the dark at night (`liftBody`).
+    const lit = this.level.room?.fighterFilter?.() ?? null;
     // Warnings are painted on the floor and dim with it in the dark: they draw firmer, never glow.
     this.level.telegraphs.boost = 1 + 0.8 * (this.level.room?.darkness?.() ?? 0);
-    for (const u of this.champions()) if ((u.sprite.filters?.[0] ?? null) !== lit) u.sprite.filters = filters;
-    for (const u of this.units) if (u.foe && (u.sprite.filters?.[0] ?? null) !== lit) u.sprite.filters = filters;
+    for (const u of this.champions()) liftBody(u.sprite, lit);
+    for (const u of this.units) if (u.foe) liftBody(u.sprite, lit);
     this.poseFoes(false);
     for (const u of this.units) {
       const f = u.foe;

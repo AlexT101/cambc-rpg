@@ -1,7 +1,7 @@
 import { Container, Sprite, type Texture } from 'pixi.js';
 import { B } from '../foliage';
 import type { FxFrame, FxHost, FxModule, Point } from './index';
-import { glowTexture, PX, snap, stepped } from './pixel';
+import { glowTexture, PX, snap, stepped, upload } from './pixel';
 import { cut, SpritePool } from './pool';
 
 /**
@@ -29,6 +29,8 @@ export function glow(host: FxHost): FxModule {
     if (!t) textures.set(key, (t = glowTexture(Math.round((rx * B) / PX), Math.round((ry * B) / PX), 4)));
     return t;
   };
+  /** The flash over a strike `dx` by `dy` tiles across, centre to centre. */
+  const flashOf = (dx: number, dy: number) => tex(dx / 2 + 1.6, dy / 2 + 1.1);
   const pools = host.units().filter(u => SOURCES[u.name]).map((u, i) => {
     const src = SOURCES[u.name];
     // On the ground under the sprite's middle, where its light falls.
@@ -45,13 +47,17 @@ export function glow(host: FxHost): FxModule {
   const flashes: { s: Sprite; age: number }[] = [];
   // Each size of flash is a texture of its own, so a reused one rebuilds the layer as a new one did, but makes no garbage.
   const flashPool = new SpritePool(layer, 'add');
+  // A barrage strikes the land tiles of a 3 by 3 square, so its flash spans 0-2 tiles each way: its nine sizes painted
+  // and sent to the GPU here, as the effects load, rather than on the first barrage's frame, which painting and
+  // uploading the flash slowed by about 4 ms at 4x throttle.
+  for (let dy = 0; dy <= 2; dy++) for (let dx = 0; dx <= 2; dx++) upload(host.app.renderer, flashOf(dx, dy));
 
   return {
     impact(tiles: Point[]) {
       if (!tiles.length) return;
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const t of tiles) { x0 = Math.min(x0, t.x); y0 = Math.min(y0, t.y); x1 = Math.max(x1, t.x); y1 = Math.max(y1, t.y); }
-      const s = flashPool.take(tex((x1 - x0) / 2 + 1.6, (y1 - y0) / 2 + 1.1));
+      const s = flashPool.take(flashOf(x1 - x0, y1 - y0));
       s.anchor.set(0.5);
       s.scale.set(PX);
       s.tint = 0xff7ad9;

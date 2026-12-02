@@ -1,6 +1,5 @@
-import type { Texture } from 'pixi.js';
+import { BufferImageSource, Texture } from 'pixi.js';
 import { hash, valueNoise } from '../noise';
-import { canvasTexture } from '../pixelart';
 
 /**
  * The cabinets' screens in attract mode, each a little loop of its own game played by nobody: the Deep Mine's shaft
@@ -11,30 +10,34 @@ import { canvasTexture } from '../pixelart';
  * checkered board. Each is painted from the time alone, so it never drifts, and loops.
  */
 
-/** A canvas texture repainted in place, a pixel at a time. */
+/**
+ * A texture repainted in place, a pixel at a time. Every pixel is set opaque (`set` writes alpha 255, and each painter
+ * covers the screen), so its texels go to the GPU straight from a buffer, as a canvas's `putImageData` and upload
+ * would have sent the same bytes; before the first paint it is clear, as a new canvas is. A flush whose picture is the
+ * last one's isn't sent again.
+ */
 export class Screen {
-  readonly canvas: HTMLCanvasElement;
   readonly texture: Texture;
-  private readonly ctx: CanvasRenderingContext2D;
-  private readonly img: ImageData;
+  private readonly data: Uint8Array;
+  /** The texels last sent to the GPU. */
+  private readonly sent: Uint8Array;
   /** How bright the picture is now, 0 to 1: the light it gives the floor. */
   bright = 0;
   constructor(readonly w: number, readonly h: number) {
-    this.canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
-    this.ctx = this.canvas.getContext('2d')!;
-    this.img = this.ctx.createImageData(w, h);
-    this.texture = canvasTexture(this.canvas);
+    this.data = new Uint8Array(w * h * 4);
+    this.sent = new Uint8Array(w * h * 4);
+    this.texture = new Texture({ source: new BufferImageSource({ resource: this.data, width: w, height: h, format: 'rgba8unorm', scaleMode: 'nearest' }) });
   }
   fill(c: number) { for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) this.set(x, y, c); }
   set(x: number, y: number, c: number) {
     x = Math.round(x); y = Math.round(y);
     if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
     const i = (y * this.w + x) * 4;
-    this.img.data[i] = (c >> 16) & 255; this.img.data[i + 1] = (c >> 8) & 255; this.img.data[i + 2] = c & 255; this.img.data[i + 3] = 255;
+    this.data[i] = (c >> 16) & 255; this.data[i + 1] = (c >> 8) & 255; this.data[i + 2] = c & 255; this.data[i + 3] = 255;
   }
   flush() {
     // The scanlines: every other row a shade down, as the tube draws them.
-    const d = this.img.data;
+    const d = this.data;
     let sum = 0;
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
       const i = (y * this.w + x) * 4;
@@ -42,7 +45,10 @@ export class Screen {
       if (y % 2 === 1) for (let k = 0; k < 3; k++) d[i + k] = Math.round(d[i + k] * 0.82);
     }
     this.bright = sum / (this.w * this.h * 255);
-    this.ctx.putImageData(this.img, 0, 0);
+    let i = d.length - 1;
+    while (i >= 0 && d[i] === this.sent[i]) i--;
+    if (i < 0) return;
+    this.sent.set(d);
     this.texture.source.update();
   }
 }
