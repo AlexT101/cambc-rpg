@@ -4,7 +4,7 @@ import { TitleCard, markTitleSeen, titleSeen } from './fx-ui';
 import { rng } from './game/noise';
 import { ABILITY_ATLAS, COOLDOWN_STEPS, type AbilityState } from './game/abilities';
 import { Game, type Death } from './game/Game';
-import { CHAMPIONS, type Champion } from './game/champions';
+import { CHAMPIONS, splashArt, type Champion } from './game/champions';
 import { fxNamed, parseFx } from './game/fx';
 import { TELEPORTS } from './game/teleport';
 import { succeeded, type Change } from './game/lab/changes';
@@ -17,13 +17,13 @@ import { progress } from './game/save';
 
 /** Splash art per speaker: where the face sits in the 1920x1080 image (fractions) and how far to zoom. */
 const PORTRAITS: Record<string, { src: string; x: number; y: number; zoom: number }> = {
-  Tavi: { src: '/assets/splash/tavi.png', x: 0.7, y: 0.3, zoom: 3.4 },
-  Altar: { src: '/assets/splash/prism.png', x: 0.27, y: 0.2, zoom: 2.4 },
-  "Champions' Trophy": { src: '/assets/splash/prism.png', x: 0.3, y: 0.24, zoom: 1.9 },
-  'Prism Statue': { src: '/assets/splash/prism.png', x: 0.3, y: 0.24, zoom: 1.9 },
-  'Vesper Vale Statue': { src: '/assets/splash/vesper_vale.png', x: 0.41, y: 0.26, zoom: 2.6 },
-  Willow: { src: '/assets/splash/willow.png', x: 0.52, y: 0.3, zoom: 3 },
-  Vendetta: { src: '/assets/splash/vendetta.png', x: 0.53, y: 0.26, zoom: 3 },
+  Tavi: { src: splashArt('tavi'), x: 0.7, y: 0.3, zoom: 3.4 },
+  Altar: { src: splashArt('prism'), x: 0.27, y: 0.2, zoom: 2.4 },
+  "Champions' Trophy": { src: splashArt('prism'), x: 0.3, y: 0.24, zoom: 1.9 },
+  'Prism Statue': { src: splashArt('prism'), x: 0.3, y: 0.24, zoom: 1.9 },
+  'Vesper Vale Statue': { src: splashArt('vesper_vale'), x: 0.41, y: 0.26, zoom: 2.6 },
+  Willow: { src: splashArt('willow'), x: 0.52, y: 0.3, zoom: 3 },
+  Vendetta: { src: splashArt('vendetta'), x: 0.53, y: 0.26, zoom: 3 },
 };
 const PORTRAIT_SIZE = 112 * UI_SCALE;
 
@@ -62,7 +62,7 @@ function ChampionArt({ champ }: { champ: Champion }) {
   const pct = (v: number) => `${v * 100}%`;
   return (
     <div className="champ-art">
-      <img src={`/assets/splash/${champ.splash}.png`} alt="" draggable={false}
+      <img src={splashArt(champ.splash)} alt="" draggable={false}
         style={{ width: pct(w), height: pct(zoom), left: pct(left), top: pct(top), transformOrigin: `${pct(x)} ${pct(y)}` }} />
     </div>
   );

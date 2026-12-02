@@ -1,3 +1,4 @@
+import { splashArt } from '../champions';
 import { prismBarrage, type Origin, type Point } from '../effects';
 import { B } from '../foliage';
 import type { CaveScene } from '../rooms/cave';
@@ -52,9 +53,9 @@ export class BattleCats implements Boss {
   readonly name = 'BattleCats';
   readonly reveal = {
     art: [
-      { splash: '/assets/splash/prism.png', crop: { x: 0.27, y: 0.3, zoom: 1.6 } },
-      { splash: '/assets/splash/heart_of_ruin.png', crop: { x: 0.5, y: 0.42, zoom: 1.6 } },
-      { splash: '/assets/splash/marcella.png', crop: { x: 0.48, y: 0.32, zoom: 1.6 } },
+      { splash: splashArt('prism'), crop: { x: 0.27, y: 0.3, zoom: 1.6 } },
+      { splash: splashArt('heart_of_ruin'), crop: { x: 0.5, y: 0.42, zoom: 1.6 } },
+      { splash: splashArt('marcella'), crop: { x: 0.48, y: 0.32, zoom: 1.6 } },
     ],
     name: 'BattleCats', subtitle: 'Prism, Heart of Ruin, Marcella',
   };

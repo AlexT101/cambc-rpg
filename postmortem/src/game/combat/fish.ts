@@ -1,3 +1,4 @@
+import { splashArt } from '../champions';
 import type { Origin, Point } from '../effects';
 import { cassiBlueBlast, cassiPurpleBlast, cassiStunWave, ruinSlam } from '../spells';
 import { aimAt, BUSH_HIDE, bushCluster, cheb, dashable, fairStun, freeAround, pickOne, stepToward, Timers, unitWarning, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
@@ -36,8 +37,8 @@ export class Fish implements Boss {
   readonly name = 'Intercontinental Fish';
   readonly reveal = {
     art: [
-      { splash: '/assets/splash/cassi_issac.png', crop: { x: 0.56, y: 0.45, zoom: 1.6 } },
-      { splash: '/assets/splash/heart_of_ruin.png', crop: { x: 0.5, y: 0.42, zoom: 1.6 } },
+      { splash: splashArt('cassi_issac'), crop: { x: 0.56, y: 0.45, zoom: 1.6 } },
+      { splash: splashArt('heart_of_ruin'), crop: { x: 0.5, y: 0.42, zoom: 1.6 } },
     ],
     name: 'Intercontinental Fish', subtitle: 'Cassi & Issac, Heart of Ruin',
   };

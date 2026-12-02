@@ -1,3 +1,4 @@
+import { splashArt } from '../champions';
 import type { Origin, Point } from '../effects';
 import { rythSkyBeams, vesperFeather } from '../spells';
 import { cheb, dashTarget, fairStun, freeAround, pickOne, stepToward, Timers, type Arena, type Boss, type BossBar, type Foe, type Target } from './boss';
@@ -34,7 +35,7 @@ type State = 'waiting' | 'fight' | 'retreat' | 'recall' | 'capture' | 'down' | '
 
 export class Mite implements Boss {
   readonly name = 'Mite';
-  readonly reveal = { art: [{ splash: '/assets/splash/vesper_vale.png', crop: { x: 0.45, y: 0.36, zoom: 1.15 } }], name: 'Mite', subtitle: 'Grand final' };
+  readonly reveal = { art: [{ splash: splashArt('vesper_vale'), crop: { x: 0.45, y: 0.36, zoom: 1.15 } }], name: 'Mite', subtitle: 'Grand final' };
   started = false;
   defeated = false;
   foes: Foe[] = [];

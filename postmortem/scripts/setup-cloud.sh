@@ -51,7 +51,7 @@ VIS="$(visualiser)"
 
 # ------------------------------------------------------------------ the art, into public/
 if [ -n "$PM" ] && [ -n "$VIS" ]; then
-  if [ -d "$PM/public/assets/splash" ] && [ -n "$(ls -A "$PM/public/vendor" 2>/dev/null)" ]; then log "art: already extracted"
+  if [ -f "$PM/public/assets/atlas.json" ] && [ -n "$(ls -A "$PM/public/vendor" 2>/dev/null)" ]; then log "art: already extracted"
   else (cd "$PM" && CAMBC_ASSETS="$(dirname "$(dirname "$VIS")")" npm run extract) || log "npm run extract FAILED"; fi
 fi
 

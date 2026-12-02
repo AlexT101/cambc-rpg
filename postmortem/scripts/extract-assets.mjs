@@ -16,7 +16,7 @@ const bundle = fs.readFileSync(path.join(src, files.find(f => /^index-.*\.js$/.t
 console.log('visualiser:', src);
 
 const out = path.resolve('public');
-fs.mkdirSync(path.join(out, 'assets', 'splash'), { recursive: true });
+fs.mkdirSync(path.join(out, 'assets'), { recursive: true });
 fs.mkdirSync(path.join(out, 'vendor'), { recursive: true });
 
 // The literal starting at `start` (an opening brace), skipping string contents.
@@ -82,11 +82,7 @@ const shrubVar =/"\.\/foliage\/shrubs\.png":\s*([\w$]+)/.exec(bundle)[1];
 const shrubUrl = new RegExp(`[,;\\s]${shrubVar.replace('$', '\\$')}=\`(data:image/png;base64,[^\`]+)\``).exec(bundle)[1];
 fs.writeFileSync(path.join(out, 'assets', 'shrubs.png'), Buffer.from(shrubUrl.split(',')[1], 'base64'));
 
-// Champion splash art (1920x1080).
-for (const f of files) {
-  const m = /^([a-z_]+(?:-2s)?)-[\w-]{8}\.png$/.exec(f);
-  if (m && !/atlas|icon|placeholder/.test(f)) fs.copyFileSync(path.join(src, f), path.join(out, 'assets', 'splash', `${m[1].replace(/-2s$/, '')}.png`));
-}
+// (The champions' splash art is ours, art/*.webp, not the visualiser's PNGs.)
 
 fs.copyFileSync(path.join(src, files.find(f => /^ground\.worker-.*\.js$/.test(f))), path.join(out, 'vendor', 'ground.worker.js'));
 console.log('descriptors:', Object.keys(descriptors).join(', '));

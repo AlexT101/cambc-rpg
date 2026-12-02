@@ -83,7 +83,7 @@ Test: would a strong competitor who has never seen our repo understand every sen
 
 ```sh
 npm install
-npm run extract   # copies the visualiser's art, shaders and splash art from the local cambc install
+npm run extract   # copies the visualiser's art and shaders from the local cambc install (the splash art is art/*.webp, in the repo)
 npm run dev       # http://localhost:5173
 npm run bake      # with dev running: pre-bakes every island's ground into public/baked/
 npm run build     # release build (dev features off) into dist/
