@@ -1255,8 +1255,10 @@ export class Game {
     if (!this.paused) this.playClock += dt;
     // A way out stepped onto while play was held is taken once it resumes, before a key still held can step off it.
     if (this.exitDue && !this.paused && !this.busy && !this.move) { this.exitDue = false; this.checkExits(); }
-    this.stepPlayer(dt);
+    // The partner first, so a step the player starts it on this frame (`follow`) waits for the next one, as the
+    // player's own does: the two then land in the same frame.
     this.stepPartner(dt);
+    this.stepPlayer(dt);
     this.guardPartner();
     this.updateCamera(dt);
     this.animateUnits(dt);
@@ -1594,20 +1596,46 @@ export class Game {
     for (const m of this.fx) m.move?.({ x: fx, y: fy }, { x: tx, y: ty }, kind);
   }
 
+  /** The player where its move has got to: along its line, hopping and squashing with the hop (a dash slides flat). */
+  private posePlayer(m: Move) {
+    const p = this.player, t = Math.min(1, m.t);
+    p.x = lerp(m.fx, m.tx, t);
+    p.y = lerp(m.fy, m.ty, t);
+    // A dash slides flat, as the visualiser's does; a step hops.
+    const bounce = m.dash ? 0 : Math.sin(Math.PI * t);
+    this.placeUnit(p, bounce * B * 0.16);
+    const s = B / 40;
+    p.sprite.scale.set(this.facing * s * (1 + 0.06 * bounce), s * (1 - 0.05 * bounce));
+  }
+
+  /**
+   * A step a held key chains on in the frame the last one landed starts `spare` ms in: the time the frame ran past
+   * the landing. Started at its beginning, the walk would stand still for most of a frame at some tiles (whenever a
+   * step's frames add up a hair short of its length, and so land a frame later), while the camera's easing carried on
+   * toward the player, so the player jerked back a few pixels on screen. The partner's step, started with it, starts
+   * as far in.
+   */
+  private carrySpare(spare: number) {
+    if (spare <= 0 || !this.move) return;
+    this.move.t = spare / this.move.dur;
+    this.posePlayer(this.move);
+    // `stepPartner` has run this frame, so a partner's move still at 0 is the one just started with this step.
+    const f = this.partner?.move;
+    if (f && f.t === 0) {
+      f.t = spare / f.dur;
+      this.stepPartner(0);
+    }
+  }
+
   private stepPlayer(dt: number) {
     const p = this.player;
+    let spare = 0;
     if (this.move) {
       const m = this.move;
       m.t += (dt * 1000) / m.dur;
-      const t = Math.min(1, m.t);
-      p.x = lerp(m.fx, m.tx, t);
-      p.y = lerp(m.fy, m.ty, t);
-      // A dash slides flat, as the visualiser's does; a step hops.
-      const bounce = m.dash ? 0 : Math.sin(Math.PI * t);
-      this.placeUnit(p, bounce * B * 0.16);
-      const s = B / 40;
-      p.sprite.scale.set(this.facing * s * (1 + 0.06 * bounce), s * (1 - 0.05 * bounce));
+      this.posePlayer(m);
       if (m.t >= 1) {
+        spare = (m.t - 1) * m.dur;
         this.move = null;
         if (this.level === this.outdoor) for (const fx of this.fx) fx.land?.({ x: p.x, y: p.y }, m.dash ? 'dash' : 'step');
         this.minigame?.landed?.();
@@ -1627,7 +1655,11 @@ export class Game {
     if (!dx && !dy) return;
     const { x, y } = this.tile;
     const walk = this.minigame?.step;
-    if (walk) return this.stepTwins(walk(dx, dy), dx, dy);
+    if (walk) {
+      this.stepTwins(walk(dx, dy), dx, dy);
+      this.carrySpare(spare);
+      return;
+    }
     // Slide along walls when a diagonal is blocked.
     if (!this.world.walkable(x + dx, y + dy)) {
       if (dx && dy && this.world.walkable(x + dx, y)) dy = 0;
@@ -1646,6 +1678,7 @@ export class Game {
     }
     this.follow(x, y, this.move.dur);
     this.fxMove(p.x, p.y, this.move.tx, this.move.ty, 'step');
+    this.carrySpare(spare);
   }
 
   /**
@@ -2754,6 +2787,14 @@ export class Game {
     });
   }
 
+  /** A mine monster where its step has got to: along its line, hopping. */
+  private poseMineStep(u: Unit, s: Move) {
+    const t = Math.min(1, s.t);
+    u.x = lerp(s.fx, s.tx, t);
+    u.y = lerp(s.fy, s.ty, t);
+    this.placeUnit(u, Math.sin(Math.PI * t) * B * 0.12);
+  }
+
   /**
    * The mine's monsters: each wakes with the player near (or on a hit, as camps do), then walks after it, a step at a
    * time on the shortest way round walls and holes, until it has the player in its range; stunned, it holds. Once
@@ -2770,14 +2811,15 @@ export class Game {
       const e = u.entity;
       if (!e || u.dead || !MONSTERS.has(e.sprite)) continue;
       const s = this.mineSteps.get(u);
+      // A step that lands chooses the next at once, starting it the time the frame ran past the landing (`spare`, ms),
+      // so a monster walking on doesn't stand still a frame at each tile.
+      let spare = 0;
       if (s) {
         s.t += (dt * 1000) / s.dur;
-        const t = Math.min(1, s.t);
-        u.x = lerp(s.fx, s.tx, t);
-        u.y = lerp(s.fy, s.ty, t);
-        this.placeUnit(u, Math.sin(Math.PI * t) * B * 0.12);
-        if (s.t >= 1) this.mineSteps.delete(u);
-        continue;
+        this.poseMineStep(u, s);
+        if (s.t < 1) continue;
+        spare = (s.t - 1) * s.dur;
+        this.mineSteps.delete(u);
       }
       if (this.paused || this.busy || this.dead) continue;
       const d = Math.min(...others.map(t => Math.max(Math.abs(t.x - e.x), Math.abs(t.y - e.y))));
@@ -2800,7 +2842,9 @@ export class Game {
       e.x = next.x;
       e.y = next.y;
       w.occupy(e);
-      this.mineSteps.set(u, { fx: u.x, fy: u.y, tx: (next.x + 0.5) * B, ty: (next.y + 0.72) * B, t: 0, dur });
+      const step: Move = { fx: u.x, fy: u.y, tx: (next.x + 0.5) * B, ty: (next.y + 0.72) * B, t: spare / dur, dur };
+      this.mineSteps.set(u, step);
+      if (spare > 0) this.poseMineStep(u, step);
     }
     if (!this.mineCleared && !this.dead && this.units.every(u => u.dead || !MONSTERS.has(u.entity!.sprite))) {
       this.mineCleared = true;
@@ -3119,6 +3163,7 @@ export class Game {
     if (live) this.fightTime += dt;
     this.trackBushes();
     level.telegraphs.update(this.fightTime);
+    this.poseFoes(true);
     if (boss && live) {
       const arena = this.arenaFor(level);
       if (!boss.started && boss.wakes(this.tile)) {
@@ -3317,9 +3362,31 @@ export class Game {
     if (!u) return;
     const tx = (to.x + 0.5) * B, ty = (to.y + 0.72) * B;
     if (seconds <= 0) { foe.motion = null; u.x = tx; u.y = ty; this.placeUnit(u, 0); return; }
-    foe.motion = { from: { x: u.x, y: u.y }, to: { x: tx, y: ty }, t0: this.fightTime, dur: seconds, dash, hop: dash ? 0 : 0.16 };
+    foe.motion = { from: { x: u.x, y: u.y }, to: { x: tx, y: ty }, t0: foe.stepFrom(this.fightTime), dur: seconds, dash, hop: dash ? 0 : 0.16 };
     if (dash && level === this.level)
       this.effects.push({ effect: dashTrail(this.effectContext, u.frame, foe.facing, { x: from.x, y: from.y + 0.22 }, { x: to.x, y: to.y + 0.22 }), t: 0 });
+  }
+
+  /**
+   * Boss bodies along their motions. Run before the boss acts (`landing`), so a body whose motion ends this frame can
+   * step on at once, from the moment it landed (`Foe.landedAt`); and again after, to place a step it has just begun.
+   */
+  private poseFoes(landing: boolean) {
+    for (const u of this.units) {
+      const f = u.foe;
+      if (!f) continue;
+      if (landing) f.landedAt = null;
+      const m = f.motion;
+      if (!m) continue;
+      const t = Math.min(1, (this.fightTime - m.t0) / m.dur);
+      u.x = lerp(m.from.x, m.to.x, t);
+      u.y = lerp(m.from.y, m.to.y, t);
+      this.placeUnit(u, Math.sin(Math.PI * t) * B * m.hop);
+      if (t >= 1) {
+        f.motion = null;
+        f.landedAt = m.t0 + m.dur;
+      }
+    }
   }
 
   /** Boss bodies follow their motion and tint, hidden ones fade from view, and channels draw their rings. */
@@ -3331,18 +3398,11 @@ export class Game {
     this.level.telegraphs.boost = 1 + 0.8 * (this.level.room?.darkness?.() ?? 0);
     for (const u of this.champions()) if ((u.sprite.filters?.[0] ?? null) !== lit) u.sprite.filters = filters;
     for (const u of this.units) if (u.foe && (u.sprite.filters?.[0] ?? null) !== lit) u.sprite.filters = filters;
+    this.poseFoes(false);
     for (const u of this.units) {
       const f = u.foe;
       if (!f) continue;
       if (f.shield && this.fightTime >= f.shieldUntil) f.shield = 0;
-      const m = f.motion;
-      if (m) {
-        const t = Math.min(1, (this.fightTime - m.t0) / m.dur);
-        u.x = lerp(m.from.x, m.to.x, t);
-        u.y = lerp(m.from.y, m.to.y, t);
-        this.placeUnit(u, Math.sin(Math.PI * t) * B * m.hop);
-        if (t >= 1) f.motion = null;
-      }
       u.sprite.scale.set(f.facing * s * f.scale, s * f.scale);
       if (!this.hits.has(u)) u.sprite.tint = f.tint;
       if (!f.dead) {

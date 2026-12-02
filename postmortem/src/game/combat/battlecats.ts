@@ -453,7 +453,7 @@ export class BattleCats implements Boss {
   private walk(arena: Arena, f: Foe, goal: Point, within: number, step: number) {
     const time = arena.time;
     if (f.motion || time < (this.nextStep.get(f) ?? 0)) return;
-    this.nextStep.set(f, time + step);
+    this.nextStep.set(f, f.stepFrom(time) + step);
     const next = stepToward(arena, f.tile, goal, within);
     if (next) arena.move(f, next, step);
   }
@@ -461,7 +461,7 @@ export class BattleCats implements Boss {
   private backOff(arena: Arena, f: Foe, from: Point) {
     const time = arena.time;
     if (f.motion || time < (this.nextStep.get(f) ?? 0)) return;
-    this.nextStep.set(f, time + STEP);
+    this.nextStep.set(f, f.stepFrom(time) + STEP);
     let best = -1, to: Point | null = null;
     for (const p of freeAround(arena, f.tile, 1)) {
       const s = Math.hypot(p.x - from.x, p.y - from.y) + (0.3 * freeAround(arena, p, 1).length) / 9;

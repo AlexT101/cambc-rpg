@@ -221,7 +221,7 @@ export class Strays {
   }
 
   /** The bound under way along the route: an arc, gathered at take-off and landing, stretched in the air. */
-  private bound(c: Stray, time: number) {
+  private bound(c: Stray, time: number): void {
     const a = c.route[c.leg], b = c.route[c.leg + 1];
     const tiles = Math.hypot(b.x - a.x, b.y - a.y) / B, dur = BOUND_BASE + BOUND * Math.max(1, tiles);
     const t = clamp((time - c.since) / dur, 0, 1), last = c.leg + 2 === c.route.length;
@@ -236,9 +236,11 @@ export class Strays {
       c.sprite.tint = mixColor(0xffffff, 0x1a1820, fade);
     }
     if (t < 1) return;
+    // The next bound starts when this one landed, not now, and is drawn at once, so the cat doesn't stand still most of
+    // a frame between bounds.
     c.leg++;
-    c.since = time;
-    if (c.leg + 1 < c.route.length) return;
+    c.since += dur;
+    if (c.leg + 1 < c.route.length) return this.bound(c, time);
     c.state = 'gone';
     c.unseen = 0;
     c.sprite.alpha = c.shadow.alpha = 0;

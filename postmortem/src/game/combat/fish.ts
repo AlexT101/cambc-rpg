@@ -176,7 +176,7 @@ export class Fish implements Boss {
       if (cheb(c.tile, this.hideout) === 0 || !arena.free(this.hideout.x, this.hideout.y)) this.hideout = null;
       else {
         const next = stepToward(arena, c.tile, this.hideout);
-        if (next) { arena.move(c, next, STEP * 0.8); this.nextStep.set(c, time + STEP * 0.8); return; }
+        if (next) { arena.move(c, next, STEP * 0.8); this.nextStep.set(c, c.stepFrom(time) + STEP * 0.8); return; }
         this.hideout = null;
       }
     }
@@ -223,7 +223,7 @@ export class Fish implements Boss {
       next = far ? stepToward(arena, c.tile, far) : null;
     }
     if (!next) return;
-    this.nextStep.set(c, time + STEP);
+    this.nextStep.set(c, c.stepFrom(time) + STEP);
     arena.move(c, next, STEP);
   }
 
@@ -389,7 +389,7 @@ export class Fish implements Boss {
     // They chase, but not far from their ground: pulled to its edge, a body walks back a while rather than stand there
     // to be shot, and the fight ends once the player is out of sight for long enough.
     if (cheb(next, this.home) > TETHER) { this.leash.set(f, time + LEASH); this.goHome(arena, f, step); return; }
-    this.nextStep.set(f, time + step);
+    this.nextStep.set(f, f.stepFrom(time) + step);
     arena.move(f, next, step);
   }
 
@@ -398,7 +398,7 @@ export class Fish implements Boss {
   private goHome(arena: Arena, f: Foe, step: number) {
     const time = arena.time;
     if (f.motion || time < (this.nextStep.get(f) ?? 0)) return;
-    this.nextStep.set(f, time + step);
+    this.nextStep.set(f, f.stepFrom(time) + step);
     const next = stepToward(arena, f.tile, this.home, 2);
     if (next) arena.move(f, next, step);
   }

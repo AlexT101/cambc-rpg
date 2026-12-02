@@ -20,6 +20,13 @@ export class Foe {
   shieldUntil = 0;
   facing = -1;
   motion: Motion | null = null;
+  /** Game seconds its motion ended at, if it ended this frame; null otherwise. */
+  landedAt: number | null = null;
+  /**
+   * Game seconds a step taken now starts at: when its last motion landed, if that was this frame, so a body walking on
+   * doesn't stand still a frame at each tile. A boss's step timer counts from this.
+   */
+  stepFrom(time: number) { return this.landedAt ?? time; }
   /** Game seconds until which it is stunned, and immune to another stun. */
   stunnedUntil = 0;
   stunImmuneUntil = 0;

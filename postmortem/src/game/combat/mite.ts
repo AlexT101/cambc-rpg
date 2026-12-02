@@ -169,7 +169,7 @@ export class Mite implements Boss {
   private walk(arena: Arena, target: Target) {
     const time = arena.time, m = this.mite;
     if (time < this.nextStep || m.motion) return;
-    this.nextStep = time + STEP;
+    this.nextStep = m.stepFrom(time) + STEP;
     let to: Point | null = null;
     if (this.gold && !this.gold.dead) to = stepToward(arena, m.tile, this.gold.tile, 1);
     else {
@@ -250,7 +250,7 @@ export class Mite implements Boss {
     if (time >= this.ready.sky && d <= 4 && fairStun(t, 1.1)) { this.skyBeams(arena, t); return; }
     if (d === 1) { this.crewBlows(arena, t); return; }
     if (c.motion || time < this.crewStep) return;
-    this.crewStep = time + RYTH_STEP;
+    this.crewStep = c.stepFrom(time) + RYTH_STEP;
     const next = stepToward(arena, c.tile, t.tile, 1);
     if (next) arena.move(c, next, RYTH_STEP);
   }
