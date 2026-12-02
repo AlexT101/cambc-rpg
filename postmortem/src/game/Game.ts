@@ -45,6 +45,7 @@ import { Tour } from './tour';
 import { Ward } from './ward';
 import { GLYPH, Tribute } from './tribute';
 import { DEV } from '../dev';
+import { fatal, onFatal, watchFrames } from '../fatal';
 import { keyName, keyOf, layoutReady } from '../keys';
 import { packBits, progress, savedFor, unpackBits } from './save';
 
@@ -229,6 +230,12 @@ const IRIS_CLOSE = 0.5, IRIS_HOLD = 0.12, IRIS_OPEN = 0.6;
 export class Game {
   private app = new Application();
   private destroyed = false;
+  /** Play failed (`halt`). */
+  private halted = false;
+  private unfatal: () => void = () => {};
+  /** Frames the ticker has run the world for, and whether it has started to (`watchFrames`). */
+  private frames = 0;
+  private ticking = false;
   private atlases!: Atlases;
   private foliage!: Foliage;
   private camera = new Container();
@@ -420,8 +427,20 @@ export class Game {
   constructor(private host: HTMLElement, private callbacks: GameCallbacks, private options: { showcase?: boolean } = {}) {
     this.start().catch(e => {
       console.error(e);
-      this.callbacks.onStatus(`Something went wrong: ${e instanceof Error ? e.message : String(e)}`);
+      // A game already replaced (a remount) failing as it is taken down is no failure of play.
+      if (!this.destroyed) fatal(e);
     });
+    // Play that has failed stops where it is, under the error screen (`fatal.ts`).
+    const unhalt = onFatal(() => this.halt());
+    // Frames counted for the error check: none to expect until the ticker runs the world, nor once it is stopped.
+    const unwatch = watchFrames(() => (this.ticking && this.app.ticker?.started ? this.frames : null));
+    this.unfatal = () => { unhalt(); unwatch(); };
+  }
+
+  /** Stops the world for good, as it stands: no more frames. */
+  private halt() {
+    this.halted = true;
+    try { this.app.ticker.stop(); } catch { /* not initialised yet: start stops it */ }
   }
 
   private async start() {
@@ -448,6 +467,7 @@ export class Game {
     });
     this.app.stage.eventMode = 'none';
     if (this.destroyed) { this.app.destroy(true); return; }
+    if (this.halted) this.app.ticker.stop();
     prewarm(this.app.renderer);
     this.host.appendChild(this.app.canvas);
 
@@ -607,7 +627,8 @@ export class Game {
       window.addEventListener('pointerup', this.onPointerUp);
     }
     stage.addChild(this.iris.view);
-    this.app.ticker.add(t => this.update(t.deltaMS / 1000));
+    this.ticking = true;
+    this.app.ticker.add(t => { this.frames++; this.update(t.deltaMS / 1000); });
     this.updateFov(true);
     this.updatePrompt();
     // ?room=coliseum starts in a room, at its door.
@@ -669,6 +690,7 @@ export class Game {
 
   destroy() {
     this.destroyed = true;
+    this.unfatal();
     for (const f of this.unsave) f();
     this.unsave = [];
     this.host.classList.remove('attack');

@@ -14,6 +14,7 @@ import type { ArenaPanel } from './game/arena/types';
 import { ICON_SIZE, TOUCH_ONLY, UI_SCALE } from './ui';
 import { keyName, keyOf } from './keys';
 import { progress } from './game/save';
+import { FATAL_ROOT, fatalKeys } from './fatal';
 
 /** Splash art per speaker: where the face sits in the 1920x1080 image (fractions) and how far to zoom. */
 const PORTRAITS: Record<string, { src: string; x: number; y: number; zoom: number }> = {
@@ -368,50 +369,137 @@ function LabCard({ change, onClose }: { change: Change; onClose: () => void }) {
   );
 }
 
-const BATTLECODE = 'https://2026a.battlecode.co.uk/';
+/** The credits' buttons, in order: each its words and the page it opens in a new tab. */
+const CREDIT_LINKS = [
+  ['Cambridge Battlecode', 'https://2026a.battlecode.co.uk/'],
+  ['Pantheon Repo', 'https://github.com/AlexT101/cambc-autumn'],
+] as const;
 
 /**
- * The credits, read at the tome by the spawn: who made this and whom we thank, and a way to the competition's site.
- * E, Space, Tab, Escape or a click outside closes it; Enter or a click on the button opens the site in a new tab.
+ * The credits, read at the tome by the spawn: who made this and whom we thank, and the ways to the competition's site
+ * and our repo, one button lit. A walk key, an arrow or Tab moves the light; Enter or a click on a button opens its
+ * page in a new tab. E, Space, Escape or a click outside closes it.
  */
 function Credits({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
-  const link = useRef<HTMLAnchorElement>(null);
+  const [focus, setFocus] = useState(0);
+  const links = useRef<(HTMLAnchorElement | null)[]>([]);
+  const pressed = useRef(new Set<string>());
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = keyOf(e);
       // Every key stops here, so none reaches the game while the credits are up.
       e.stopPropagation();
-      if (!['e', ' ', 'enter', 'tab', 'escape'].includes(k)) return;
+      if (!e.repeat) pressed.current.add(k);
+      const step = STEPS[k] ? STEPS[k][0] || STEPS[k][1] : k === 'tab' ? (e.shiftKey ? -1 : 1) : 0;
+      if (step) {
+        e.preventDefault();
+        // A walk key still held from before the credits opened steps nothing until pressed again.
+        if (!pressed.current.has(k)) return;
+        setFocus(i => (i + step + CREDIT_LINKS.length) % CREDIT_LINKS.length);
+        return;
+      }
+      if (!['e', ' ', 'enter', 'escape'].includes(k)) return;
       e.preventDefault();
       if (e.repeat) return;
-      if (k === 'enter') link.current?.click();
+      if (k === 'enter') links.current[focus]?.click();
       else onClose();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+  }, [focus, onClose]);
   return (
     <div className={embedded ? 'credits embedded' : 'credits'} onPointerDown={e => { if (e.target === e.currentTarget && e.button === 0) onClose(); }}>
       <div className="credits-panel">
         <div className="tp-head">Credits</div>
         <p className="credits-text">This postmortem was built by <b>AlexT</b> on behalf of team <b>Pantheon</b>.</p>
         <p className="credits-text">Thank you to the <b>Cambridge Battlecode</b> organizers and <b>Kirby</b> for the game assets and inspiration.</p>
-        <a ref={link} className="tp-item focused credits-link" href={BATTLECODE} target="_blank" rel="noopener noreferrer">
-          Cambridge Battlecode
-          {/* An arrow on Silkscreen's own grid, as tall as its capitals (5 of its 8 pixels to the em), its strokes a pixel. */}
-          <svg className="credits-arrow" viewBox="0 0 7 5" shapeRendering="crispEdges" aria-hidden>
-            <path d="M4 0h1v1h-1zM5 1h1v1h-1zM0 2h7v1h-7zM5 3h1v1h-1zM4 4h1v1h-1z" />
-          </svg>
-        </a>
+        <div className="credits-links">
+          {CREDIT_LINKS.map(([label, href], i) => (
+            <a key={href} ref={el => { links.current[i] = el; }} className={`tp-item credits-link${i === focus ? ' focused' : ''}`}
+              href={href} target="_blank" rel="noopener noreferrer" onMouseEnter={() => setFocus(i)}>
+              {label}
+              {/* An arrow on Silkscreen's own grid, as tall as its capitals (5 of its 8 pixels to the em), its strokes a pixel. */}
+              <svg className="credits-arrow" viewBox="0 0 7 5" shapeRendering="crispEdges" aria-hidden>
+                <path d="M4 0h1v1h-1zM5 1h1v1h-1zM0 2h7v1h-7zM5 3h1v1h-1zM4 4h1v1h-1z" />
+              </svg>
+            </a>
+          ))}
+        </div>
       </div>
     </div>
   );
 }
 
-/** The menu's buttons, in order. */
-const MENU = ['Resume', 'Controls', 'Credits', 'Clear Progress'] as const;
+/** The menu's buttons, in order; Fullscreen only where the page may go full screen. */
+type MenuItem = 'resume' | 'controls' | 'fullscreen' | 'credits' | 'clear';
+const MENU: MenuItem[] = ['resume', 'controls', ...(document.fullscreenEnabled ? ['fullscreen' as const] : []), 'credits', 'clear'];
+function menuLabel(item: MenuItem, fullscreen: boolean) {
+  switch (item) {
+    case 'resume': return 'Resume';
+    case 'controls': return 'Controls';
+    case 'fullscreen': return fullscreen ? 'Exit Fullscreen' : 'Fullscreen';
+    case 'credits': return 'Credits';
+    case 'clear': return 'Clear Progress';
+  }
+}
 /** The Clear Progress page's buttons, side by side: Cancel first, and focused, so a stray E or Enter keeps it all. */
 const CLEAR = ['Cancel', 'Clear'] as const;
+
+/** Whether the page is full screen, kept up as it goes in or out (by the menu, or the browser's own keys). */
+function useFullscreen() {
+  const [on, setOn] = useState(() => !!document.fullscreenElement);
+  useEffect(() => {
+    const changed = () => setOn(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', changed);
+    return () => document.removeEventListener('fullscreenchange', changed);
+  }, []);
+  return on;
+}
+
+/**
+ * Takes the page full screen or back. Full screen, Escape is kept for the menu where the browser allows it (Chromium's
+ * keyboard lock: holding Escape leaves full screen instead); elsewhere Escape leaves full screen. A refusal (no user
+ * gesture, a frame that may not) changes nothing.
+ */
+function toggleFullscreen() {
+  if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+  const keyboard = (navigator as Navigator & { keyboard?: { lock?: (codes: string[]) => Promise<void> } }).keyboard;
+  document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => keyboard?.lock?.(['Escape'])).catch(() => {});
+}
+
+/**
+ * A question on a panel as the Controls page's, and its buttons side by side, lit as the Back button is: the menu's
+ * Clear Progress page, and the error screen. Its owner handles the keys.
+ */
+function ChoicePanel({ head, text, choices, focus, onFocus, onChoose, wide = false }: {
+  head: string; text: string; choices: readonly string[]; focus: number;
+  onFocus: (i: number) => void; onChoose: (i: number) => void; wide?: boolean;
+}) {
+  return (
+    <div className={`credits-panel pause-panel pause-confirm${wide ? ' wide' : ''}`} onClick={e => e.stopPropagation()}>
+      <div className="tp-head">{head}</div>
+      <p className="credits-text">{text}</p>
+      <div className="pause-choices">
+        {choices.map((label, i) => (
+          <button key={label} className={`tp-item${i === focus ? ' focused' : ''}`} onMouseEnter={() => onFocus(i)} onClick={() => onChoose(i)}>
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The Clear Progress page, in the menu and on the error screen. */
+function ClearPanel({ focus, onFocus, onChoose }: { focus: number; onFocus: (i: number) => void; onChoose: (i: number) => void }) {
+  return <ChoicePanel head="Clear Progress" text="Are you sure? This cannot be undone." choices={CLEAR} focus={focus} onFocus={onFocus} onChoose={onChoose} />;
+}
+
+/** Forgets everything kept across visits (`save.ts`) and loads the page afresh. */
+function clearAndReload() {
+  progress.clear();
+  location.reload();
+}
 
 /** The menu's Controls page: each row's keys, as this keyboard prints them, and what they do. */
 function controls(): [string[], string][] {
@@ -429,9 +517,10 @@ function controls(): [string[], string][] {
 
 /**
  * The menu, opened by Escape: the title card's name over the world, dimmed as the other menus dim it, and a column of
- * buttons boxed as the teleport menu's places. Controls shows the keys on a panel as the credits'; Credits shows the
- * credits as the tome by the spawn does. Clear Progress asks first, on a panel as the Controls page's: Clear forgets
- * everything kept across visits (`save.ts`) and loads the page afresh. Each page goes back to the menu (Escape, a click
+ * buttons boxed as the teleport menu's places. Controls shows the keys on a panel as the credits'; Fullscreen takes the
+ * page full screen or back, the menu staying open; Credits shows the credits as the tome by the spawn does. Clear
+ * Progress asks first, on a panel as the Controls page's: Clear forgets everything kept across visits (`save.ts`) and
+ * loads the page afresh. Each page goes back to the menu (Escape, a click
  * outside or its button; E too on the Controls page); from the menu, Resume, Escape or a click outside closes it.
  */
 function PauseMenu({ onClose }: { onClose: () => void }) {
@@ -439,16 +528,18 @@ function PauseMenu({ onClose }: { onClose: () => void }) {
   const [focus, setFocus] = useState(0);
   const [clearFocus, setClearFocus] = useState(0);
   const pressed = useRef(new Set<string>());
+  const fullscreen = useFullscreen();
   const back = useCallback(() => setView('menu'), []);
   const choose = useCallback((i: number) => {
-    if (i === 0) onClose();
-    else if (i === 3) { setClearFocus(0); setView('clear'); }
-    else setView(i === 1 ? 'controls' : 'credits');
+    const item = MENU[i];
+    if (item === 'resume') onClose();
+    else if (item === 'fullscreen') toggleFullscreen();
+    else if (item === 'clear') { setClearFocus(0); setView('clear'); }
+    else setView(item);
   }, [onClose]);
   const clear = useCallback((i: number) => {
-    if (i === 0) { back(); return; }
-    progress.clear();
-    location.reload();
+    if (i === 0) back();
+    else clearAndReload();
   }, [back]);
 
   useEffect(() => {
@@ -503,9 +594,9 @@ function PauseMenu({ onClose }: { onClose: () => void }) {
             <div className="tc-tag">Postmortem</div>
             <div className="tc-rule"><i /><b /><i /></div>
             <div className="pause-list">
-              {MENU.map((label, i) => (
-                <button key={label} className={`tp-item${i === focus ? ' focused' : ''}`} onMouseEnter={() => setFocus(i)} onClick={() => choose(i)}>
-                  {label}
+              {MENU.map((item, i) => (
+                <button key={item} className={`tp-item${i === focus ? ' focused' : ''}`} onMouseEnter={() => setFocus(i)} onClick={() => choose(i)}>
+                  {menuLabel(item, fullscreen)}
                 </button>
               ))}
             </div>
@@ -525,22 +616,53 @@ function PauseMenu({ onClose }: { onClose: () => void }) {
             <button className="tp-item focused pause-back" onClick={back}>Back</button>
           </div>
         )}
-        {view === 'clear' && (
-          <div className="credits-panel pause-panel pause-confirm" onClick={e => e.stopPropagation()}>
-            <div className="tp-head">Clear Progress</div>
-            <p className="credits-text">Are you sure? This cannot be undone.</p>
-            <div className="pause-choices">
-              {CLEAR.map((label, i) => (
-                <button key={label} className={`tp-item${i === clearFocus ? ' focused' : ''}`} onMouseEnter={() => setClearFocus(i)} onClick={() => clear(i)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        {view === 'clear' && <ClearPanel focus={clearFocus} onFocus={setClearFocus} onChoose={clear} />}
       </div>
       {view === 'credits' && <Credits onClose={back} embedded />}
     </>
+  );
+}
+
+/** The error screen's buttons, side by side: Restart first, and focused. */
+const FAILED = ['Restart', 'Clear Progress'] as const;
+
+/**
+ * The error screen (`fatal.ts`), over whatever play stopped on, behind the menu's backdrop: a panel as the menu's Clear
+ * Progress page, saying something went wrong. Restart loads the page afresh, which carries on from what was kept;
+ * Clear Progress asks first, as the menu's does (Cancel comes back here), then empties the save and loads afresh.
+ * A/D, the arrows or Tab move between the buttons, E, Space or Enter presses one; on the question, Escape or a click
+ * outside comes back. Its keys come through `fatalKeys`, as no other handler sees any once play has failed.
+ */
+export function ErrorScreen() {
+  const [view, setView] = useState<'error' | 'clear'>('error');
+  const [focus, setFocus] = useState(0);
+  const back = useCallback(() => { setFocus(1); setView('error'); }, []);
+  const choose = useCallback((i: number) => {
+    if (view === 'clear') { if (i === 0) back(); else clearAndReload(); }
+    else if (i === 0) location.reload();
+    else { setFocus(0); setView('clear'); }
+  }, [view, back]);
+
+  useEffect(() => fatalKeys(e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = keyOf(e), across = STEPS[k]?.[0];
+    if (across || k === 'tab') {
+      e.preventDefault();
+      setFocus(i => (i + (across || 1) + 2) % 2);
+      return;
+    }
+    if (e.repeat) return;
+    if (['e', ' ', 'enter'].includes(k)) { e.preventDefault(); choose(focus); }
+    else if (k === 'escape' && view === 'clear') { e.preventDefault(); back(); }
+  }), [view, focus, choose, back]);
+
+  return (
+    <div className={`pause-menu fatal ${FATAL_ROOT}`} onClick={view === 'clear' ? back : undefined}>
+      {view === 'error'
+        ? <ChoicePanel head="An Error Occurred" text="Something went wrong. Restart to carry on where you left off, or clear your progress if this keeps happening."
+            choices={FAILED} focus={focus} onFocus={setFocus} onChoose={choose} wide />
+        : <ClearPanel focus={focus} onFocus={setFocus} onChoose={choose} />}
+    </div>
   );
 }
 

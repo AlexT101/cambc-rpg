@@ -221,7 +221,7 @@ kbd {
   box-shadow: 0 0 0 calc(3 * var(--px)) #1a1710, 0 0 0 calc(5 * var(--px)) var(--gold), 0 0 0 calc(7 * var(--px)) #1a1710;
 }
 
-/* The credits, read at the tome by the spawn: one panel as the touch screen's, its one button lit as a focused place. */
+/* The credits, read at the tome by the spawn: one panel as the touch screen's, one of its buttons lit as a focused place. */
 .credits {
   position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(5, 6, 9, 0.66); animation: fade 0.2s ease-out;
@@ -239,9 +239,11 @@ kbd {
 }
 .credits-text { margin: 0; font-size: calc(21 * var(--px)); line-height: 1.3; color: var(--ink); }
 .credits-text b { font-weight: 600; color: var(--gold); }
+/* The buttons stacked, each as wide as the widest. */
+.credits-links { display: grid; align-self: center; gap: calc(16 * var(--px)); margin-top: calc(10 * var(--px)); }
 .credits-link {
   display: flex; align-items: center; justify-content: center; gap: calc(10 * var(--px));
-  width: auto; align-self: center; margin-top: calc(10 * var(--px)); padding-left: calc(22 * var(--px)); padding-right: calc(22 * var(--px));
+  width: auto; padding-left: calc(22 * var(--px)); padding-right: calc(22 * var(--px));
   text-decoration: none;
 }
 .credits-link.focused, .pause-back.focused { transform: none; }
@@ -288,6 +290,12 @@ kbd {
 .pause-choices .tp-item { width: calc(110 * var(--px)); }
 .pause-choices .tp-item.focused { transform: none; }
 .pause-choices .tp-item.focused::before { display: none; }
+/* The error screen (fatal.ts): the menu's backdrop over everything, the title card and the touch screen's included, and
+   the Clear Progress page's panel, wider for its longer line and buttons, which take the longer label's width. */
+.pause-menu.fatal { z-index: 30; }
+.pause-menu .pause-confirm.wide { width: calc(440 * var(--px)); }
+.pause-confirm.wide .pause-choices { display: grid; grid-template-columns: 1fr 1fr; align-self: center; }
+.pause-confirm.wide .pause-choices .tp-item { width: auto; padding-left: calc(22 * var(--px)); padding-right: calc(22 * var(--px)); }
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: translateY(calc(10 * var(--px))); } }

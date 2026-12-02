@@ -123,7 +123,11 @@ export async function createFx(names: Set<FxName>, host: FxHost): Promise<FxModu
   const out: FxModule[] = [];
   for (const name of FX_NAMES) {
     const load = loaders[name];
-    if (names.has(name) && load) out.push(Object.assign((await load())(host), { name }));
+    if (!names.has(name) || !load) continue;
+    // An effect that fails to load (its chunk not fetched) or to build (a GPU feature it needs missing) is left out:
+    // the game runs without it, rather than failing to start.
+    try { out.push(Object.assign((await load())(host), { name })); }
+    catch (e) { console.error(`effect ${name} left out:`, e); }
   }
   return out;
 }

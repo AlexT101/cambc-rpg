@@ -27,7 +27,7 @@ const SKIP_KEYS = new Set(['className', 'fontFamily', 'src', 'sprite', 'id', 'ki
   'coat', 'blendMode', 'scaleMode', 'channel', 'format', 'lang', 'door', 'level', 'cursor', 'mode', 'role', 'href', 'target', 'rel',
   'fill', 'stroke', 'color', 'align', 'textBaseline', 'font', 'stage', 'preset', 'reveal', 'show', 'state', 'phase', 'tone', 'dir', 'facing']);
 /** Calls whose string arguments are names in code. */
-const SKIP_CALL = /(^|\.)(console\.\w+|includes|querySelector(All)?|getContext|createElement|addEventListener|removeEventListener|get|has|startsWith|endsWith|match|split|join|replace|replaceAll|setProperty|sprite|frames|setPaused|matchMedia|toLocaleString|getPropertyValue|fetch|setAttribute|getAttribute|closest|test|indexOf|lastIndexOf|postMessage|emit|on|off|load|Error|TypeError|RangeError|require)$/;
+const SKIP_CALL = /(^|\.)(console\.\w+|includes|querySelector(All)?|getContext|createElement|addEventListener|removeEventListener|get|has|startsWith|endsWith|match|split|join|replace|replaceAll|setProperty|sprite|frames|setPaused|matchMedia|toLocaleString|getPropertyValue|fetch|setAttribute|getAttribute|closest|test|indexOf|lastIndexOf|postMessage|emit|on|off|load|lock|Error|TypeError|RangeError|require)$/;
 /** Calls whose string arguments are always words on screen, however they look (a death screen's verb, a fight's banner). */
 const KEEP_CALL = /(^|\.)(defeat|banner)$/;
 /** CSS, transforms, paths and shaders. */
@@ -74,7 +74,7 @@ function scanFile(file) {
       if (p.type === 'SwitchCase' && p.test === child) return true;
       if ((p.type === 'Property' || p.type === 'PropertyDefinition') && p.key === child) return true;
       if (p.type === 'MemberExpression' && p.property === child) return true;
-      if (p.type === 'JSXAttribute') return !['title', 'alt', 'aria-label', 'placeholder'].includes(p.name?.name);
+      if (p.type === 'JSXAttribute') return !['title', 'alt', 'aria-label', 'placeholder', 'head', 'text'].includes(p.name?.name);
       if ((p.type === 'CallExpression' || p.type === 'NewExpression') && p.arguments.includes(child)) {
         const name = calleeName(p.callee);
         if (SKIP_CALL.test(name) || /classList\./.test(name)) return true;
@@ -330,7 +330,7 @@ function render(d, scans) {
   say('*E at the tome on its altar, east of the spawn.*', '');
   say(`**${keep(d.ui.credits.head)}**`, '');
   for (const p of d.ui.credits.paragraphs) say(keep(p), '');
-  say(`Button: **${keep(d.ui.credits.link.text)}** → ${d.ui.credits.link.href} (Enter or a click opens it in a new tab)`);
+  say(`Buttons, stacked: ${d.ui.credits.links.map(l => `**${keep(l.text)}** → ${l.href}`).join('; ')} (a walk key, an arrow or Tab moves the light; Enter or a click opens it in a new tab)`);
 
   // ------------------------------------------------ islands
   head(2, 'The islands');

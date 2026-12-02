@@ -138,7 +138,7 @@ async function ui(game: AnyGame) {
   const panel = await shown('.credits-panel');
   const credits = {
     head: text(panel.querySelector('.tp-head')), paragraphs: all('.credits-text', panel),
-    link: { text: text(panel.querySelector('a')), href: panel.querySelector('a')?.getAttribute('href') ?? '' },
+    links: [...panel.querySelectorAll('a')].map(a => ({ text: text(a), href: a.getAttribute('href') ?? '' })),
   };
   key('Escape');
   await gone('.credits');
