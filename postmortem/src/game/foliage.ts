@@ -2,8 +2,9 @@ import { Container, Sprite, Texture, type Renderer } from 'pixi.js';
 import type { Atlases } from './atlas';
 import { hash, mixColor, rng } from './noise';
 import { Sheet } from './sheet';
+import { checkRuns, collectInRuns, staticPiece } from './runs';
 import { FIRST_ID, MAX_BLADES, SwayTexture } from './sway';
-import { fixed, removeMany } from './zorder';
+import { boxOf, fixed, removeMany } from './zorder';
 import { Tile, type Island, type World } from './world';
 
 /** World pixels per tile; characters are drawn at 40 source pixels per tile, as in the visualiser. */
@@ -95,7 +96,11 @@ export class Foliage {
    * their owner may move them.
    */
   constructor(world: World, atlases: Atlases, shrubImage: HTMLImageElement | ImageBitmap, private layer: Container, seed = 3, cull = false) {
-    if (cull) this.chunks = new Map();
+    if (cull) {
+      this.chunks = new Map();
+      // Its rebuilds collect the blades and walls in runs (`runs.ts`).
+      collectInRuns(layer);
+    }
     // Every island's blades on one sheet, so the layer's blades batch together whatever their island, frame or tint.
     const sheet = new Sheet(), steps = 8;
     const baked = world.islands.map(island => {
@@ -146,6 +151,9 @@ export class Foliage {
    */
   hold(c: Container, x: number, y: number) {
     if (!this.chunks) { this.layer.addChild(c); return; }
+    staticPiece(c);
+    // Fixed, so a mover may lag past it as past a blade, and static, so rebuilds collect it in runs (`runs.ts`).
+    fixed(c, boxOf(c));
     const k = chunkKey(Math.floor(x / CHUNK), Math.floor(y / CHUNK));
     (this.held.get(k) ?? this.held.set(k, []).get(k)!).push(c);
     const r = this.shown, cx = Math.floor(x / CHUNK), cy = Math.floor(y / CHUNK);
@@ -175,6 +183,7 @@ export class Foliage {
       if (this.chunks) {
         const w = Math.abs(s.scale.x) * f.width * Math.max(s.anchor.x, 1 - s.anchor.x), h = s.scale.y * f.height * Math.max(s.anchor.y, 1 - s.anchor.y);
         fixed(s, { x0: x - w - h - 1, y0: y - h - 1, x1: x + w + h + 1, y1: y + h + 1 });
+        staticPiece(s);
       }
       const blade: Blade = {
         sprite: s, x, y, baseScaleX: s.scale.x,
@@ -237,6 +246,7 @@ export class Foliage {
    * on the CPU, packed once, unless it is pressed or shaken. Before the first frame.
    */
   gpu(renderer: Renderer) {
+    if (this.chunks) checkRuns(renderer, this.layer);
     if (!this.chunks || this.blades.length > MAX_BLADES || !SwayTexture.supported(renderer)) return;
     this.renderer = renderer;
     // A batch's vertices are in its render group's space: the layer's parent's (the level's view), so a root's y there

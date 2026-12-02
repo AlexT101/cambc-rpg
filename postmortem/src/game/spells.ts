@@ -275,15 +275,76 @@ function rubble(ctx: EffectContext, c: RubbleConfig, sprites: Frame[], points: P
 interface Shape { width: number; height: number; paint(rgba: Uint8ClampedArray): void }
 
 /**
+ * A strip's canvas and texture with what goes with them, kept for the next strip of its size: a cast then reuses a
+ * GPU texture (an update in place) rather than making and uploading a new one, and its buffers rather than
+ * allocating them. Keyed by the exact size, so the texture, its UVs and each upload are as a new one's would be.
+ */
+interface StripBuffers {
+  readonly canvas: HTMLCanvasElement;
+  readonly context: CanvasRenderingContext2D;
+  readonly texture: Texture;
+  readonly image: ImageData;
+  readonly source: Uint8ClampedArray;
+  readonly cols: Uint8Array;
+  readonly fades: Float64Array;
+  /** Whether the canvas may hold a past strip's texels (a new one is clear). */
+  used: boolean;
+  /** When it was last handed back, by `performance.now()`. */
+  freed: number;
+}
+
+/** Spare buffers by size (`width * 65536 + height`). */
+const spareStrips = new Map<number, StripBuffers[]>();
+let spareCount = 0;
+/** Spares unused this long go, as do the oldest past the cap. */
+const SPARE_MS = 20000, MAX_SPARES = 48;
+
+function takeStrip(w: number, h: number): StripBuffers {
+  const list = spareStrips.get(w * 65536 + h), b = list?.pop();
+  if (b) { spareCount--; return b; }
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const texture = Texture.from(canvas);
+  texture.source.scaleMode = 'nearest';
+  return {
+    canvas, context: canvas.getContext('2d')!, texture, image: new ImageData(w, h), source: new Uint8ClampedArray(w * h * 4),
+    cols: new Uint8Array(w), fades: new Float64Array(w), used: false, freed: 0,
+  };
+}
+
+function giveStrip(b: StripBuffers) {
+  const now = performance.now();
+  b.freed = now;
+  const key = b.canvas.width * 65536 + b.canvas.height;
+  let list = spareStrips.get(key);
+  if (!list) spareStrips.set(key, list = []);
+  list.push(b);
+  spareCount++;
+  // Trims the stale spares, then the oldest while there are too many (each list runs oldest first).
+  for (const [k, l] of spareStrips) {
+    while (l.length && now - l[0].freed > SPARE_MS) { l.shift()!.texture.destroy(true); spareCount--; }
+    if (!l.length) spareStrips.delete(k);
+  }
+  while (spareCount > MAX_SPARES) {
+    let oldest = -1, at = Infinity;
+    for (const [k, l] of spareStrips) if (l[0].freed < at) { oldest = k; at = l[0].freed; }
+    const l = spareStrips.get(oldest)!;
+    l.shift()!.texture.destroy(true);
+    spareCount--;
+    if (!l.length) spareStrips.delete(oldest);
+  }
+}
+
+/**
  * The visualiser's procedural sprites as `Ro` lays them: painted once, stretched so `span` texels run from one point
  * to another, revealed up to `clip` of the width, and hidden in fogged stretches. `threshold` strips read alpha as a
  * removal time (the `ALPHA_THRESHOLD` shader): a texel shows while dissolve < alpha <= reveal, at full alpha.
  */
 class Strip {
+  private buffers: StripBuffers | null;
   private readonly source: Uint8ClampedArray;
-  private readonly canvas = document.createElement('canvas');
   private readonly image: ImageData;
-  private readonly texture: Texture;
   private readonly sprite: Sprite;
   /** Each segment's sight this draw, and each column's as last painted: shown (1) or not (0). */
   private readonly seen = new Uint8Array(64);
@@ -293,23 +354,25 @@ class Strip {
   /** The dissolve and reveal the shown columns were last painted with (only threshold strips read them). */
   private dissolve = NaN;
   private reveal = NaN;
+  /** Whether the whole canvas is still to be put: a reused one holds its last strip's texels. */
+  private stale: boolean;
   constructor(private ctx: EffectContext, private shape: Shape, private span: number, private threshold: boolean, startFade = 0) {
-    const { width: w, height: h } = shape;
-    this.canvas.width = w;
-    this.canvas.height = h;
-    this.source = new Uint8ClampedArray(w * h * 4);
+    const { width: w, height: h } = shape, b = this.buffers = takeStrip(w, h);
+    this.stale = b.used;
+    b.used = true;
+    this.source = b.source;
+    if (this.stale) this.source.fill(0);
     shape.paint(this.source);
-    this.image = new ImageData(w, h);
+    this.image = b.image;
     // The colours never change, only the alphas: copied once. A column not yet painted is clear on the canvas, as
     // its alpha of 0 would put it.
     const out = this.image.data, src = this.source;
-    for (let i = 0; i < out.length; i += 4) { out[i] = src[i]; out[i + 1] = src[i + 1]; out[i + 2] = src[i + 2]; }
-    this.cols = new Uint8Array(w);
-    this.fades = new Float64Array(w);
+    for (let i = 0; i < out.length; i += 4) { out[i] = src[i]; out[i + 1] = src[i + 1]; out[i + 2] = src[i + 2]; out[i + 3] = 0; }
+    this.cols = b.cols;
+    this.cols.fill(0);
+    this.fades = b.fades;
     for (let x = 0; x < w; x++) this.fades[x] = startFade > 0 ? smoothstep(0, startFade, (x + 0.5) / w) : 1;
-    this.texture = Texture.from(this.canvas);
-    this.texture.source.scaleMode = 'nearest';
-    this.sprite = new Sprite(this.texture);
+    this.sprite = new Sprite(b.texture);
     this.sprite.anchor.set(0.5);
     // Hidden by its alpha rather than `visible`, whose every toggle rebuilds the layer's draw order.
     this.sprite.alpha = 0;
@@ -351,12 +414,20 @@ class Strip {
         out[i + 3] = keep ? Math.round(255 * (threshold ? fade : alpha)) : 0;
       }
     }
+    // A reused canvas is put whole the first time the strip shows, its unpainted columns clear, as a new one's are.
+    if (this.stale) { this.stale = false; x0 = 0; x1 = w - 1; }
     if (x1 < 0) return;
-    this.canvas.getContext('2d')!.putImageData(this.image, 0, 0, x0, 0, x1 - x0 + 1, h);
-    this.texture.source.update();
+    this.buffers!.context.putImageData(this.image, 0, 0, x0, 0, x1 - x0 + 1, h);
+    this.buffers!.texture.source.update();
   }
 
-  destroy() { this.sprite.destroy(); this.texture.destroy(true); }
+  /** Takes the sprite away and hands the canvas and texture back for the next strip of this size. */
+  destroy() {
+    if (!this.buffers) return;
+    this.sprite.destroy();
+    giveStrip(this.buffers);
+    this.buffers = null;
+  }
 }
 
 /** The point a strip's sight is sampled at, reused. */

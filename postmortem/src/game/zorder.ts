@@ -44,8 +44,8 @@ export function fixed(child: Container, box: Box) { fixedBoxes.set(child, box); 
 /** Lets a child's place lag behind its zIndex past `fixed` siblings it doesn't overlap. */
 export function mover(child: Container) { movers.add(child); }
 
-/** A child's drawn box in its parent's space, a pixel wider each way for rasterising, into `out`. */
-function boxOf(c: Container, out: Box): Box {
+/** A child's drawn box in its parent's space, a pixel wider each way for rasterising, into `out` (a new box if none). */
+export function boxOf(c: Container, out: Box = { x0: 0, y0: 0, x1: 0, y1: 0 }): Box {
   const b = c.getLocalBounds();
   c.updateLocalTransform();
   const m = c.localTransform;

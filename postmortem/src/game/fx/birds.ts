@@ -22,6 +22,12 @@ export function birds(host: FxHost): FxModule {
   const mask = new Graphics(host.coast);
   host.layers.ground.addChild(mask, layer);
   layer.mask = mask;
+  // Pixi tessellates the coast's 8,662 rects and packs them into a buffer the first time it draws them: here, as the
+  // effects load, rather than on the first flock's frame, 6 s in (where the ground group's build took 48 ms at 4x
+  // throttle). Once a flock has flown, Pixi's GC keeps it while the islands are shown, as the mask's group draws every
+  // frame; until then nothing marks it used, so a first flock more than a minute away builds it again, as before.
+  const contexts = host.app.renderer.graphicsContext;
+  if (!contexts.updateGpuContext(host.coast).isBatchable) contexts.getContextRenderData(host.coast);
   // Drawn only while a flock flies: an empty masked layer still pushes and pops its coast stencil every frame.
   // Toggled at a flock's start and end, which rebuilds only the small ground group.
   layer.renderable = false;

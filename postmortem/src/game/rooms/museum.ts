@@ -444,7 +444,7 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
   const animated: { s: Sprite; frames: Texture[]; rate: number; phase: number }[] = [];
   const floats: { s: Sprite; y: number; amp: number; rate: number; phase: number }[] = [];
   /** Recall clocks: each ring, where its middle is (world pixels), and its depth. */
-  const recalls: { ring: Graphics; x: number; y: number; z: number }[] = [];
+  const recalls: { ring: Graphics; group: Container; x: number; y: number; z: number }[] = [];
   /** The radio's TX lamp. */
   const lamps: Sprite[] = [];
   const pool = (x: number, y: number, rx: number, ry: number, color: number, alpha: number) => {
@@ -591,9 +591,13 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
         // figure's legs don't hide it.
         const s = figure(atlases.sprite('characters', show.name, 0), x, top, z);
         if (e.x > 10) s.scale.x *= -1;
-        const ring = new Graphics();
-        sorted.addChild(ring);
-        recalls.push({ ring, x: (x + 0.5) * PX, y: (top + 0.5) * PX, z: z - 0.1 });
+        // In a render group of its own at the ring's depth: it is drawn again each time a pixel of it lights (about
+        // 14 times a loop), and each redraw rebuilt the room's whole sorted layer.
+        const ring = new Graphics(), group = new Container({ isRenderGroup: true });
+        group.zIndex = z - 0.1;
+        group.addChild(ring);
+        sorted.addChild(group);
+        recalls.push({ ring, group, x: (x + 0.5) * PX, y: (top + 0.5) * PX, z: z - 0.1 });
         break;
       }
     }
@@ -687,7 +691,10 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
         const L = RECALL_LOOP, u = time % L.period;
         for (const r of recalls) {
           // Hidden by its alpha: toggling `visible` rebuilds the layer's draw order.
-          if (u < L.start || u >= L.cancel + L.fade) { r.ring.alpha = 0; continue; }
+          // The group too, so a body may keep its place past it while it draws nothing (zorder.ts); the fade is the
+          // ring's, which packs its alpha as before.
+          if (u < L.start || u >= L.cancel + L.fade) { r.ring.alpha = r.group.alpha = 0; continue; }
+          r.group.alpha = 1;
           channelRing(r.ring, r.x, r.y, 0.2 * Math.min(1, Math.max(0, (u - L.start - 0.3) / L.tick)), 0xffffff, RECALL_RING, 0.5, r.z);
           r.ring.alpha = u < L.cancel ? 1 : 1 - (u - L.cancel) / L.fade;
         }
