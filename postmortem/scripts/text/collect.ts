@@ -44,7 +44,8 @@ async function shown(sel: string, ms = 3000) {
   const end = performance.now() + ms;
   while (performance.now() < end) {
     const el = document.querySelector(sel);
-    if (el) { await frame(); return el; }
+    // As in `gone`: its key handlers register after the next paint, so a key sent sooner goes past it.
+    if (el) { await frame(); await wait(120); return el; }
     await wait(20);
   }
   throw new Error(`never showed: ${sel}`);
