@@ -328,7 +328,8 @@ export function paintArcade(ctx: RoomContext): ArcadeLook {
     for (const [x, y] of head.px) set(hx + x, f.y + 1 + y, 0xffc24a);
     const rows = ctx.arcade.scores();
     rows.forEach(({ info, levels }, k) => {
-      const y = f.y + 9 + k * 6, mark = MARKS[info.id];
+      // Five rows, 5 high, 6 apart, under the heading (rows 1 to 5): a clear row of glass under the heading and over the frame.
+      const y = f.y + 7 + k * 6, mark = MARKS[info.id];
       if (mark) mark[0].forEach((row, v) => [...row].forEach((ch, u) => { if (ch !== '.') set(f.x + 2 + u, y + v, mark[1][ch]); }));
       const num = small(String(Math.min(999, levels))), nx = f.x + f.w - 3 - num.w;
       for (let x = f.x + 9; x < nx - 2; x += 2) set(x, y + 4, 0x5a4a30);
