@@ -170,7 +170,7 @@ async function readGame(url) {
     }
     const title = await page.evaluate(() => {
       const t = s => document.querySelector(s)?.textContent.replace(/\s+/g, ' ').trim() ?? '';
-      return { kicker: t('.tc-kicker'), name: t('.tc-name'), sub: t('.tc-sub') };
+      return { kicker: t('.tc-kicker'), name: t('.tc-name'), tag: t('.tc-tag'), sub: t('.tc-sub') };
     });
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => !document.querySelector('.title-card'), null, { timeout: 30000 });
@@ -291,7 +291,7 @@ function render(d, scans) {
   head(2, 'Opening');
   head(3, 'Title card');
   say('*Shown only with `?fx=title`: the world waits behind it until a key is pressed.*', '');
-  say(`- Kicker: ${keep(d.title.kicker)}`, `- Title: ${keep(d.title.name)}`, `- Under the title, while loading, the loading status; then: ${keep(d.title.sub)}`);
+  say(`- Kicker: ${keep(d.title.kicker)}`, `- Title: ${keep(d.title.name)}`, `- Under it: ${keep(d.title.tag)}`, `- Under the title, while loading, the loading status; then: ${keep(d.title.sub)}`);
   head(3, 'Loading');
   say('The loading line in the middle of the screen, in order (as seen this run):', '');
   for (const s of d.title.statuses.filter(s => s !== d.title.sub)) say(`- ${keep(s)}`);

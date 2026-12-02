@@ -65,7 +65,13 @@
   -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 6px 0 #3a2c14) drop-shadow(0 4px 0 #0b0c10);
 }
-.tc-rule { display: flex; align-items: center; gap: 8px; }
+/* Under the name in flat gold, spaced wide; the padding offsets the last letter's trailing space so it centres. */
+.tc-tag {
+  margin-top: -2px; padding-left: 0.42em; font-family: var(--pixel); font-size: 32px; line-height: 1; letter-spacing: 0.42em;
+  -webkit-font-smoothing: none; text-transform: uppercase; color: var(--gold);
+  filter: drop-shadow(0 3px 0 #3a2c14) drop-shadow(0 2px 0 #0b0c10);
+}
+.tc-rule { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 .tc-rule i { width: 132px; height: 2px; background: var(--gold-dim); box-shadow: 0 2px 0 #0b0c10; }
 .tc-rule b { width: 10px; height: 10px; background: var(--gold); transform: rotate(45deg); box-shadow: 0 0 0 2px #1a1710, 0 0 0 4px var(--gold-dim); }
 .tc-sub { font-size: 24px; color: var(--ink); opacity: 0.86; }
