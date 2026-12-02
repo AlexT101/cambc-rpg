@@ -46,7 +46,7 @@ The site is a game you explore, not an article. You walk Prism, the champion at 
 - The team is Pantheon ("prism best fih" was our end-of-season name). Internal bot names stay out of anything public, except on the garage's heads, which name our five main bots (aphelios, hyperion, astraeus, ocean, charybdis). Teammates appear by username only.
 - The organizers allow their assets in postmortems.
 - The tab's icon (`public/icon.svg`) is our website's, from pantheonofducks.com.
-- The link preview (`public/og.png`, 1200 by 630, in `index.html`'s `og:` tags) is made by `npm run og` (see [Running it](#running-it)): the title card's name, POSTMORTEM and rule, centred, over the coliseum's island in its ring of chasm. The tags' `https://SITE_URL` is a placeholder until the site has its address.
+- The link preview (`public/og.png`, 1200 by 630, in `index.html`'s `og:` tags) is made by `npm run og` (see [Running it](#running-it)): the title card's name, POSTMORTEM and rule, centred, over the coliseum's island in its ring of chasm. The tags point at the deployed address, `https://cambc.alext.app/`.
 - `index.html` also sets `theme-color` to the void's `#0d0e12`, and with JavaScript off shows one line on the void instead of a blank page (its styles inline, so it doesn't depend on `styles.css`, which in dev arrives through the script).
 - Our teammate's ultra-secret-pantheon-tech is ours to use, except its `sfx/` files: they're Riot Games', so leave them out, and the site needs no Riot fan-content notice.
 
@@ -85,7 +85,7 @@ Test: would a strong competitor who has never seen our repo understand every sen
 
 ```sh
 npm install
-npm run extract   # copies the visualiser's art and shaders from the local cambc install (the splash art is art/*.webp, in the repo)
+npm run extract   # recopies the visualiser's art and shaders from the local cambc install into public/assets and public/vendor (both committed, so a build needs no cambc install; the splash art is art/*.webp)
 npm run dev       # http://localhost:5173
 npm run bake      # with dev running: pre-bakes every island's ground into public/baked/
 npm run og        # with dev running: remakes the link preview, public/og.png

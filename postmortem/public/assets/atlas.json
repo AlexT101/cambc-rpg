@@ -1,0 +1,3058 @@
+{
+ "descriptors": {
+  "characters-atlas": {
+   "width": 117,
+   "height": 1032,
+   "rows": [
+    {
+     "count": 1,
+     "width": 41,
+     "height": 63,
+     "anchorX": 20,
+     "anchorY": 60
+    },
+    {
+     "count": 1,
+     "width": 37,
+     "height": 63,
+     "anchorX": 15,
+     "anchorY": 61
+    },
+    {
+     "count": 1,
+     "width": 18,
+     "height": 59,
+     "anchorX": 8,
+     "anchorY": 54
+    },
+    {
+     "count": 1,
+     "width": 52,
+     "height": 78,
+     "anchorX": 25,
+     "anchorY": 77
+    },
+    {
+     "count": 1,
+     "width": 46,
+     "height": 53,
+     "anchorX": 26,
+     "anchorY": 52
+    },
+    {
+     "count": 1,
+     "width": 35,
+     "height": 52,
+     "anchorX": 16,
+     "anchorY": 50
+    },
+    {
+     "count": 1,
+     "width": 31,
+     "height": 50,
+     "anchorX": 20,
+     "anchorY": 48
+    },
+    {
+     "count": 2,
+     "width": 28,
+     "height": 50,
+     "anchorX": 14,
+     "anchorY": 49
+    },
+    {
+     "count": 1,
+     "width": 27,
+     "height": 48,
+     "anchorX": 13,
+     "anchorY": 48
+    },
+    {
+     "count": 1,
+     "width": 43,
+     "height": 42,
+     "anchorX": 19,
+     "anchorY": 41
+    },
+    {
+     "count": 1,
+     "width": 43,
+     "height": 42,
+     "anchorX": 19,
+     "anchorY": 41
+    },
+    {
+     "count": 1,
+     "width": 29,
+     "height": 42,
+     "anchorX": 20,
+     "anchorY": 41
+    },
+    {
+     "count": 1,
+     "width": 38,
+     "height": 30,
+     "anchorX": 19,
+     "anchorY": 29
+    },
+    {
+     "count": 1,
+     "width": 48,
+     "height": 27,
+     "anchorX": 24,
+     "anchorY": 26
+    },
+    {
+     "count": 1,
+     "width": 33,
+     "height": 25,
+     "anchorX": 18,
+     "anchorY": 24
+    },
+    {
+     "count": 4,
+     "width": 16,
+     "height": 24,
+     "anchorX": 7,
+     "anchorY": 23
+    },
+    {
+     "count": 4,
+     "width": 16,
+     "height": 24,
+     "anchorX": 7,
+     "anchorY": 23
+    },
+    {
+     "count": 1,
+     "width": 16,
+     "height": 24,
+     "anchorX": 7,
+     "anchorY": 23
+    },
+    {
+     "count": 1,
+     "width": 26,
+     "height": 21,
+     "anchorX": 12,
+     "anchorY": 7
+    },
+    {
+     "count": 3,
+     "width": 39,
+     "height": 51,
+     "anchorX": 23,
+     "anchorY": 50
+    },
+    {
+     "count": 1,
+     "width": 59,
+     "height": 60,
+     "anchorX": 26,
+     "anchorY": 59
+    },
+    {
+     "count": 1,
+     "width": 66,
+     "height": 61,
+     "anchorX": 37,
+     "anchorY": 60
+    },
+    {
+     "count": 1,
+     "width": 53,
+     "height": 43,
+     "anchorX": 20,
+     "anchorY": 42
+    }
+   ]
+  },
+  "effects-atlas": {
+   "width": 63,
+   "height": 226,
+   "rows": [
+    {
+     "count": 1,
+     "width": 52,
+     "height": 52,
+     "anchorX": 25,
+     "anchorY": 25
+    },
+    {
+     "count": 9,
+     "width": 7,
+     "height": 14,
+     "anchorX": 3,
+     "anchorY": 7
+    },
+    {
+     "count": 2,
+     "width": 7,
+     "height": 14,
+     "anchorX": 3,
+     "anchorY": 7
+    },
+    {
+     "count": 1,
+     "width": 9,
+     "height": 9,
+     "anchorX": 4,
+     "anchorY": 4
+    },
+    {
+     "count": 2,
+     "width": 8,
+     "height": 9,
+     "anchorX": 4,
+     "anchorY": 4
+    },
+    {
+     "count": 2,
+     "width": 11,
+     "height": 8,
+     "anchorX": 6,
+     "anchorY": 3
+    },
+    {
+     "count": 2,
+     "width": 8,
+     "height": 7,
+     "anchorX": 4,
+     "anchorY": 3
+    },
+    {
+     "count": 3,
+     "width": 7,
+     "height": 7,
+     "anchorX": 3,
+     "anchorY": 3
+    },
+    {
+     "count": 2,
+     "width": 4,
+     "height": 7,
+     "anchorX": 2,
+     "anchorY": 3
+    },
+    {
+     "count": 2,
+     "width": 4,
+     "height": 5,
+     "anchorX": 2,
+     "anchorY": 2
+    },
+    {
+     "count": 10,
+     "width": 4,
+     "height": 3,
+     "anchorX": 2,
+     "anchorY": 1
+    },
+    {
+     "count": 17,
+     "width": 3,
+     "height": 3,
+     "anchorX": 1,
+     "anchorY": 1
+    },
+    {
+     "count": 1,
+     "width": 1,
+     "height": 3,
+     "anchorX": 1,
+     "anchorY": 1
+    },
+    {
+     "count": 14,
+     "width": 2,
+     "height": 2,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 10,
+     "width": 3,
+     "height": 1,
+     "anchorX": 1,
+     "anchorY": 0
+    },
+    {
+     "count": 1,
+     "width": 1,
+     "height": 1,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 1,
+     "width": 7,
+     "height": 14,
+     "anchorX": 3,
+     "anchorY": 7
+    },
+    {
+     "count": 1,
+     "width": 4,
+     "height": 3,
+     "anchorX": 2,
+     "anchorY": 1
+    },
+    {
+     "count": 1,
+     "width": 3,
+     "height": 3,
+     "anchorX": 1,
+     "anchorY": 1
+    },
+    {
+     "count": 1,
+     "width": 3,
+     "height": 3,
+     "anchorX": 1,
+     "anchorY": 1
+    },
+    {
+     "count": 1,
+     "width": 11,
+     "height": 16,
+     "anchorX": 5,
+     "anchorY": 15
+    },
+    {
+     "count": 1,
+     "width": 11,
+     "height": 17,
+     "anchorX": 3,
+     "anchorY": 16
+    },
+    {
+     "count": 1,
+     "width": 10,
+     "height": 12,
+     "anchorX": 4,
+     "anchorY": 11
+    },
+    {
+     "count": 1,
+     "width": 10,
+     "height": 13,
+     "anchorX": 4,
+     "anchorY": 12
+    }
+   ]
+  },
+  "tiles-atlas": {
+   "width": 125,
+   "height": 1003,
+   "rows": [
+    {
+     "count": 2,
+     "width": 29,
+     "height": 28,
+     "anchorX": 14,
+     "anchorY": 14
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 5,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 2,
+     "width": 25,
+     "height": 25,
+     "anchorX": 0,
+     "anchorY": 0
+    }
+   ]
+  },
+  "ui-atlas": {
+   "width": 320,
+   "height": 915,
+   "rows": [
+    {
+     "count": 1,
+     "width": 72,
+     "height": 160,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 1,
+     "width": 128,
+     "height": 128,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 4,
+     "width": 61,
+     "height": 61,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 4,
+     "width": 61,
+     "height": 61,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 4,
+     "width": 61,
+     "height": 61,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 4,
+     "width": 61,
+     "height": 61,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 4,
+     "width": 61,
+     "height": 61,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 6,
+     "width": 40,
+     "height": 40,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 6,
+     "width": 40,
+     "height": 40,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 6,
+     "width": 40,
+     "height": 40,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 6,
+     "width": 40,
+     "height": 40,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 6,
+     "width": 40,
+     "height": 40,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 6,
+     "width": 40,
+     "height": 40,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 4,
+     "width": 40,
+     "height": 40,
+     "anchorX": 0,
+     "anchorY": 0
+    },
+    {
+     "count": 20,
+     "width": 16,
+     "height": 16,
+     "anchorX": 7,
+     "anchorY": 7
+    },
+    {
+     "count": 2,
+     "width": 23,
+     "height": 13,
+     "anchorX": 11,
+     "anchorY": 20
+    },
+    {
+     "count": 2,
+     "width": 44,
+     "height": 8,
+     "anchorX": 21,
+     "anchorY": 7
+    },
+    {
+     "count": 2,
+     "width": 6,
+     "height": 5,
+     "anchorX": 0,
+     "anchorY": 0
+    }
+   ]
+  },
+  "camp-icons-atlas": {
+   "width": 259,
+   "height": 66,
+   "rows": [
+    {
+     "count": 7,
+     "width": 37,
+     "height": 37,
+     "anchorX": 18.5,
+     "anchorY": 18.5
+    },
+    {
+     "count": 1,
+     "width": 29,
+     "height": 29,
+     "anchorX": 14.5,
+     "anchorY": 14.5
+    }
+   ]
+  },
+  "items-atlas": {
+   "width": 192,
+   "height": 128,
+   "rows": [
+    {
+     "count": 12,
+     "width": 16,
+     "height": 16,
+     "anchorX": 8,
+     "anchorY": 8
+    },
+    {
+     "count": 12,
+     "width": 16,
+     "height": 16,
+     "anchorX": 8,
+     "anchorY": 8
+    },
+    {
+     "count": 12,
+     "width": 16,
+     "height": 16,
+     "anchorX": 8,
+     "anchorY": 8
+    },
+    {
+     "count": 12,
+     "width": 16,
+     "height": 16,
+     "anchorX": 8,
+     "anchorY": 8
+    },
+    {
+     "count": 12,
+     "width": 16,
+     "height": 16,
+     "anchorX": 8,
+     "anchorY": 8
+    },
+    {
+     "count": 12,
+     "width": 16,
+     "height": 16,
+     "anchorX": 8,
+     "anchorY": 8
+    },
+    {
+     "count": 12,
+     "width": 16,
+     "height": 16,
+     "anchorX": 8,
+     "anchorY": 8
+    },
+    {
+     "count": 4,
+     "width": 16,
+     "height": 16,
+     "anchorX": 8,
+     "anchorY": 8
+    }
+   ]
+  },
+  "shrubs": {
+   "width": 24,
+   "height": 136,
+   "rows": [
+    {
+     "count": 1,
+     "width": 24,
+     "height": 51,
+     "anchorX": 6,
+     "anchorY": 51
+    },
+    {
+     "count": 1,
+     "width": 15,
+     "height": 26,
+     "anchorX": 5,
+     "anchorY": 26
+    },
+    {
+     "count": 1,
+     "width": 20,
+     "height": 47,
+     "anchorX": 13,
+     "anchorY": 47
+    },
+    {
+     "count": 1,
+     "width": 10,
+     "height": 12,
+     "anchorX": 6,
+     "anchorY": 12
+    }
+   ]
+  }
+ },
+ "sprites": {
+  "characters": {
+   "ren": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       19,
+       0
+      ]
+     ]
+    ]
+   },
+   "ren-ghost": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       19,
+       1
+      ],
+      [
+       19,
+       2
+      ]
+     ]
+    ]
+   },
+   "varg": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       20,
+       0
+      ]
+     ]
+    ]
+   },
+   "altar": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       2,
+       0
+      ]
+     ],
+     [
+      [
+       18,
+       0
+      ]
+     ]
+    ]
+   },
+   "golem-sprite": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       3,
+       0
+      ]
+     ]
+    ]
+   },
+   "heart-of-ruin-sprite": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       22,
+       0
+      ]
+     ]
+    ]
+   },
+   "cassi": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       12,
+       0
+      ]
+     ]
+    ]
+   },
+   "gem-cluster": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       9,
+       0
+      ]
+     ]
+    ]
+   },
+   "gold-cluster": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       10,
+       0
+      ]
+     ]
+    ]
+   },
+   "elk": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       21,
+       0
+      ]
+     ]
+    ]
+   },
+   "monolith": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       7,
+       0
+      ]
+     ]
+    ]
+   },
+   "issac": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       14,
+       0
+      ]
+     ]
+    ]
+   },
+   "marcella": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       1,
+       0
+      ]
+     ]
+    ]
+   },
+   "prism": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       7,
+       1
+      ]
+     ]
+    ]
+   },
+   "wolf": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       13,
+       0
+      ]
+     ]
+    ]
+   },
+   "ryth": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       4,
+       0
+      ]
+     ]
+    ]
+   },
+   "stella": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       5,
+       0
+      ]
+     ]
+    ]
+   },
+   "tavi": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       0,
+       0
+      ]
+     ]
+    ]
+   },
+   "vendetta": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       6,
+       0
+      ]
+     ]
+    ]
+   },
+   "wards": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       15,
+       0
+      ]
+     ],
+     [
+      [
+       15,
+       1
+      ],
+      [
+       15,
+       2
+      ],
+      [
+       15,
+       3
+      ],
+      [
+       16,
+       0
+      ]
+     ],
+     [
+      [
+       16,
+       1
+      ],
+      [
+       16,
+       2
+      ],
+      [
+       16,
+       3
+      ],
+      [
+       17,
+       0
+      ]
+     ]
+    ]
+   },
+   "willow": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       11,
+       0
+      ]
+     ]
+    ]
+   },
+   "xayah": {
+    "atlas": "characters-atlas",
+    "rows": [
+     [
+      [
+       8,
+       0
+      ]
+     ]
+    ]
+   }
+  },
+  "effects": {
+   "heart-of-ruin-spikes": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       20,
+       0
+      ]
+     ],
+     [
+      [
+       21,
+       0
+      ]
+     ],
+     [
+      [
+       22,
+       0
+      ]
+     ],
+     [
+      [
+       23,
+       0
+      ]
+     ]
+    ]
+   },
+   "golem-rock": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       16,
+       0
+      ]
+     ],
+     [
+      [
+       17,
+       0
+      ]
+     ],
+     [
+      [
+       18,
+       0
+      ]
+     ],
+     [
+      [
+       19,
+       0
+      ]
+     ]
+    ]
+   },
+   "monolith-missile": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       1,
+       0
+      ]
+     ],
+     [
+      [
+       13,
+       0
+      ]
+     ],
+     [
+      [
+       11,
+       0
+      ]
+     ],
+     [
+      [
+       11,
+       1
+      ]
+     ]
+    ]
+   },
+   "cassi-blue-blast": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       1,
+       1
+      ]
+     ],
+     [
+      [
+       10,
+       0
+      ]
+     ],
+     [
+      [
+       11,
+       2
+      ]
+     ],
+     [
+      [
+       14,
+       0
+      ]
+     ],
+     [
+      [
+       13,
+       1
+      ]
+     ]
+    ]
+   },
+   "cassi-purple-blast": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       1,
+       2
+      ]
+     ],
+     [
+      [
+       10,
+       1
+      ]
+     ],
+     [
+      [
+       11,
+       3
+      ]
+     ],
+     [
+      [
+       14,
+       1
+      ]
+     ],
+     [
+      [
+       13,
+       2
+      ]
+     ]
+    ]
+   },
+   "cassi-stun-wave": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       7,
+       2
+      ]
+     ],
+     [
+      [
+       13,
+       9
+      ]
+     ],
+     [
+      [
+       15,
+       0
+      ]
+     ],
+     [
+      [
+       11,
+       12
+      ]
+     ]
+    ]
+   },
+   "fists": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       5,
+       0
+      ],
+      [
+       5,
+       1
+      ]
+     ]
+    ]
+   },
+   "heal": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       3,
+       0
+      ]
+     ],
+     [
+      [
+       13,
+       3
+      ]
+     ],
+     [
+      [
+       12,
+       0
+      ]
+     ],
+     [
+      [
+       11,
+       4
+      ]
+     ],
+     [
+      [
+       11,
+       5
+      ]
+     ]
+    ]
+   },
+   "prism-crystal-barrage": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       1,
+       3
+      ]
+     ],
+     [
+      [
+       10,
+       2
+      ]
+     ],
+     [
+      [
+       11,
+       6
+      ]
+     ],
+     [
+      [
+       14,
+       2
+      ]
+     ],
+     [
+      [
+       13,
+       4
+      ]
+     ]
+    ]
+   },
+   "readiness": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       0,
+       0
+      ]
+     ]
+    ]
+   },
+   "rubble": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       9,
+       0
+      ]
+     ],
+     [
+      [
+       6,
+       0
+      ]
+     ],
+     [
+      [
+       8,
+       0
+      ]
+     ]
+    ]
+   },
+   "shield": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       7,
+       0
+      ]
+     ],
+     [
+      [
+       13,
+       5
+      ]
+     ],
+     [
+      [
+       11,
+       7
+      ]
+     ],
+     [
+      [
+       11,
+       8
+      ]
+     ]
+    ]
+   },
+   "smoke": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       4,
+       1
+      ]
+     ],
+     [
+      [
+       9,
+       1
+      ]
+     ],
+     [
+      [
+       6,
+       1
+      ]
+     ],
+     [
+      [
+       8,
+       1
+      ]
+     ]
+    ]
+   },
+   "stellar-asteroid": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       1,
+       4
+      ]
+     ],
+     [
+      [
+       10,
+       3
+      ]
+     ],
+     [
+      [
+       11,
+       9
+      ]
+     ],
+     [
+      [
+       14,
+       3
+      ]
+     ],
+     [
+      [
+       13,
+       6
+      ]
+     ]
+    ]
+   },
+   "stellar-laser": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       1,
+       5
+      ]
+     ],
+     [
+      [
+       10,
+       4
+      ]
+     ],
+     [
+      [
+       11,
+       10
+      ]
+     ],
+     [
+      [
+       14,
+       4
+      ]
+     ],
+     [
+      [
+       13,
+       7
+      ]
+     ]
+    ]
+   },
+   "stellar-star": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       1,
+       6
+      ]
+     ],
+     [
+      [
+       10,
+       5
+      ]
+     ],
+     [
+      [
+       11,
+       11
+      ]
+     ],
+     [
+      [
+       14,
+       5
+      ]
+     ],
+     [
+      [
+       13,
+       8
+      ]
+     ]
+    ]
+   },
+   "stun": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       7,
+       1
+      ]
+     ],
+     [
+      [
+       13,
+       9
+      ]
+     ],
+     [
+      [
+       15,
+       0
+      ]
+     ],
+     [
+      [
+       11,
+       12
+      ]
+     ]
+    ]
+   },
+   "tavi-arrow": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       1,
+       7
+      ]
+     ],
+     [
+      [
+       10,
+       6
+      ]
+     ],
+     [
+      [
+       11,
+       13
+      ]
+     ],
+     [
+      [
+       14,
+       6
+      ]
+     ],
+     [
+      [
+       13,
+       10
+      ]
+     ]
+    ]
+   },
+   "tavi-sleep-arrow": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       1,
+       8
+      ]
+     ],
+     [
+      [
+       10,
+       7
+      ]
+     ],
+     [
+      [
+       11,
+       14
+      ]
+     ],
+     [
+      [
+       14,
+       7
+      ]
+     ],
+     [
+      [
+       13,
+       11
+      ]
+     ]
+    ]
+   },
+   "vesper-vale-feather": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       2,
+       0
+      ]
+     ],
+     [
+      [
+       10,
+       8
+      ]
+     ],
+     [
+      [
+       11,
+       15
+      ]
+     ],
+     [
+      [
+       14,
+       8
+      ]
+     ],
+     [
+      [
+       13,
+       12
+      ]
+     ]
+    ]
+   },
+   "willow-gold-wisp": {
+    "atlas": "effects-atlas",
+    "rows": [
+     [
+      [
+       2,
+       1
+      ]
+     ],
+     [
+      [
+       10,
+       9
+      ]
+     ],
+     [
+      [
+       11,
+       16
+      ]
+     ],
+     [
+      [
+       14,
+       9
+      ]
+     ],
+     [
+      [
+       13,
+       13
+      ]
+     ]
+    ]
+   }
+  },
+  "tiles": {
+   "decal-spawntile": {
+    "atlas": "tiles-atlas",
+    "rows": [
+     [
+      [
+       0,
+       0
+      ]
+     ]
+    ]
+   },
+   "ground": {
+    "atlas": "tiles-atlas",
+    "rows": [
+     [
+      [
+       1,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       1,
+       2
+      ],
+      [
+       1,
+       3
+      ],
+      [
+       1,
+       4
+      ],
+      [
+       2,
+       0
+      ],
+      [
+       2,
+       1
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       2,
+       3
+      ],
+      [
+       2,
+       4
+      ],
+      [
+       3,
+       0
+      ],
+      [
+       3,
+       1
+      ],
+      [
+       3,
+       2
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       3,
+       4
+      ],
+      [
+       4,
+       0
+      ],
+      [
+       4,
+       1
+      ],
+      [
+       4,
+       2
+      ],
+      [
+       4,
+       3
+      ],
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       0
+      ],
+      [
+       5,
+       1
+      ],
+      [
+       5,
+       2
+      ],
+      [
+       5,
+       3
+      ],
+      [
+       5,
+       4
+      ],
+      [
+       6,
+       0
+      ],
+      [
+       6,
+       1
+      ],
+      [
+       6,
+       2
+      ],
+      [
+       6,
+       3
+      ],
+      [
+       6,
+       4
+      ],
+      [
+       7,
+       0
+      ],
+      [
+       7,
+       1
+      ]
+     ],
+     [
+      [
+       7,
+       2
+      ],
+      [
+       7,
+       3
+      ],
+      [
+       7,
+       4
+      ],
+      [
+       8,
+       0
+      ],
+      [
+       8,
+       1
+      ],
+      [
+       8,
+       2
+      ],
+      [
+       8,
+       3
+      ],
+      [
+       8,
+       4
+      ],
+      [
+       9,
+       0
+      ],
+      [
+       9,
+       1
+      ],
+      [
+       9,
+       2
+      ],
+      [
+       9,
+       3
+      ],
+      [
+       9,
+       4
+      ],
+      [
+       10,
+       0
+      ],
+      [
+       10,
+       1
+      ],
+      [
+       10,
+       2
+      ],
+      [
+       10,
+       3
+      ],
+      [
+       10,
+       4
+      ],
+      [
+       11,
+       0
+      ],
+      [
+       11,
+       1
+      ],
+      [
+       11,
+       2
+      ],
+      [
+       11,
+       3
+      ],
+      [
+       11,
+       4
+      ],
+      [
+       12,
+       0
+      ],
+      [
+       12,
+       1
+      ],
+      [
+       12,
+       2
+      ],
+      [
+       12,
+       3
+      ],
+      [
+       12,
+       4
+      ],
+      [
+       13,
+       0
+      ],
+      [
+       13,
+       1
+      ],
+      [
+       13,
+       2
+      ],
+      [
+       13,
+       3
+      ]
+     ],
+     [
+      [
+       13,
+       4
+      ],
+      [
+       14,
+       0
+      ],
+      [
+       14,
+       1
+      ],
+      [
+       14,
+       2
+      ],
+      [
+       14,
+       3
+      ],
+      [
+       14,
+       4
+      ],
+      [
+       15,
+       0
+      ],
+      [
+       15,
+       1
+      ],
+      [
+       15,
+       2
+      ],
+      [
+       15,
+       3
+      ],
+      [
+       15,
+       4
+      ],
+      [
+       16,
+       0
+      ],
+      [
+       16,
+       1
+      ],
+      [
+       16,
+       2
+      ],
+      [
+       16,
+       3
+      ],
+      [
+       16,
+       4
+      ],
+      [
+       17,
+       0
+      ],
+      [
+       17,
+       1
+      ],
+      [
+       17,
+       2
+      ],
+      [
+       17,
+       3
+      ],
+      [
+       17,
+       4
+      ],
+      [
+       18,
+       0
+      ],
+      [
+       18,
+       1
+      ],
+      [
+       18,
+       2
+      ],
+      [
+       18,
+       3
+      ],
+      [
+       18,
+       4
+      ],
+      [
+       19,
+       0
+      ],
+      [
+       19,
+       1
+      ],
+      [
+       19,
+       2
+      ],
+      [
+       19,
+       3
+      ],
+      [
+       19,
+       4
+      ],
+      [
+       20,
+       0
+      ]
+     ]
+    ]
+   },
+   "walls": {
+    "atlas": "tiles-atlas",
+    "rows": [
+     [
+      [
+       20,
+       1
+      ],
+      [
+       20,
+       2
+      ],
+      [
+       20,
+       3
+      ],
+      [
+       20,
+       4
+      ],
+      [
+       21,
+       0
+      ],
+      [
+       21,
+       1
+      ],
+      [
+       21,
+       2
+      ],
+      [
+       21,
+       3
+      ],
+      [
+       21,
+       4
+      ],
+      [
+       22,
+       0
+      ],
+      [
+       22,
+       1
+      ],
+      [
+       22,
+       2
+      ],
+      [
+       22,
+       3
+      ],
+      [
+       22,
+       4
+      ],
+      [
+       23,
+       0
+      ],
+      [
+       23,
+       1
+      ],
+      [
+       23,
+       2
+      ],
+      [
+       23,
+       3
+      ],
+      [
+       23,
+       4
+      ],
+      [
+       24,
+       0
+      ],
+      [
+       24,
+       1
+      ],
+      [
+       24,
+       2
+      ],
+      [
+       24,
+       3
+      ],
+      [
+       24,
+       4
+      ],
+      [
+       25,
+       0
+      ],
+      [
+       25,
+       1
+      ],
+      [
+       25,
+       2
+      ],
+      [
+       25,
+       3
+      ],
+      [
+       25,
+       4
+      ],
+      [
+       26,
+       0
+      ],
+      [
+       26,
+       1
+      ],
+      [
+       26,
+       2
+      ]
+     ],
+     [
+      [
+       26,
+       3
+      ],
+      [
+       26,
+       4
+      ],
+      [
+       27,
+       0
+      ],
+      [
+       27,
+       1
+      ],
+      [
+       27,
+       2
+      ],
+      [
+       27,
+       3
+      ],
+      [
+       27,
+       4
+      ],
+      [
+       28,
+       0
+      ],
+      [
+       28,
+       1
+      ],
+      [
+       28,
+       2
+      ],
+      [
+       28,
+       3
+      ],
+      [
+       28,
+       4
+      ],
+      [
+       29,
+       0
+      ],
+      [
+       29,
+       1
+      ],
+      [
+       29,
+       2
+      ],
+      [
+       29,
+       3
+      ],
+      [
+       29,
+       4
+      ],
+      [
+       30,
+       0
+      ],
+      [
+       30,
+       1
+      ],
+      [
+       30,
+       2
+      ],
+      [
+       30,
+       3
+      ],
+      [
+       30,
+       4
+      ],
+      [
+       31,
+       0
+      ],
+      [
+       31,
+       1
+      ],
+      [
+       31,
+       2
+      ],
+      [
+       31,
+       3
+      ],
+      [
+       31,
+       4
+      ],
+      [
+       32,
+       0
+      ],
+      [
+       32,
+       1
+      ],
+      [
+       32,
+       2
+      ],
+      [
+       32,
+       3
+      ],
+      [
+       32,
+       4
+      ]
+     ],
+     [
+      [
+       33,
+       0
+      ],
+      [
+       33,
+       1
+      ],
+      [
+       33,
+       2
+      ],
+      [
+       33,
+       3
+      ],
+      [
+       33,
+       4
+      ],
+      [
+       34,
+       0
+      ],
+      [
+       34,
+       1
+      ],
+      [
+       34,
+       2
+      ],
+      [
+       34,
+       3
+      ],
+      [
+       34,
+       4
+      ],
+      [
+       35,
+       0
+      ],
+      [
+       35,
+       1
+      ],
+      [
+       35,
+       2
+      ],
+      [
+       35,
+       3
+      ],
+      [
+       35,
+       4
+      ],
+      [
+       36,
+       0
+      ],
+      [
+       36,
+       1
+      ],
+      [
+       36,
+       2
+      ],
+      [
+       36,
+       3
+      ],
+      [
+       36,
+       4
+      ],
+      [
+       37,
+       0
+      ],
+      [
+       37,
+       1
+      ],
+      [
+       37,
+       2
+      ],
+      [
+       37,
+       3
+      ],
+      [
+       37,
+       4
+      ],
+      [
+       38,
+       0
+      ],
+      [
+       38,
+       1
+      ],
+      [
+       38,
+       2
+      ],
+      [
+       38,
+       3
+      ],
+      [
+       38,
+       4
+      ],
+      [
+       39,
+       0
+      ],
+      [
+       39,
+       1
+      ]
+     ]
+    ]
+   }
+  },
+  "ui": {
+   "ui-decals": {
+    "atlas": "ui-atlas",
+    "rows": [
+     [
+      [
+       7,
+       0
+      ],
+      [
+       7,
+       1
+      ],
+      [
+       7,
+       2
+      ],
+      [
+       7,
+       3
+      ]
+     ],
+     [
+      [
+       7,
+       4
+      ],
+      [
+       7,
+       5
+      ],
+      [
+       8,
+       0
+      ],
+      [
+       8,
+       1
+      ]
+     ],
+     [
+      [
+       8,
+       2
+      ],
+      [
+       8,
+       3
+      ],
+      [
+       8,
+       4
+      ],
+      [
+       8,
+       5
+      ]
+     ],
+     [
+      [
+       9,
+       0
+      ],
+      [
+       9,
+       1
+      ],
+      [
+       9,
+       2
+      ],
+      [
+       9,
+       3
+      ]
+     ],
+     [
+      [
+       9,
+       4
+      ],
+      [
+       9,
+       5
+      ],
+      [
+       10,
+       0
+      ],
+      [
+       10,
+       1
+      ]
+     ],
+     [
+      [
+       10,
+       2
+      ],
+      [
+       10,
+       3
+      ],
+      [
+       10,
+       4
+      ],
+      [
+       10,
+       5
+      ]
+     ],
+     [
+      [
+       11,
+       0
+      ],
+      [
+       11,
+       1
+      ],
+      [
+       11,
+       2
+      ],
+      [
+       11,
+       3
+      ]
+     ],
+     [
+      [
+       11,
+       4
+      ],
+      [
+       11,
+       5
+      ],
+      [
+       12,
+       0
+      ],
+      [
+       12,
+       1
+      ]
+     ],
+     [
+      [
+       12,
+       2
+      ],
+      [
+       12,
+       3
+      ],
+      [
+       12,
+       4
+      ],
+      [
+       12,
+       5
+      ]
+     ],
+     [
+      [
+       13,
+       0
+      ],
+      [
+       13,
+       1
+      ],
+      [
+       13,
+       2
+      ],
+      [
+       13,
+       3
+      ]
+     ]
+    ]
+   },
+   "ui-icons": {
+    "atlas": "ui-atlas",
+    "rows": [
+     [
+      [
+       16,
+       0
+      ],
+      [
+       16,
+       1
+      ]
+     ],
+     [
+      [
+       15,
+       0
+      ],
+      [
+       15,
+       1
+      ]
+     ],
+     [
+      [
+       14,
+       0
+      ],
+      [
+       14,
+       1
+      ],
+      [
+       14,
+       2
+      ],
+      [
+       14,
+       3
+      ],
+      [
+       14,
+       4
+      ],
+      [
+       14,
+       5
+      ],
+      [
+       14,
+       6
+      ],
+      [
+       14,
+       7
+      ],
+      [
+       14,
+       8
+      ],
+      [
+       14,
+       9
+      ],
+      [
+       14,
+       10
+      ],
+      [
+       14,
+       11
+      ],
+      [
+       14,
+       12
+      ],
+      [
+       14,
+       13
+      ],
+      [
+       14,
+       14
+      ],
+      [
+       14,
+       15
+      ],
+      [
+       14,
+       16
+      ],
+      [
+       14,
+       17
+      ],
+      [
+       14,
+       18
+      ],
+      [
+       14,
+       19
+      ]
+     ],
+     [
+      [
+       17,
+       0
+      ],
+      [
+       17,
+       1
+      ]
+     ]
+    ]
+   },
+   "ui-path": {
+    "atlas": "ui-atlas",
+    "rows": [
+     [
+      [
+       0,
+       0
+      ]
+     ],
+     [
+      [
+       1,
+       0
+      ]
+     ]
+    ]
+   },
+   "ui-tiles": {
+    "atlas": "ui-atlas",
+    "rows": [
+     [
+      [
+       2,
+       0
+      ],
+      [
+       2,
+       1
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       2,
+       3
+      ]
+     ],
+     [
+      [
+       3,
+       0
+      ],
+      [
+       3,
+       1
+      ],
+      [
+       3,
+       2
+      ],
+      [
+       3,
+       3
+      ]
+     ],
+     [
+      [
+       4,
+       0
+      ],
+      [
+       4,
+       1
+      ],
+      [
+       4,
+       2
+      ],
+      [
+       4,
+       3
+      ]
+     ],
+     [
+      [
+       5,
+       0
+      ],
+      [
+       5,
+       1
+      ],
+      [
+       5,
+       2
+      ],
+      [
+       5,
+       3
+      ]
+     ],
+     [
+      [
+       6,
+       0
+      ],
+      [
+       6,
+       1
+      ],
+      [
+       6,
+       2
+      ],
+      [
+       6,
+       3
+      ]
+     ]
+    ]
+   }
+  }
+ },
+ "palette": {
+  "grass": 6188837,
+  "highlight": 9281061,
+  "shade": 3756325,
+  "wall": 4942119,
+  "dirt": 5262886,
+  "dirtDark": 4539681,
+  "dirtDusty": 5789228,
+  "dirtMoss": 4475939,
+  "pebble": 5526599,
+  "slab": 5526082,
+  "flowerA": 14273676,
+  "flowerB": 12099289,
+  "flowers": true
+ },
+ "constants": {
+  "BUSH_SHRUB_COUNT": 8,
+  "BUSH_PADDING": 0.1,
+  "BUSH_TINT_MIN": 7901285,
+  "BUSH_TINT_MAX": 12637856,
+  "BUSH_FADE_TARGET": 340778,
+  "BUSH_FADE_CURVE": 5
+ }
+}
