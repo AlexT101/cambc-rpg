@@ -304,6 +304,8 @@ function render(d, scans) {
   head(3, 'Signpost by the spawn');
   say('*Painted on its planks, top to bottom:*', '');
   for (const l of d.signpost) say(`- ${keep(l)}`);
+  say('', "*Where the keyboard's letters in those places print otherwise (AZERTY, Dvorak, Cyrillic; Chromium reads the layout), the planks read instead:*", '');
+  for (const l of d.signpostOther) say(`- ${keep(l)}`);
   head(3, 'Interaction prompt');
   say('When something is in reach, a box at the bottom reads **E** and its label (each item below gives its prompt). At a minigame the box names what the pointer is over instead.');
   head(3, 'Ability bar');

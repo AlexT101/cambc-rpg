@@ -56,6 +56,11 @@ The loading line in the middle of the screen, in order (as seen this run):
 - C for champs
 - E to interact
 
+*Where the keyboard's letters in those places print otherwise (AZERTY, Dvorak, Cyrillic; Chromium reads the layout), the planks read instead:*
+
+- KEYS
+- Esc for controls
+
 ### Interaction prompt
 
 When something is in reach, a box at the bottom reads **E** and its label (each item below gives its prompt). At a minigame the box names what the pointer is over instead.

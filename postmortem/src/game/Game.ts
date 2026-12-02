@@ -351,8 +351,8 @@ export class Game {
   private queued: { ability: Ability; tile: Point; at?: Point } | null = null;
   /** Marcella's reset: her next basic attack stuns. */
   private empowered = false;
-  /** `owner`'s effects go when it does (a champion swapped out). */
-  private effects: { effect: Effect; t: number; onImpact?: () => void; owner?: Unit; source?: Unit }[] = [];
+  /** `owner`'s effects go when it does (a champion swapped out), but for a camp's attack at it (`incoming`): the new body takes that. */
+  private effects: { effect: Effect; t: number; onImpact?: () => void; owner?: Unit; source?: Unit; incoming?: boolean }[] = [];
   /** Units hit, with the game time the hit landed. */
   private hits = new Map<Unit, number>();
   /** The round of the last camp phase. */
@@ -581,7 +581,9 @@ export class Game {
     const kept = this.keeping && !at && !params.get('room') ? progress.get<Point>('at') : undefined;
     // Not on Fish's ground once they're beaten: their memento stands there from the start (left there before it rose).
     const home = this.world.landmarks.fish, onPrize = (p: Point) => !!home && progress.has('beaten', 'outdoor') && p.x === home.x && p.y === home.y;
-    if (kept && Number.isInteger(kept.x) && Number.isInteger(kept.y) && this.world.walkable(kept.x, kept.y) && !onPrize(kept)) this.tile = { x: kept.x, y: kept.y };
+    // A tile taken since (a camp's, cleared ones included; a stray's home) gives the nearest free one, on foot from it.
+    const near = kept && Number.isInteger(kept.x) && Number.isInteger(kept.y) ? this.nearestOnFoot(this.world, kept, p => !onPrize(p)) : null;
+    if (near) this.tile = near;
     this.outdoorTile = { ...this.tile };
     this.startIslet = this.isletBelowTavi();
     this.player = this.addUnit('prism', this.tile.x, this.tile.y);
@@ -610,6 +612,8 @@ export class Game {
       });
       // Destroyed while the effects loaded: nothing is left to hook up.
       if (this.destroyed) return;
+      // The ambient effect asked for but left out (it failed to load or build): the plain motes, where they'd have been.
+      if (this.fxNames.has('ambient') && !this.fx.some(m => m.name === 'ambient')) this.buildMotes(stage.getChildIndex(screen));
       this.app.renderer.on('resize', () => { for (const m of this.fx) m.resize?.(); });
     }
     // Pixi renders as soon as the window resizes, before the next frame's update: the view is laid out for the new
@@ -773,6 +777,7 @@ export class Game {
     // A stun outlasts the swap (`stunnedUntil`): its stars move to the new body.
     const stun = this.stuns.get(old);
     if (stun) this.stuns.delete(old);
+    this.handOver(old, p);
     this.dropUnit(old);
     if (stun) this.stuns.set(p, stun);
     this.player = p;
@@ -798,12 +803,18 @@ export class Game {
   }
 
   private setPartner(sprite?: string) {
-    if (this.partner) this.dropUnit(this.partner.unit);
+    const old = this.partner?.unit;
     this.partner = null;
-    if (!sprite) return;
-    const tile = this.partnerSpot();
-    if (!tile) return;
-    this.partner = { unit: this.addUnit(sprite, tile.x, tile.y, this.facing < 0), tile, facing: this.facing, move: null, breath: 0 };
+    const tile = sprite ? this.partnerSpot() : null;
+    if (sprite && tile) this.partner = { unit: this.addUnit(sprite, tile.x, tile.y, this.facing < 0), tile, facing: this.facing, move: null, breath: 0 };
+    if (!old) return;
+    if (this.partner) this.handOver(old, this.partner.unit);
+    this.dropUnit(old);
+  }
+
+  /** The camps' attacks in flight at a body swapped out, to the body that takes its place. */
+  private handOver(from: Unit, to: Unit) {
+    for (const e of this.effects) if (e.owner === from && e.incoming) e.owner = to;
   }
 
   /** Behind the player if there's room, else beside it. */
@@ -1012,6 +1023,7 @@ export class Game {
     level.room = def.build({
       atlases: this.atlases, world, ground, shadows: level.shadows, sorted: level.sorted, over,
       renderer: this.app.renderer, time: () => this.time, playTime: () => this.playClock, fightTime: () => this.fightTime,
+      busy: () => this.busy,
       engage: on => {
         if (this.level !== level || on === this.engaged) return;
         this.engaged = on;
@@ -1081,7 +1093,7 @@ export class Game {
    */
   private updateCursor() {
     const attack = abilitiesFor(this.sprite).find(a => a.kind === 'attack');
-    const live = !!this.pointer && !!attack && !this.engaged && !this.paused && !this.busy && (!this.minigame || this.minigame.combat);
+    const live = !!this.pointer && !!attack && !this.engaged && !this.paused && !this.busy && (!this.minigame || (this.minigame.combat && !this.minigame.held?.()));
     const target = live ? this.targetAt(attack!.range, this.tileAt(this.pointer!), this.worldAt(this.pointer!)) : null;
     const on = !!target && (!!target.foe || target.entity!.sprite in MONSTER_STATS);
     if (on === this.attackCursor) return;
@@ -1104,13 +1116,14 @@ export class Game {
     return () => ({ level: name, ...this.room(name).room!.entry });
   }
 
-  /** Dust motes and fireflies drifting in screen space, at three parallax depths. */
-  private buildMotes() {
+  /** Dust motes and fireflies drifting in screen space, at three parallax depths; on top of the stage, or from child `at` on. */
+  private buildMotes(at?: number) {
     for (let i = 0; i < 70; i++) {
       const depth = 0.3 + Math.random() * 0.7;
       const g = new Graphics().circle(0, 0, 0.8 + depth * 1.6).fill({ color: i % 5 === 0 ? 0xf5e6a8 : 0xd9e8d0 });
       g.alpha = 0;
-      this.app.stage.addChild(g);
+      if (at === undefined) this.app.stage.addChild(g);
+      else this.app.stage.addChildAt(g, at + i);
       this.motes.push({ g, x: Math.random(), y: Math.random(), vx: (Math.random() - 0.3) * 0.006, vy: -0.002 - Math.random() * 0.004, phase: Math.random() * 10, depth });
     }
   }
@@ -1142,7 +1155,7 @@ export class Game {
       if (this.prompt.door) this.travelTo(this.roomEntry(this.prompt.door));
       else if (this.minigame?.descent && this.prompt.sprite === 'mine-ladder') this.mineDescend();
       else if (this.minigame?.descent && this.prompt.sprite === 'mine-altar') this.mineBank();
-      else if (this.level === this.outdoor && this.strays?.owns(this.prompt)) this.strays.pet(this.prompt, this.time);
+      else if (this.level === this.outdoor && this.strays?.owns(this.prompt)) this.strays.pet(this.prompt, this.playClock);
       else if (this.level === this.outdoor && this.ward?.owns(this.prompt) && this.ward.waiting) this.launchWard();
       else if (this.canTribute(this.prompt)) this.startTribute(this.prompt);
       // While a giving plays, the altar waits for it.
@@ -1269,9 +1282,9 @@ export class Game {
       for (const b of this.buildings) b.update(this.time, this.player, view);
       this.cullBuildings(view);
     }
-    // Out of every room's sight, a stray that bolted comes home.
+    // Out of every room's sight, a stray that bolted comes home. On the play clock, as its pets and frights: held with play.
     const ov = this.outdoor.visible, ow = this.outdoor.world.width;
-    this.strays?.update(dt, this.time, (x, y) => outdoors && !!ov[y * ow + x]);
+    this.strays?.update(this.paused ? 0 : dt, this.playClock, (x, y) => outdoors && !!ov[y * ow + x]);
     if (outdoors) {
       this.updatePrize(dt);
     } else if (!this.minigame) {
@@ -1458,6 +1471,28 @@ export class Game {
     for (let r = 0; r < 4; r++)
       for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
         if (Math.max(Math.abs(dx), Math.abs(dy)) === r && w.walkable(p.x + dx, p.y + dy)) return { x: p.x + dx, y: p.y + dy };
+    return null;
+  }
+
+  /**
+   * The walkable tile nearest a point that `ok` allows, the point itself first, a few steps out at most over open
+   * ground (bodies and camps aside, never across a wall or water).
+   */
+  private nearestOnFoot(w: World, p: Point, ok: (p: Point) => boolean): Point | null {
+    const open = (x: number, y: number) => w.at(x, y) === Tile.Ground || w.at(x, y) === Tile.Bush;
+    if (!open(p.x, p.y)) return null;
+    const seen = new Set([p.y * w.width + p.x]);
+    for (let ring = [{ x: p.x, y: p.y }], r = 0; r < 4 && ring.length; r++) {
+      const next: Point[] = [];
+      for (const c of ring) {
+        if (w.walkable(c.x, c.y) && ok(c)) return c;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const x = c.x + dx, y = c.y + dy, i = y * w.width + x;
+          if ((dx || dy) && w.inBounds(x, y) && open(x, y) && !seen.has(i)) { seen.add(i); next.push({ x, y }); }
+        }
+      }
+      ring = next;
+    }
     return null;
   }
 
@@ -2050,6 +2085,8 @@ export class Game {
   /** Casts toward a tile if the ability is ready; returns whether it went off. */
   cast(ability: Ability, tile: Point, at?: Point): boolean {
     if (this.playClock < (this.readyAt.get(ability.id) ?? 0) || this.playClock < this.stunnedUntil) return false;
+    // Nor while the minigame holds the player (fallen in the Dash Gauntlet, waiting for its overlay).
+    if (this.minigame?.held?.()) return false;
     const done = ability.kind === 'ground' ? this.castGround(ability, tile)
       : ability.kind === 'unit' ? this.castUnit(ability, tile, at)
       : ability.kind === 'attack' ? this.castAttack(ability, tile, at)
@@ -2059,7 +2096,7 @@ export class Game {
     this.readyAt.set(ability.id, this.playClock + (this.minigame?.breakables?.spent.includes(ability.id) ? Infinity : ability.cooldown));
     this.level.room?.cheer?.();
     // A fight starting startles the strays near it.
-    if (this.level === this.outdoor) this.strays?.disturb(this.tile, this.time);
+    if (this.level === this.outdoor) this.strays?.disturb(this.tile, this.playClock);
     return true;
   }
 
@@ -2082,11 +2119,11 @@ export class Game {
     return this.units.find(u => this.targetable(u, unseen) && u.entity!.x === x && u.entity!.y === y);
   }
 
-  /** A camp, or a boss's body that is in play; `unseen` takes hidden ones too, as area spells do. */
+  /** A camp, or a boss's body that is in play (its fight started); `unseen` takes hidden ones too, as area spells do. */
   private targetable(u: Unit, unseen = false): boolean {
     const e = u.entity;
     if (!e || u.dead) return false;
-    if (u.foe) return !u.foe.dead && !u.foe.invulnerable && (unseen || !u.foe.hidden);
+    if (u.foe) return !u.foe.dead && !u.foe.invulnerable && (unseen || !u.foe.hidden) && (u.foe.kind !== 'boss' || !!this.level.boss?.started);
     return CAMPS.has(e.sprite);
   }
 
@@ -2313,12 +2350,13 @@ export class Game {
     if (group.every(m => this.mayRevive(m))) for (const m of group) this.revive(m);
   }
 
-  /** A dead camp faded out, its time out of sight (or the minigame's regrowth) served, and its tile clear of the player. */
+  /** A dead camp faded out, its time out of sight (or the minigame's regrowth) served, and its tile clear of the player and any body. */
   private mayRevive(u: Unit): boolean {
     const d = u.dead!, e = u.entity!, regrow = this.minigame?.breakables?.regrow;
     const taken = (t: Point) => t.x === e.x && t.y === e.y;
     if (this.playClock - d.at < DEATH_FADE || (regrow !== undefined ? this.playClock - d.at < regrow : d.unseen < CAMP_RESPAWN)) return false;
-    return !taken(this.tile) && !(this.partner && taken(this.partner.tile));
+    const at = this.world.entityAt(e.x, e.y);
+    return !taken(this.tile) && !(this.partner && taken(this.partner.tile)) && (at < 0 || at === e.id);
   }
 
   /** A dead camp back at full health. */
@@ -2392,7 +2430,7 @@ export class Game {
 
   /** Damage or a stun to any camp wakes its group's sleeping monsters. */
   private wake(u: Unit) {
-    if (this.level === this.outdoor && u.entity) this.strays?.disturb(u.entity, this.time);
+    if (this.level === this.outdoor && u.entity) this.strays?.disturb(u.entity, this.playClock);
     for (const m of u.group ?? []) if (!m.dead && !m.awake && MONSTERS.has(m.entity!.sprite)) m.awake = { quiet: 0, fresh: true };
   }
 
@@ -2430,14 +2468,19 @@ export class Game {
     const slow = SLOW_ATTACKS[u.entity!.sprite];
     // Their warnings run on the fight clock, which P's freeze stops: frozen, they would pile up unlanded.
     if (slow) { if (!this.bossFrozen) this.slowAttack(u, target === this.player ? this.tile : this.partner!.tile, slow); return; }
+    const partner = target !== this.player;
     this.effects.push({
-      effect: CAMP_ATTACKS[u.entity!.sprite](this.effectContext, this.centre(u), this.centre(target, true)), t: 0, owner: target,
+      effect: CAMP_ATTACKS[u.entity!.sprite](this.effectContext, this.centre(u), this.centre(target, true)), t: 0, owner: target, incoming: true,
       onImpact: () => {
         if (this.dead || this.busy) return;
-        this.hits.set(target, this.time);
-        this.hurt(target, damage);
-        this.thorns(target, u);
-        if (target.health!.hp <= 0) this.die(u.entity!.sprite, MONSTER_NAMES[u.entity!.sprite]);
+        // On whichever body is there now: a champion swapped in mid-flight takes it, at its own health's share.
+        const body = partner ? this.partner?.unit : this.player, now = partner ? champion(this.champ)?.partner : this.sprite;
+        if (!body || !now) return;
+        const dealt = body === target ? damage : this.mineTaken(u, now) ?? (MONSTER_STATS[u.entity!.sprite].strength * (u.tough?.dmg ?? 1)) / BASE_HEALTH[now];
+        this.hits.set(body, this.time);
+        this.hurt(body, dealt);
+        this.thorns(body, u);
+        if (body.health!.hp <= 0) this.die(u.entity!.sprite, MONSTER_NAMES[u.entity!.sprite]);
       },
     });
   }
@@ -2569,10 +2612,10 @@ export class Game {
   showMinigameRules() { if (this.minigame && !this.paused && !this.busy) this.arcade.rules(); }
   /** A minigame's Restart button: the level again, as R. */
   restartMinigameNow() { if (this.minigame && !this.paused && !this.busy) this.arcade.api.restart(); }
-  /** Whether C may change champion: not over the arcade's overlays, and in a minigame only where it allows. */
+  /** Whether C may change champion: not over the arcade's overlays, and in a minigame only in play (a win's overlay may be due) where it allows. */
   get canChooseChampion() {
     const mg = this.minigame;
-    return !this.arcade.holding && (!mg || (mg.canChoose ? mg.canChoose() : !mg.champion));
+    return !this.arcade.holding && (!mg || (this.arcade.playing && (mg.canChoose ? mg.canChoose() : !mg.champion)));
   }
 
   /** Into a minigame's room: its champion, its abilities spent, and its level from the start. */
@@ -3255,7 +3298,7 @@ export class Game {
     // Frozen, a boss reacts only to a knockout (or gold broken), never by moving.
     if (this.bossFrozen && f.hp > 0) return;
     const was = f.stunnedUntil;
-    boss?.hit(this.arenaFor(this.level), f, damage, stun);
+    boss?.hit(this.arenaFor(this.level), f, damage, stun, byPlayer);
     if (f.stunnedUntil > was && f.stunnedUntil > this.fightTime) {
       const until = f.stunnedUntil, s = this.stuns.get(u);
       if (s) s.until = until;

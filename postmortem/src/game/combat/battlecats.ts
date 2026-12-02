@@ -470,7 +470,7 @@ export class BattleCats implements Boss {
     if (to) arena.move(f, to, STEP);
   }
 
-  hit(arena: Arena, foe: Foe, _damage: number, stun: boolean) {
+  hit(arena: Arena, foe: Foe, _damage: number, stun: boolean, byPlayer = true) {
     const time = arena.time, vein = this.veinOf(foe);
     if (vein) {
       this.press(time);
@@ -483,10 +483,11 @@ export class BattleCats implements Boss {
       return;
     }
     if (this.over || foe.dead) return;
-    if (foe === this.prism) this.press(time);
+    // Only the player's blows call Marcella: falling rock is no one's.
+    if (foe === this.prism && byPlayer) this.press(time);
     // Hit, Marcella leaves her post for whoever is nearest.
-    if (foe === this.marcella) this.huntUntil = Math.max(this.huntUntil, time + HUNT);
-    if (foe.hp <= 0) { this.fall(arena, foe); return; }
+    if (foe === this.marcella && byPlayer) this.huntUntil = Math.max(this.huntUntil, time + HUNT);
+    if (foe.hp <= 0) { this.fall(arena, foe, byPlayer); return; }
     // Marcella is immune to stuns, as in the game.
     if (stun && foe !== this.marcella && time >= foe.stunImmuneUntil) {
       this.interrupt(arena, foe);
@@ -515,13 +516,13 @@ export class BattleCats implements Boss {
     this.pressure.last = time;
   }
 
-  private fall(arena: Arena, foe: Foe) {
+  private fall(arena: Arena, foe: Foe, byPlayer = true) {
     this.interrupt(arena, foe);
     foe.hp = 0;
     const who: Who = foe === this.prism ? 'prism' : foe === this.ruin ? 'ruin' : 'marcella', spilled = who === 'prism' && this.bag > 0;
     if (who === 'prism') {
-      // Her bag spills to whoever brought her down.
-      if (this.bag) arena.loot(foe.tile, this.bag, 0);
+      // Her bag spills to whoever brought her down: the player, or, under falling rock, no one (onto her tile, for show).
+      if (this.bag) arena.loot(foe.tile, this.bag, 0, byPlayer ? undefined : foe.tile);
       this.bag = 0;
       this.mining = null;
       foe.channel = null;

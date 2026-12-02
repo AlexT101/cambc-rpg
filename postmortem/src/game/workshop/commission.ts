@@ -67,11 +67,16 @@ export interface Painting {
   result: 'accepted' | 'abandoned';
 }
 
-/** The painter in its worker: one commission at a time, answered in order. */
+/**
+ * The painter in its worker: one commission at a time, answered in order. At most one waits behind the one painting:
+ * a newer one takes its place, and the one it replaces fails (as superseded) without ever being painted.
+ */
 export class Painter {
   private worker = new PainterWorker();
   private next = 0;
   private waiting = new Map<number, { family: Family; resolve(p: Painting): void; reject(e: Error): void }>();
+  /** The commission waiting its turn, not yet sent to the worker. */
+  private queued: { id: number; family: Family; resolve(p: Painting): void; reject(e: Error): void; message: unknown } | null = null;
   /**
    * The worker catches its own errors. One it couldn't fails what is waiting; before it has ever answered, it is
    * taken as the worker failing to load, which leaves it answering nothing, ever, so what is asked after fails too.
@@ -85,15 +90,27 @@ export class Painter {
       if (!this.answered) this.broken = err;
       for (const w of this.waiting.values()) w.reject(err);
       this.waiting.clear();
+      this.queued?.reject(err);
+      this.queued = null;
     };
     this.worker.onmessage = (e: MessageEvent) => {
       this.answered = true;
       const d = e.data, w = this.waiting.get(d.id);
       if (!w) return;
       this.waiting.delete(d.id);
+      this.send();
       if (d.error) { w.reject(new Error(d.error)); return; }
       w.resolve({ family: w.family, preset: d.preset, seed: d.seed, tries: d.tries, result: d.result, passed: d.passed, hidden: d.hidden });
     };
+  }
+
+  /** The queued commission to the worker, once it is free. */
+  private send() {
+    const q = this.queued;
+    if (!q || this.waiting.size) return;
+    this.queued = null;
+    this.waiting.set(q.id, q);
+    this.worker.postMessage(q.message);
   }
 
   /** A map of the family: a preset drawn by the plan's weights and a fresh seed. */
@@ -104,8 +121,9 @@ export class Painter {
     const seed = 1 + Math.floor(Math.random() * (SEEDS - 1)), id = this.next++;
     if (this.broken) return Promise.reject(this.broken);
     return new Promise((resolve, reject) => {
-      this.waiting.set(id, { family, resolve, reject });
-      this.worker.postMessage({ id, preset: entry[0], seed, overrides: entry[2], box: EASEL_BOX });
+      this.queued?.reject(new Error('superseded by a newer commission'));
+      this.queued = { id, family, resolve, reject, message: { id, preset: entry[0], seed, overrides: entry[2], box: EASEL_BOX } };
+      this.send();
     });
   }
 }

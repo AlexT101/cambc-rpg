@@ -301,6 +301,8 @@ export function buildWorkshop(ctx: RoomContext): RoomScene {
       if (!p.tries.length) { console.error('workshop: the painter sent no attempts', p.preset, p.seed); fail(); return; }
       if (run?.token === me) run.painting = p;
     }, err => {
+      // One a newer commission replaced (superseded before it was painted, or failing after) is no matter.
+      if (run?.token !== me) return;
       console.error('workshop: the painter failed', err);
       fail();
     });

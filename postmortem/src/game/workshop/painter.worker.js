@@ -112,6 +112,8 @@ self.onmessage = e => {
     }
   } catch (err) { self.postMessage({ id, error: String(err?.stack ?? err) }); return; }
   const tries = run.tries.filter(shows);
+  // Past the cap, a seed kept on a map the easel doesn't show is shown as abandoned: its accepted map never appears.
+  const result = run.result === 'accepted' && !shows(run.tries[run.tries.length - 1]) ? 'abandoned' : run.result;
   const buffers = tries.flatMap(t => t.frames.map(f => f.t.buffer));
-  self.postMessage({ id, preset, seed, overrides, result: run.result, tries, passed, hidden: run.tries.length - tries.length, ms: performance.now() - t0 }, buffers);
+  self.postMessage({ id, preset, seed, overrides, result, tries, passed, hidden: run.tries.length - tries.length, ms: performance.now() - t0 }, buffers);
 };

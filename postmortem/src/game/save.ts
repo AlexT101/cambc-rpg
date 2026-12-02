@@ -53,6 +53,8 @@ function write() {
 if (enabled) {
   window.addEventListener('pagehide', write);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') write(); });
+  // Progress cleared in another tab stays cleared: this one writes nothing more either.
+  window.addEventListener('storage', e => { if ((e.key === KEY || e.key === null) && e.storageArea === localStorage && e.newValue === null) wiped = true; });
 }
 
 export const progress = {

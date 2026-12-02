@@ -140,8 +140,11 @@ export interface Boss {
   wakes(player: Point): boolean;
   start(arena: Arena): void;
   update(arena: Arena, dt: number): void;
-  /** A foe took `damage` (game units) and maybe a stun; the arena has already applied the damage. */
-  hit(arena: Arena, foe: Foe, damage: number, stun: boolean): void;
+  /**
+   * A foe took `damage` (game units) and maybe a stun; the arena has already applied the damage. `byPlayer` false for
+   * a blow from its own side's surroundings (`Arena.hitFoe`: falling rock).
+   */
+  hit(arena: Arena, foe: Foe, damage: number, stun: boolean, byPlayer?: boolean): void;
   bar(): BossBar | null;
   /** Its foes leave the level: on the player's death, before a fresh one waits again. */
   dispose(arena: Arena): void;

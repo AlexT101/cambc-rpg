@@ -449,6 +449,8 @@ export function buildLab(ctx: RoomContext): RoomScene {
   const bag = new ChangeBag();
   let run: { at: number; change: Change; pass: boolean; shown: boolean; banged: boolean; puffed: boolean } | null = null;
   let settleAt = -1, settledPass = true;
+  /** The last frame the room was updated: it isn't while the player is away. */
+  let lastFrame = -Infinity;
   /** How far the lever is thrown, and from where the run threw it (a run started as it returns throws it from there). */
   let leverAt = 0, leverFrom = 0;
   /** Turned so far (in teeth of the big gear), how fast now; the piston's phase; the needle's angle and speed. */
@@ -510,6 +512,9 @@ export function buildLab(ctx: RoomContext): RoomScene {
       return w > 0 ? { x: (MX0 + MACHINE.c) * PX, y: (MY0 + MACHINE.top.y0 - 2) * PX, weight: 0.4 * w } : null;
     },
     update({ dt, time, view }) {
+      // Left mid-run (no frames went by here since), the run is dropped: back in, the machine stands at rest.
+      if (run && !run.shown && time - lastFrame > 0.25) run = null;
+      lastFrame = time;
       const u = run ? time - run.at : Infinity, s = settleAt >= 0 ? time - settleAt : Infinity;
       const pass = run?.pass ?? true;
       // How hard the machine is working, 0 to 1: up over the first half second, down at the end; a failure stalls.

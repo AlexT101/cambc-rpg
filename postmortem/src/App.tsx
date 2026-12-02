@@ -957,7 +957,7 @@ export default function App() {
       <div className="vignette" />
       {TOUCH_ONLY && <AwayScreen />}
       {status && !title && !TOUCH_ONLY && <div className="loading"><span>{status}</span></div>}
-      {prompt && hud && !engaged && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
+      {prompt && hud && !engaged && <div className="prompt"><kbd>{keyName('e')}</kbd> {prompt.label}</div>}
       {hint && hud && engaged && <div className="prompt low">{hint}</div>}
       {hud && !engaged && abilityBar && (
         // The purse is the islands' gems and gold; an arcade game has its own count (the Deep Mine's) or none, so it hides.

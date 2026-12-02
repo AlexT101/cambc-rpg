@@ -64,6 +64,8 @@ export class Arcade {
 
   /** An overlay holds the screen. */
   get holding() { return !!this.shown; }
+  /** The current game is still in play: not won (its overlay due) or failed. */
+  get playing() { return this.state === 'playing'; }
 
   /** Into a game; its rules show unless `rules` is off (`?intro=0`). */
   entered(id: string, rules = true) { this.current = id; this.level = this.asked; this.asked = 0; this.state = 'playing'; this.epoch++; this.rulesDue = rules; this.close(); }
@@ -82,7 +84,8 @@ export class Arcade {
    * only goes back to play (there is no survey to end then).
    */
   rules() {
-    if (!this.current || this.shown) return;
+    // Not once the game is won or failed: its overlay is up or due.
+    if (!this.current || this.shown || this.state !== 'playing') return;
     const info = gameInfo(this.current);
     if (!info) { this.host.survey(); return; }
     const start = () => this.host.survey();
@@ -188,7 +191,8 @@ export class Arcade {
       this.show({
         title: 'High Scores',
         lines: ['Levels completed so far.'],
-        rows: this.api.scores().map(({ info, levels }) => [info.title, `${levels} ${info.unit ?? 'levels'}`]),
+        // One level, one floor: the unit in the singular.
+        rows: this.api.scores().map(({ info, levels }) => [info.title, `${levels} ${levels === 1 ? (info.unit ?? 'levels').replace(/s$/, '') : info.unit ?? 'levels'}`]),
         buttons: [{ label: 'Close', run: () => {} }],
         cancel: () => {},
       });

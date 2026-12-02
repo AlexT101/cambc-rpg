@@ -34,3 +34,8 @@ export function keyName(k: string): string {
   const printed = /^[a-z]$/.test(k) ? layout?.get(`Key${k.toUpperCase()}`) : undefined;
   return (printed && printed.length === 1 ? printed : k).toUpperCase();
 }
+
+/** Whether each of `keys` (letters) prints on this keyboard as itself, as on a US one; true where the browser can't say. */
+export function printsAsUS(keys: string): boolean {
+  return [...keys].every(k => keyName(k) === k.toUpperCase());
+}

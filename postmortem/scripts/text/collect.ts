@@ -14,7 +14,7 @@ import { MEMENTO as CAVE_MEMENTO } from '../../src/game/rooms/cave';
 import { ROOM as COLISEUM, TROPHY_LINES } from '../../src/game/rooms/coliseum';
 import { ROOMS } from '../../src/game/rooms/index';
 import { CAT_PLAQUE, FISH_PLAQUE } from '../../src/game/rooms/mementos';
-import { LINES as SIGNPOST } from '../../src/game/rooms/signpost';
+import { LINES as SIGNPOST, OTHER_LINES as SIGNPOST_OTHER } from '../../src/game/rooms/signpost';
 import { Drafter } from '../../src/game/table/draft';
 import { loadMap, type StoredMap } from '../../src/game/table/map';
 import PRESET_DATA from '../../src/game/table/presets.json';
@@ -257,6 +257,7 @@ export async function collect(game: AnyGame, opts: { stages: string[] }) {
     rooms,
     bosses,
     signpost: [...SIGNPOST],
+    signpostOther: [...SIGNPOST_OTHER],
     death: { verbs: [...VERBS], monsters: Object.values(MONSTER_NAMES) },
     champions: CHAMPIONS.map(c => ({ name: c.name, abilities: abilitiesFor(c.sprite).map(a => ({ input: a.input, name: a.name })) })),
     teleports: TELEPORTS,

@@ -301,7 +301,10 @@ export class Foliage {
         this.sway(b, time, k, player, view);
         // Back to the GPU once settled: nothing pressing it, its push all but gone (a bush blade's alpha back to 1, as
         // the CPU sway brings it in a few seconds: below 1 by any amount it packs as 254 of 255), nothing shaking it.
-        const settled = (b.inBush ? 1 - 0.6 * b.push === 1 : Math.abs(b.push) < 1e-4) && !b.held && (b.x - player.x) ** 2 + ((b.y - player.y) * 1.4) ** 2 >= REACH * REACH;
+        const far = (b.x - player.x) ** 2 + ((b.y - player.y) * 1.4) ** 2 >= REACH * REACH;
+        // Out of view the sway leaves it be, so its push never settles: unseen and unpressed, it goes back as it is at rest.
+        if (far && !b.held && (b.x < view.x0 || b.x > view.x1 || b.y < view.y0 || b.y > view.y1)) { b.push = 0; if (b.inBush) b.sprite.alpha = 1; }
+        const settled = (b.inBush ? 1 - 0.6 * b.push === 1 : Math.abs(b.push) < 1e-4) && !b.held && far;
         b.held = false;
         if (settled) { this.onCpu.delete(b); this.toGpu(b); }
       }

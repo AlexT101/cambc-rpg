@@ -52,6 +52,8 @@ export interface RoomContext {
   playTime(): number;
   /** The fight's clock, in seconds, which a boss's warnings keep: it stops while play is held (a menu, dialogue, death). */
   fightTime(): number;
+  /** The iris or a beam holds the screen (coming in or going out): the play clock runs on under it. */
+  busy(): boolean;
   /** The level's creatures and props: their sprite, feet in world pixels, how far faded in, facing (±1), and whether it fights. */
   bodies(): { sprite: string; frame: Frame; x: number; y: number; alpha: number; flip: number; fighter: boolean; key: object }[];
   /** Whether one of the player's bodies stands on a tile. */

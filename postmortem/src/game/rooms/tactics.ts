@@ -240,7 +240,8 @@ export function buildTactics(ctx: RoomContext): RoomScene {
   }
 
   const onKey = (e: KeyboardEvent) => {
-    if (!active || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.mg-overlay')) return;
+    // Not under the iris coming in or going out, nor under an overlay (the rules show once the iris has opened).
+    if (!active || ctx.busy() || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.mg-overlay')) return;
     const k = keyOf(e);
     if (k === 'escape') {
       // Escape lets go of an aimed action first; else it asks to leave, as in every game.
@@ -376,6 +377,8 @@ export function buildTactics(ctx: RoomContext): RoomScene {
     },
     minigame: {
       combat: false,
+      // The board plays with its own champions: the player's own is beside the point.
+      canChoose: () => false,
       start() {
         active = true;
         window.addEventListener('keydown', onKey, true);
@@ -415,7 +418,8 @@ export function buildTactics(ctx: RoomContext): RoomScene {
     frame: () => frame,
     update({ dt }) {
       if (active && !engaged) { engaged = true; ctx.engage(true); }
-      // The enemy's turn: an action a beat.
+      // The enemy's turn: an action a beat. An enemy moving first waits out the iris, so its first action comes after the rules.
+      if (playing && ctx.busy()) playing.at = Math.max(playing.at, ctx.playTime() + BEAT);
       if (playing && ctx.playTime() >= playing.at) {
         const a = playing.acts.shift();
         if (a) {

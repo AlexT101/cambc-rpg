@@ -10,7 +10,7 @@ import {
 import { cavePlan, paintCave, paintMouth, rubble, stalagmite } from './rooms/cavern';
 import { catStatue, fishStatue } from './rooms/mementos';
 import { banner, brazier, canopy, flameFrames, pennantFrames, statue, tablet, torch } from './rooms/props';
-import { signpost } from './rooms/signpost';
+import { OTHER_LINES, signpost } from './rooms/signpost';
 import { tome } from './rooms/tome';
 import { brainFrames, gearFrames as vatGearFrames, paintVat } from './rooms/brainvat';
 import { barrel as pitBarrel, CONCRETE, crate as pitCrate, etchedArrow, hatchArt, lantern, paintPit, slateBoard, spotHousing } from './rooms/pit';
@@ -97,6 +97,7 @@ export function auditArt(atlases: Atlases): Piece[] {
   prop('banner', banner(BLUE));
   prop('tablet', tablet('PANTHEON'));
   prop('signpost', signpost(), false);
+  prop('signpost-esc', signpost(OTHER_LINES), false);
   prop('canopy', canopy(127, 20, 58));
   const frames = (name: string, rs: Raster[]) => {
     const imgs = rs.map(r => r.image());
