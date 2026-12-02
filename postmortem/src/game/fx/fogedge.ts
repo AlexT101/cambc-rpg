@@ -156,7 +156,7 @@ function cellPass(host: FxHost, edgeUniforms: UniformGroup) {
   pass.blendMode = 'none';
   const scene = new Container();
   scene.addChild(pass);
-  const blit = host.fog.shader(blitFragment, 'fog-edge', { edgeUniforms, cellUniforms, uCellTex: target.source });
+  const blit = host.fog.shader(blitFragment, 'fog-edge-blit', { edgeUniforms, cellUniforms, uCellTex: target.source });
   return {
     blit,
     draw(x0: number, y0: number, x1: number, y1: number) {

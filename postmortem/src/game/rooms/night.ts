@@ -1,5 +1,8 @@
-import { Container, defaultFilterVert, Filter, GlProgram, Mesh, RenderTexture, Sprite, Texture, type BLEND_MODES, type Renderer } from 'pixi.js';
-import type { Frame } from '../atlas';
+import {
+  Bounds, Container, defaultFilterVert, Filter, GlProgram, Matrix, Mesh, MeshGeometry, RenderTexture, Shader, Sprite, Texture, UniformGroup,
+  type BLEND_MODES, type Renderer,
+} from 'pixi.js';
+import type { Atlases, Frame } from '../atlas';
 import { B } from '../foliage';
 import { bayer, FOOT_OFFSET, footSize, footTexture, glowTexture, pixelTexture, setPixel } from '../fx/pixel';
 import { batchLift } from '../lift';
@@ -48,10 +51,12 @@ export const flicker = (time: number, seed: number) =>
  * A texture's light: its mean colour, weighted by alpha and raised to full brightness, and its chroma (0 for
  * grey). Light in the sprite's own hue, unwhitened, so it tints what it falls on rather than bleaching it.
  */
-const hues = new Map<number, { color: number[]; chroma: number }>();
-function hueOf(t: Texture): { color: number[]; chroma: number } | null {
-  const known = hues.get(t.uid);
-  if (known) return known;
+type Hue = { color: number[]; chroma: number };
+/** By texture, weakly: spells make textures as they're cast, and each goes with its texture. */
+const hues = new WeakMap<Texture, Hue | null>();
+function hueOf(t: Texture): Hue | null {
+  const known = hues.get(t);
+  if (known !== undefined) return known;
   const src = t.source.resource as CanvasImageSource | undefined, f = t.frame;
   let out = { color: [1, 1, 1], chroma: 0 };
   if (src && f.width > 0 && f.height > 0) {
@@ -64,13 +69,21 @@ function hueOf(t: Texture): { color: number[]; chroma: number } | null {
       const d = ctx.getImageData(0, 0, w, h).data;
       let r = 0, g = 0, b = 0, a = 0;
       for (let i = 0; i < d.length; i += 4) { const k = d[i + 3]; r += d[i] * k; g += d[i + 1] * k; b += d[i + 2] * k; a += k; }
-      // A canvas not painted yet (a beam before its first draw): ask again later.
-      if (!a) return null;
+      // A canvas not painted yet (a beam before its first draw): no light until its owner next paints it, rather than
+      // read again every frame it shows clear.
+      if (!a) {
+        hues.set(t, null);
+        // Painted again (or resized, which a repaint can do, instead of 'update'): read afresh.
+        const again = () => { hues.delete(t); t.source.off('update', again); t.source.off('resize', again); };
+        t.source.on('update', again);
+        t.source.on('resize', again);
+        return null;
+      }
       const m = Math.max(r, g, b, 1), n = Math.min(r, g, b);
       out = { color: [r / m, g / m, b / m], chroma: (m - n) / m };
     } catch { /* an unreadable source lights white */ }
   }
-  hues.set(t.uid, out);
+  hues.set(t, out);
   return out;
 }
 
@@ -107,6 +120,40 @@ void main(void) {
 }`;
 
 /**
+ * A fighter's patch in the finer light map (`lightFightersAtFeet`): its body's silhouette, on the body's own mesh,
+ * filled with the one texel of the light before the shadows (`lit`) under its feet, `uFeet`. Read on the GPU, as the
+ * lamps, the spells and the sun put it there this frame: none of them is on the CPU.
+ */
+const patchVertex = `in vec2 aPosition;
+in vec2 aUV;
+out vec2 vUV;
+out vec4 vColor;
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform vec4 uWorldColorAlpha;
+uniform mat3 uTransformMatrix;
+uniform vec4 uColor;
+
+void main(void) {
+  vUV = aUV;
+  vColor = uColor * uWorldColorAlpha;
+  gl_Position = vec4((uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+}`;
+const patchFragment = `in vec2 vUV;
+in vec4 vColor;
+out vec4 finalColor;
+uniform sampler2D uSilhouette;
+uniform sampler2D uLight;
+uniform vec2 uFeet;
+
+void main(void) {
+  vec4 l = texture(uLight, uFeet);
+  // As the overlay multiplies it in: what the texel doesn't cover lets the room through.
+  finalColor = vec4(l.rgb + (1.0 - l.a), 1.0) * texture(uSilhouette, vUV).a * vColor;
+}`;
+let patchProgram: GlProgram | null = null;
+
+/**
  * A fire for the light map: where its light comes from on the ground (world pixels), how bright it is now, and its
  * flicker (round 1), which stretches the shadows it throws as the flame sinks and shrinks them as it leaps.
  */
@@ -118,6 +165,52 @@ export interface FireLight { gx: number; gy: number; power: number; flick: numbe
 export interface LitBody { frame: Frame; x: number; y: number; alpha: number; flip: number; fighter: boolean; key?: object }
 
 export interface Lamp { pool: Sprite; core: Sprite | null }
+
+/** A frame's light in a room (`RoomLight.frame`): what throws the shadows, and how strongly the baked light shows. */
+export interface LightFrame {
+  /** The bodies in the light, which cast shadows and are lit at their feet: the room's fighters if not given. */
+  bodies?: LitBody[];
+  /** What throws the fighters' shadows. */
+  fires: readonly FireLight[];
+  /** How strongly the baked wash shows: 1 if not given. */
+  wash?: number;
+  /** The share of light falling on a point (world pixels) from straight above, in the fires' units: none if not given. */
+  overhead?: (x: number, y: number) => number;
+}
+
+/** A dark room's light, as the room asks for it (`RoomContext.light`). */
+export interface RoomLight {
+  /** The room's stone in greys, the share of the ambient each pixel gets, clear where there is none. */
+  ambient: HTMLCanvasElement;
+  /** The fires' light baked over the ground, added as it is. */
+  wash: HTMLCanvasElement | null;
+  /** World pixels an art pixel. */
+  px: number;
+  /** The ambient's colour at full share: a cool slate if not given. */
+  color?: readonly number[];
+  /**
+   * How a fighter's body is lit. 'feet' (the default): all over as the floor at its feet (`lightFightersAtFeet`), for a
+   * room painted as solids from the front, where the light map behind a body is a bench's or a machine's face.
+   * 'map': by the light map under each of its pixels, as the room around it is.
+   */
+  fighters?: 'feet' | 'map';
+  /** Dark from the start (the default), or by day until the room calls `set`. */
+  dark?: boolean;
+  /**
+   * This frame's light, asked for after the room's update, once everything in the room stands where it's drawn, just
+   * before the light map is drawn; null draws none this frame (the cave with its lights out).
+   */
+  frame(): LightFrame | null;
+}
+
+/**
+ * A fighter's patch in the finer light map: its silhouette's mesh in a container placed as its body is, the shader
+ * that fills it, kept across its frames, and `feet`, the texel it reads (its uniform), once it has stood on the floor.
+ */
+interface Patch { patch: Container; mesh: Mesh<MeshGeometry, Shader> | null; part: Sprite | Mesh; frame: Frame; shader: Shader; feet: Float32Array; placed: boolean }
+
+const CLEAR = [0, 0, 0, 0], WHITE = [1, 1, 1, 1];
+const noOverhead = () => 0;
 
 export class Night {
   /** Multiplied over the room: add between its sprites and its health bars. */
@@ -131,21 +224,38 @@ export class Night {
   readonly lift: Filter;
   private readonly rt: RenderTexture;
   private readonly lights = new Container();
+  /** The light before any shadow falls: the ambient over the stone, the fires' wash and the lamps' pools. */
+  private readonly lit = new Container();
   private readonly wash: Sprite | null = null;
   private readonly lamps = new Container();
   private readonly shades = new Container();
   /** What lights itself (the room's glass, the lamps' cores), over the shadows: nothing a body casts dims a light. */
   private readonly glass = new Container();
+  /**
+   * Light on the faces the room stands up (`face`): under the shadows as a lamp's pool, but not the floor's light, so a
+   * body lit at its feet (`lightFightersAtFeet`) doesn't take a canvas's glow for the floor's.
+   */
+  private readonly faces = new Container();
   private readonly cores = new Container();
   /**
-   * The fighters lit at their feet (`lightFightersAtFeet`): the light map again, finer, their bodies over it, and
-   * whatever stands in front of a body (`erasers`, by the sprite or mesh each mirrors) cut out of its patch.
+   * The fighters lit at their feet (`lightFightersAtFeet`): the light before the shadows (`lit`), read at the feet;
+   * the light map again, finer, their bodies over it; and whatever stands in front of a body (`erasers`, by the sprite
+   * or mesh each mirrors, with the layer it was found in) cut out of its patch.
    */
   private fine: {
-    rt: RenderTexture; scene: Container; bodies: Map<object, { patch: Container; part: Sprite | Mesh; frame: Frame; light?: number }>;
-    erasers: Map<Sprite | Mesh, Sprite | Mesh>;
+    lit: RenderTexture; rt: RenderTexture; scene: Container; bodies: Map<Container, Patch>;
+    erasers: Map<Sprite | Mesh, { e: Sprite | Mesh; layer: Container }>;
   } | null = null;
   private silhouettes = new Map<Frame, Texture>();
+  /** A sprite body's silhouette as a quad, its own size, for its patch's mesh. */
+  private quads = new Map<Texture, MeshGeometry>();
+  /** Each frame's scratch, so the patches and erasers allocate nothing per body or piece. */
+  private readonly live = new Set<Container>();
+  private readonly used = new Set<Sprite | Mesh>();
+  private readonly bodyBounds = new Bounds();
+  private readonly pieceBounds = new Bounds();
+  private readonly toLayer = new Matrix();
+  private readonly pieceMatrix = new Matrix();
   private readonly dynamic = new Container();
   private pool: Sprite[] = [];
   private pooled = 0;
@@ -161,22 +271,30 @@ export class Night {
   private readonly washData: Uint8ClampedArray | null = null;
   private readonly w: number;
   private readonly h: number;
+  private readonly frame: () => LightFrame | null;
+  private readonly fighters: () => LitBody[];
   /** 0 by day, 1 at full night; `p` runs linearly toward `target`, the level eases. */
   level = 0;
   private p = 0;
   private target = 0;
   private delay = 0;
 
+  private readonly px: number;
+  private readonly ambientColor: readonly number[];
+
   /**
-   * `ambient`: the room's stone in greys, the share of the ambient each pixel gets, clear where there is none;
-   * `wash`: the fires' light baked over the ground, added as it is; `px` world pixels an art pixel; `matter`: texture sources whose sprites in `effects` are lit, not lights
-   * (smoke, rubble, dash afterimages), the effects atlas only when the sprite is grey; `ambientColor` the ambient's
-   * colour at full share.
+   * Built by `lightRoom`. `matter`: texture sources whose sprites in `effects` are lit, not lights (smoke, rubble, dash
+   * afterimages), the effects atlas only when the sprite is grey; `fighters` the room's, for a frame that names none.
    */
-  constructor(
-    private renderer: Renderer, ambient: HTMLCanvasElement, wash: HTMLCanvasElement | null, private px: number,
-    private matter: { always: unknown; grey: unknown }, private ambientColor = AMBIENT,
+  private constructor(
+    private renderer: Renderer, spec: RoomLight, private matter: { always: unknown; grey: unknown }, fighters: () => LitBody[],
   ) {
+    const { ambient, wash } = spec;
+    this.px = spec.px;
+    this.ambientColor = spec.color ?? AMBIENT;
+    this.frame = spec.frame;
+    this.fighters = fighters;
+    const ambientColor = this.ambientColor, px = this.px;
     const w = (this.w = ambient.width), h = (this.h = ambient.height);
     this.rt = RenderTexture.create({ width: w, height: h, scaleMode: 'nearest' });
     this.overlay = new Sprite(this.rt);
@@ -188,17 +306,18 @@ export class Night {
     const stone = new Sprite(tex);
     stone.tint = rgb(ambientColor[0], ambientColor[1], ambientColor[2]);
     this.ambientData = ambient.getContext('2d')!.getImageData(0, 0, w, h).data;
-    this.lights.addChild(stone);
+    this.lit.addChild(stone);
     if (wash) {
       const t = Texture.from(wash);
       t.source.scaleMode = 'nearest';
       this.wash = new Sprite(t);
       this.wash.blendMode = 'add';
       this.washData = wash.getContext('2d')!.getImageData(0, 0, w, h).data;
-      this.lights.addChild(this.wash);
+      this.lit.addChild(this.wash);
     }
     this.shades.sortableChildren = false;
-    this.lights.addChild(this.lamps, this.shades, this.glass, this.cores, this.dynamic);
+    this.lit.addChild(this.lamps);
+    this.lights.addChild(this.lit, this.faces, this.shades, this.glass, this.cores, this.dynamic);
     this.effects.sortableChildren = true;
     this.lift = new Filter({
       glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment: liftFragment, name: 'night-lift' }),
@@ -232,9 +351,18 @@ export class Night {
    * in front of a solid (the arcade's machines and desk) isn't shaded as the solid's face behind it. The light map is
    * one texel an art pixel, coarser than a character's pixels, so the bodies go over a copy of it FINE times finer
    * (still on the art grid, as nearest-scaled), each as its own mesh with its breath, so the edge falls on the body's.
+   *
+   * The floor's light is read where the light map holds it, on the GPU, but before the shadows: under the feet lie the
+   * body's own footing and the root of its cast shadow, which would dim it all over. So here the light before them
+   * (`lit`) is rendered on its own first, and the light map is that under the shadows; the spells' light goes in with
+   * the lamps', under the shadows too, so a body standing in a spell's glow takes its hue.
    */
-  lightFightersAtFeet() {
+  private lightFightersAtFeet() {
     if (this.fine) return;
+    const lit = RenderTexture.create({ width: this.w, height: this.h, scaleMode: 'nearest' });
+    this.lights.removeChild(this.lit);
+    this.lit.addChild(this.dynamic);
+    this.lights.addChildAt(new Sprite(lit), 0);
     const rt = RenderTexture.create({ width: this.w, height: this.h, resolution: FINE, scaleMode: 'nearest' });
     // Drawn into a clear target by depth: each body's patch at its body's zIndex, then whatever stands in front of it
     // in the room erasing it there (`erase`), so a body behind the garage's engine or the lab's table doesn't light
@@ -246,7 +374,19 @@ export class Night {
     base.zIndex = Infinity;
     scene.addChild(base);
     this.overlay.texture = rt;
-    this.fine = { rt, scene, bodies: new Map(), erasers: new Map() };
+    this.fine = { lit, rt, scene, bodies: new Map(), erasers: new Map() };
+    patchProgram ??= GlProgram.from({ vertex: patchVertex, fragment: patchFragment, name: 'night-patch', preferredFragmentPrecision: 'highp' });
+  }
+
+  /** A sprite body's silhouette as a mesh's quad: the sprite's own, at its corner. */
+  private quad(sil: Texture): MeshGeometry {
+    let g = this.quads.get(sil);
+    if (!g) {
+      const w = sil.width, h = sil.height;
+      g = new MeshGeometry({ positions: new Float32Array([0, 0, w, 0, w, h, 0, h]), uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) });
+      this.quads.set(sil, g);
+    }
+    return g;
   }
 
   /** A frame in white, its own size: a body's silhouette, on the body's own mesh. */
@@ -268,7 +408,8 @@ export class Night {
 
   /** Each fighter's body over the finer light map, in the light at its feet, where its sprite is now. */
   private lightBodies(bodies: LitBody[]) {
-    const fine = this.fine!, live = new Set<object>();
+    const fine = this.fine!, live = this.live;
+    live.clear();
     for (const b of bodies) {
       const body = b.key;
       if (!b.fighter || !(body instanceof Container) || !body.children[0]) continue;
@@ -276,29 +417,46 @@ export class Night {
       const part = body.children[0] as Sprite | Mesh;
       let p = fine.bodies.get(body);
       if (!p || p.frame !== b.frame || p.part !== part) {
-        p?.patch.destroy({ children: true });
-        const sil = this.silhouette(b.frame), patch = new Container();
+        const sil = this.silhouette(b.frame);
+        if (!p) {
+          const feet = new UniformGroup({ uFeet: { value: new Float32Array(2), type: 'vec2<f32>' } });
+          const shader = new Shader({ glProgram: patchProgram!, resources: { uSilhouette: sil.source, uLight: fine.lit.source, patchUniforms: feet } });
+          const patch = new Container();
+          fine.scene.addChild(patch);
+          fine.bodies.set(body, (p = { patch, mesh: null, part, frame: b.frame, shader, feet: feet.uniforms.uFeet as Float32Array, placed: false }));
+        }
+        p.frame = b.frame; p.part = part;
+        p.shader.resources.uSilhouette = sil.source;
         // The mesh's own geometry, shared: the silhouette breathes with the body.
-        const copy = part instanceof Mesh ? new Mesh({ geometry: part.geometry, texture: sil }) : new Sprite(sil);
-        patch.addChild(copy);
-        fine.scene.addChild(patch);
-        fine.bodies.set(body, (p = { patch, part, frame: b.frame }));
+        const geometry = part instanceof Mesh ? part.geometry : this.quad(sil);
+        if (p.mesh?.geometry !== geometry) {
+          p.mesh?.destroy();
+          p.patch.addChild((p.mesh = new Mesh({ geometry, shader: p.shader })));
+        }
       }
-      const { patch } = p, copy = patch.children[0] as Sprite | Mesh;
-      copy.position.copyFrom(part.position);
+      const { patch, mesh } = p;
+      mesh!.position.copyFrom(part.position);
       patch.position.set(body.position.x / this.px, body.position.y / this.px);
       patch.scale.set(body.scale.x / this.px, body.scale.y / this.px);
       patch.rotation = body.rotation;
       patch.visible = body.visible && b.alpha > 0;
       patch.alpha = b.alpha;
       patch.zIndex = body.zIndex;
-      // Feet off the lit floor (out through a door, over nothing the room paints) keep the last floor's light, or
-      // the whole body would go as dark as the nothing under them.
-      const l = this.lightAt(b.x, b.y), dark = ((l >> 16) & 255) + ((l >> 8) & 255) + (l & 255) < 12;
-      if (!dark || p.light === undefined) p.light = l;
-      copy.tint = p.light;
+      // Feet off the lit floor (out through a door, over nothing the room paints) keep reading the last floor's texel,
+      // or the whole body would go as dark as the nothing under them. The floor is told from the nothing by what the
+      // room paints there, its ambient and wash, which the CPU holds; the light read is all the light map's.
+      const i = this.col(b.x), j = this.row(b.y), l = this.texelLight(i, j);
+      if (!p.placed || ((l >> 16) & 255) + ((l >> 8) & 255) + (l & 255) >= 12) {
+        p.feet[0] = (i + 0.5) / this.w; p.feet[1] = (j + 0.5) / this.h;
+        p.placed = true;
+      }
     }
-    for (const [body, p] of fine.bodies) if (!live.has(body)) { p.patch.destroy({ children: true }); fine.bodies.delete(body); }
+    for (const [body, p] of fine.bodies) {
+      if (live.has(body)) continue;
+      p.patch.destroy({ children: true });
+      p.shader.destroy();
+      fine.bodies.delete(body);
+    }
     this.eraseInFront();
   }
 
@@ -307,56 +465,72 @@ export class Night {
    * sibling of the body in its sorted layer with a higher zIndex, its pieces placed as they are relative to the layer.
    */
   private eraseInFront() {
-    const fine = this.fine!, used = new Set<Sprite | Mesh>();
+    const fine = this.fine!, used = this.used, bb = this.bodyBounds;
+    used.clear();
     for (const [body, p] of fine.bodies) {
-      const layer = (body as Container).parent;
+      const layer = body.parent;
       if (!layer || !p.patch.visible) continue;
-      const bb = (body as Container).getBounds(), z = (body as Container).zIndex;
+      body.getBounds(false, bb);
+      const z = body.zIndex;
       // Transforms as they stand this frame (`worldTransform` is last frame's until the room is drawn).
-      const toLayer = layer.getGlobalTransform(undefined, false).invert();
-      let z0 = 0;
-      const visit = (c: Container) => {
-        if (!c.visible || c.alpha <= 0 || !c.renderable) return;
-        if ((c instanceof Sprite || c instanceof Mesh) && c.blendMode !== 'add') {
-          const cb = c.getBounds();
-          if (cb.maxX <= bb.minX || cb.minX >= bb.maxX || cb.maxY <= bb.minY || cb.minY >= bb.maxY) return;
-          let e = fine.erasers.get(c);
-          if (!e || (c instanceof Mesh && (e as Mesh).geometry !== c.geometry)) {
-            e?.destroy();
-            e = c instanceof Mesh ? new Mesh({ geometry: c.geometry, texture: c.texture }) : new Sprite(c.texture);
-            e.blendMode = 'erase';
-            fine.scene.addChild(e);
-            fine.erasers.set(c, e);
-          }
-          if (e.texture !== c.texture) e.texture = c.texture;
-          if (e instanceof Sprite && c instanceof Sprite) e.anchor.copyFrom(c.anchor);
-          // The piece relative to the layer, in the finer map's units (the layer's pixels over `px`).
-          const m = toLayer.clone().append(c.getGlobalTransform(undefined, false));
-          m.a /= this.px; m.b /= this.px; m.c /= this.px; m.d /= this.px; m.tx /= this.px; m.ty /= this.px;
-          e.setFromMatrix(m);
-          e.zIndex = z0;
-          let alpha = 1;
-          for (let q: Container | null = c; q && q !== layer; q = q.parent) alpha *= q.alpha;
-          e.alpha = alpha;
-          e.visible = true;
-          used.add(c);
-          return;
-        }
-        for (const k of c.children) visit(k);
-      };
+      layer.getGlobalTransform(this.toLayer, false).invert();
       for (const c of layer.children) {
-        if (c === body || fine.bodies.has(c) || c.zIndex <= z) continue;
-        const cb = c.getBounds();
-        if (cb.maxX <= bb.minX || cb.minX >= bb.maxX || cb.maxY <= bb.minY || cb.minY >= bb.maxY) continue;
-        z0 = c.zIndex;
-        visit(c);
+        if (c === body || fine.bodies.has(c) || c.zIndex <= z || !this.overBody(c)) continue;
+        this.mirror(c, layer, c.zIndex);
       }
     }
-    for (const [c, e] of fine.erasers) {
-      // Gone from the room (destroyed, or taken out and maybe kept for later): made again if it comes back.
-      if (c.destroyed || !c.parent) { e.destroy(); fine.erasers.delete(c); continue; }
-      if (!used.has(c)) e.visible = false;
+    for (const [c, r] of fine.erasers) {
+      if (used.has(c)) continue;
+      // Gone from the room (destroyed, or taken out of the layer, maybe kept for later): made again if it comes back.
+      if (c.destroyed || !within(c, r.layer)) { r.e.destroy(); fine.erasers.delete(c); continue; }
+      r.e.visible = false;
     }
+  }
+
+  /** Whether a piece's bounds, as it stands this frame, cross the body's (`bodyBounds`). */
+  private overBody(c: Container) {
+    const cb = c.getBounds(false, this.pieceBounds), bb = this.bodyBounds;
+    return !(cb.maxX <= bb.minX || cb.minX >= bb.maxX || cb.maxY <= bb.minY || cb.minY >= bb.maxY);
+  }
+
+  /** The sprites and meshes of `c` over the body, each mirrored by its eraser at `z` (`eraseInFront`). */
+  private mirror(c: Container, layer: Container, z: number) {
+    if (!c.visible || c.alpha <= 0 || !c.renderable) return;
+    if (!((c instanceof Sprite || c instanceof Mesh) && c.blendMode !== 'add')) {
+      for (const k of c.children) this.mirror(k, layer, z);
+      return;
+    }
+    if (!this.overBody(c)) return;
+    const fine = this.fine!;
+    let r = fine.erasers.get(c), e = r?.e;
+    if (!r || !e || (c instanceof Mesh && (e as Mesh).geometry !== c.geometry)) {
+      e?.destroy();
+      e = c instanceof Mesh ? new Mesh({ geometry: c.geometry, texture: c.texture }) : new Sprite(c.texture);
+      e.blendMode = 'erase';
+      fine.scene.addChild(e);
+      fine.erasers.set(c, (r = { e, layer }));
+    }
+    r.layer = layer;
+    if (e.texture !== c.texture) e.texture = c.texture;
+    if (e instanceof Sprite && c instanceof Sprite) e.anchor.copyFrom(c.anchor);
+    // The piece relative to the layer, in the finer map's units (the layer's pixels over `px`).
+    const m = this.pieceMatrix.appendFrom(c.getGlobalTransform(this.pieceMatrix, false), this.toLayer);
+    m.a /= this.px; m.b /= this.px; m.c /= this.px; m.d /= this.px; m.tx /= this.px; m.ty /= this.px;
+    e.setFromMatrix(m);
+    e.zIndex = z;
+    let alpha = 1;
+    for (let q: Container | null = c; q && q !== layer; q = q.parent) alpha *= q.alpha;
+    e.alpha = alpha;
+    e.visible = true;
+    this.used.add(c);
+  }
+
+  /** Light a face the room stands up gives itself (a lit sign, a canvas): added, as a lamp's pool, placed by its owner. */
+  face(texture: Texture): Sprite {
+    const s = new Sprite(texture);
+    s.blendMode = 'add';
+    this.faces.addChild(s);
+    return s;
   }
 
   /** A fire's pool (from `fireTexture`), and its flame's own shape lit over the dark: its owner places both. */
@@ -378,7 +552,15 @@ export class Night {
 
   /** The light the ambient and the fires' wash give a point (world pixels), as a tint: for matter drawn over the dark. */
   lightAt(x: number, y: number): number {
-    const i = Math.max(0, Math.min(this.w - 1, Math.round(x / this.px))), j = Math.max(0, Math.min(this.h - 1, Math.round(y / this.px)));
+    return this.texelLight(this.col(x), this.row(y));
+  }
+
+  /** The light map's column and row holding a point (world pixels): texel i covers [i, i + 1) art pixels. */
+  private col(x: number) { return Math.max(0, Math.min(this.w - 1, Math.floor(x / this.px))); }
+  private row(y: number) { return Math.max(0, Math.min(this.h - 1, Math.floor(y / this.px))); }
+
+  /** `lightAt`, by texel. */
+  private texelLight(i: number, j: number): number {
     const k = (j * this.w + i) * 4, a = this.ambientData[k + 3] / 255, s = this.ambientData[k] / 255;
     // Each channel as `1 - a + a * s * ambient + wash`, per channel rather than mapped: run per matter sprite and fighter
     // a frame, it allocates nothing.
@@ -496,8 +678,23 @@ export class Night {
     f.alpha = FOOTING * b.alpha;
   }
 
-  /** `overhead`: the share of light falling on a point (world pixels) from straight above, in the fires' units. */
-  update(dt: number, bodies: LitBody[], fires: FireLight[], washPower: number, overhead: (x: number, y: number) => number = () => 0) {
+  /**
+   * A dark room's light (`RoomContext.light`): its overlay and spells' layer added to `over` (the overlay first; the
+   * room adds what goes over them after, or between them before `effects`), dark from the start unless `spec` says
+   * otherwise, its fighters lit at their feet unless it says 'map'. Its game steps it each frame: `fade` before the
+   * room's update, `draw` after.
+   */
+  static lightRoom(renderer: Renderer, atlases: Atlases, over: Container, fighters: () => LitBody[], spec: RoomLight): Night {
+    const matter = { always: atlases.sprite('characters', 'prism', 0).texture.source, grey: atlases.sprite('effects', 'smoke', 0).texture.source };
+    const night = new Night(renderer, spec, matter, fighters);
+    if (spec.dark ?? true) night.set(true, true);
+    if ((spec.fighters ?? 'feet') === 'feet') night.lightFightersAtFeet();
+    over.addChild(night.overlay, night.effects);
+    return night;
+  }
+
+  /** Night falls or lifts by `dt`: before the room's update, which may read `level`. */
+  fade(dt: number) {
     if (this.delay > 0) this.delay -= dt;
     else {
       const rate = dt / (this.target > this.p ? FALL : LIFT);
@@ -505,6 +702,19 @@ export class Night {
     }
     this.level = smooth(this.p);
     (this.lift.resources.liftUniforms as { uniforms: { uLift: number } }).uniforms.uLift = LIFT_FIGHTERS * this.level;
+  }
+
+  /**
+   * The light map for this frame, from the room's `frame`: after the room's update, so the lamps, the pieces and the
+   * bodies stand where they're drawn this frame.
+   */
+  draw(dt: number) {
+    // Asked for first, whatever the light shows: the room may draw what goes with it there (the workshop's shafts).
+    const frame = this.frame();
+    if (!frame) return;
+    // Again, in case the room set the night at once in its update.
+    (this.lift.resources.liftUniforms as { uniforms: { uLift: number } }).uniforms.uLift = LIFT_FIGHTERS * this.level;
+    const bodies = frame.bodies ?? this.fighters(), fires = frame.fires, washPower = frame.wash ?? 1, overhead = frame.overhead ?? noOverhead;
     this.overlay.visible = this.level > 0.001;
     if (!this.overlay.visible) return;
     this.overlay.alpha = this.level;
@@ -573,7 +783,10 @@ export class Night {
     }
     for (let i = this.pooled; i < this.pool.length; i++) this.pool[i].visible = false;
 
-    this.renderer.render({ container: this.lights, target: this.rt, clear: true, clearColor: [1, 1, 1, 1] });
+    // At-feet rooms: the light before the shadows first, then the light map, copied exactly into a clear target from
+    // it, under the shadows. The patches read it this frame, in the finer map's pass after both.
+    if (this.fine) this.renderer.render({ container: this.lit, target: this.fine.lit, clear: true, clearColor: WHITE });
+    this.renderer.render({ container: this.lights, target: this.rt, clear: true, clearColor: this.fine ? CLEAR : WHITE });
     if (this.fine) {
       this.lightBodies(bodies);
       registerDstOver(this.renderer);
@@ -592,6 +805,12 @@ function registerDstOver(renderer: Renderer) {
   const state = (renderer as unknown as { state?: { blendModesMap?: Record<string, number[]> } }).state;
   const gl = (renderer as unknown as { gl?: WebGLRenderingContext }).gl;
   if (gl && state?.blendModesMap && !state.blendModesMap[DST_OVER]) state.blendModesMap[DST_OVER] = [gl.ONE_MINUS_DST_ALPHA, gl.ONE];
+}
+
+/** Whether `c` is drawn under `layer`: no ancestor of it detached from the room. */
+function within(c: Container, layer: Container) {
+  for (let q = c.parent; q; q = q.parent) if (q === layer) return true;
+  return false;
 }
 
 const ch = (c: number, s: number) => (c >> s) & 255;

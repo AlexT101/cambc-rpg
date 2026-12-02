@@ -8,7 +8,7 @@ import { BLUE, DARK } from './amphitheatre';
 import { GREEN } from './apparatus';
 import { CH, CHROME, CLOCK, CW, H, NORTH, P, paintGarage, PHOSPHOR, RED, W } from './garage';
 import { heads } from './garage-heads';
-import { bake, surfaces, type Light, type Placed } from './garage-light';
+import { bake, roomSurfaces, SOLIDS, surfaces, type Light, type Placed } from './light-bake';
 import {
   bin, BLACK, boxes, broom, can, crane, drum, ENGINE, engine, fridge, headphones, jerrycan, keyboard, logbook, microphone, monitor, mug,
   fixture, officeChair, pendant, pizzaBox, PULLEYS, RACK, radio, RADIO_DESK, radioDesk, serverRack, TERM_DESK,
@@ -16,7 +16,7 @@ import {
 } from './garage-props';
 import { garageHouse } from './garagehouse';
 import type { RoomContext, RoomScene } from './index';
-import { fireTexture, Night, type FireLight } from './night';
+import { fireTexture, type FireLight } from './night';
 import { packTextures } from '../sheet';
 import { sound } from '../../audio/sound';
 import { flatPiece, type Piece } from './studio-props';
@@ -28,7 +28,7 @@ import { flatPiece, type Piece } from './studio-props';
  * (one for each of us) and the server cabinet in the corner they're all cabled to (our EC2 box). In the middle, under
  * the strongest lamp, the engine on its stand (our fast runner), a shop crane over it. Each piece reads with E from the
  * tile in front of it. Always night: a buzzing pendant over the engine, a dimmer one over the terminals, the screens'
- * green, the radio's dial and the rack's lamps; a moth turns round the lamp. The room's light is `garage-light.ts`'s.
+ * green, the radio's dial and the rack's lamps; a moth turns round the lamp. The room's light is baked by `light-bake.ts`.
  */
 
 /** World pixels an art pixel. */
@@ -323,17 +323,16 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
     // Night through the door: faint and cool on the floor before it.
     { x: 212, gy: CH + 6, z: 400, power: 0.38, half: 40, reach: 110, color: NIGHT_SKY },
   ];
-  const surf = surfaces(room, placed), baked = bake(surf, lights);
-  const night = new Night(
-    ctx.renderer, baked.ambient, baked.wash, PX,
-    { always: atlases.sprite('characters', 'prism', 0).texture.source, grey: atlases.sprite('effects', 'smoke', 0).texture.source }, AMBIENT,
-  );
-  night.set(true, true);
-  // The player walks right up to the workbench, the desks and the cabinet: lit as the floor it stands on, not as their faces behind it.
-  night.lightFightersAtFeet();
-  // Its own render group: dust comes and goes in it, rebuilding only its draw order, not the room's.
+  const surf = surfaces(roomSurfaces(CW, CH, room), placed, SOLIDS), baked = bake(surf, lights, SOLIDS);
+  // The player's shadow runs from the lamps, as `update` leaves them each frame.
+  const lampLight: FireLight[] = [], lightFrame = { fires: lampLight };
+  // Lit at their feet: the player walks right up to the workbench, the desks and the cabinet, and is lit as the floor
+  // it stands on, not as their faces behind it.
+  const night = ctx.light({ ambient: baked.ambient, wash: baked.wash, px: PX, color: AMBIENT, frame: () => lightFrame });
+  // Its own render group: dust comes and goes in it, rebuilding only its draw order, not the room's. Over the dark,
+  // under the spells.
   const air = new Container({ isRenderGroup: true });
-  over.addChild(night.overlay, air, night.effects);
+  over.addChildAt(air, over.getChildIndex(night.effects));
 
   // The pendants: a cord from out of sight, the shade, the bulb lit over the dark, a pool that hums.
   const lampArt = pendant(), lampTex = lampArt.r.texture();
@@ -622,9 +621,6 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
       margin: 2 * B,
       bounds: { x0: 0, y0: 0, x1: W * B, y1: H * B },
     },
-    effectLayer: () => night.effects,
-    fighterFilter: () => night.lift,
-    darkness: () => night.level,
     use(e: Entity) {
       // A terminal wakes as it's read.
       const k = TEAM.findIndex((_, i) => e.sprite === `terminal-${i}`);
@@ -640,7 +636,7 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
       const run = time - runAt, running = run < RUN, rev = running ? smooth(run / 0.5) * (1 - smooth((run - RUN + 0.6) / 0.6)) : 0;
 
       // The pendants hum: a small fast flicker, never still; the one over the desks stutters now and then.
-      const sources: FireLight[] = [];
+      lampLight.length = 0;
       for (const lp of lamps) {
         let f = 0.96 + 0.04 * valueNoise(time * 23, lp.seed, 55) - (running && lp === KEY ? 0.05 * Math.max(0, Math.sin(run * 40)) * rev : 0);
         if (lp.l.stutter) {
@@ -650,7 +646,7 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
         lp.k += (f - lp.k) * Math.min(1, dt * 30);
         lp.lamp.pool.alpha = (lp === KEY ? 0.34 : 0.26) * lp.k;
         lp.lamp.core!.alpha = 0.6 + 0.4 * lp.k;
-        sources.push({ gx: lp.l.x * PX, gy: lp.l.gy * PX, power: lp.l.power * lp.k, flick: lp.k });
+        lampLight.push({ gx: lp.l.x * PX, gy: lp.l.gy * PX, power: lp.l.power * lp.k, flick: lp.k });
       }
       cone.alpha = 0.16 * KEY.k;
       // The fixtures over the heads: steady, the faintest hum.
@@ -763,10 +759,6 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
       const rp = time - rippleAt;
       ripple.alpha = rp < 0.5 ? 0.8 * (1 - rp / 0.5) : 0;
       ripple.position.set(SUMP.x * PX, SUMP.y1 * PX);
-
-      // The player's shadow runs from the lamps.
-      const bodies = ctx.fighters();
-      night.update(dt, bodies, sources, 1);
     },
   };
   let turn = 0, lastTurn = -1, nextPuff = 0, rippleAt = -1e9;

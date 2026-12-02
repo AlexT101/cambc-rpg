@@ -12,7 +12,7 @@ import {
 import { BRONZE, DARK, GOLD } from './amphitheatre';
 import type { RoomContext, RoomScene } from './index';
 import { CW, CH, H, P, paintLab, W, type LabArt } from './laboratory';
-import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type LitBody } from './night';
+import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker } from './night';
 import { labHouse } from './labhouse';
 import { middle, placeX } from './props';
 import { packTextures } from '../sheet';
@@ -293,15 +293,14 @@ export function buildLab(ctx: RoomContext): RoomScene {
   lights.push({ x: CW / 2, gy: CH + 8, z: 400, power: 0.7, half: 40, reach: 110, color: DAY });
   for (const v of room.vials) lights.push({ x: v.x, gy: v.gy + 3, z: v.z, power: 0.3, half: 9, reach: 30, color: v.color });
   const wash = bakeWash(room, lights);
-  const night = new Night(
-    ctx.renderer, ambientCanvas(room), wash, PX,
-    { always: atlases.sprite('characters', 'prism', 0).texture.source, grey: atlases.sprite('effects', 'smoke', 0).texture.source }, AMBIENT,
-  );
-  night.set(true, true);
-  // The player walks right up to the machine, the benches and the shelves: lit as the floor it stands on, not as their faces behind it.
-  night.lightFightersAtFeet();
+  // Lit at their feet: the player walks right up to the machine, the benches and the shelves, and is lit as the floor
+  // it stands on, not as their faces behind it. The fighters' shadows run from the lamps.
+  const night = ctx.light({
+    ambient: ambientCanvas(room), wash, px: PX, color: AMBIENT,
+    frame: () => ({ fires: lamps.map(l => ({ gx: l.l.x * PX, gy: l.l.gy * PX, power: l.k * 0.8, flick: l.k })) }),
+  });
   const glowLayer = new Container({ isRenderGroup: true });
-  over.addChild(night.overlay, night.effects, glowLayer);
+  over.addChild(glowLayer);
 
   // The lamps: a cable from out of sight above to a tin shade, the bulb lit over the dark, a flickering pool.
   const lampArt = hangingLamp(), lampTex = lampArt.r.texture();
@@ -498,9 +497,6 @@ export function buildLab(ctx: RoomContext): RoomScene {
       margin: 2 * B,
       bounds: { x0: 0, y0: 0, x1: W * B, y1: H * B },
     },
-    effectLayer: () => night.effects,
-    fighterFilter: () => night.lift,
-    darkness: () => night.level,
     use(e: Entity) {
       if (e.sprite !== 'apparatus') return false;
       if (!run) start();
@@ -762,11 +758,6 @@ export function buildLab(ctx: RoomContext): RoomScene {
         p.s.scale.set((B / 40) * (p.size + t * p.grow));
         p.s.alpha = p.alpha * (1 - smooth(t)) * smooth(t / 0.15);
       }
-
-      // The fighters' shadows run from the lamps.
-      const bodies: LitBody[] = ctx.fighters();
-      const sources: FireLight[] = lamps.map(l => ({ gx: l.l.x * PX, gy: l.l.gy * PX, power: l.k * 0.8, flick: l.k }));
-      night.update(dt, bodies, sources, 1);
 
       // Show the result once the run's done, and the screen is free for it.
       if (run && !run.shown && u >= RUN) run.shown = ctx.present(run.change);

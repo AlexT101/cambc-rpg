@@ -195,7 +195,7 @@ const ROOM_NAMES = { hall: 'Hall of Banners' };
 /** Each room's source files (under src/game/), whose leftover strings print with it; the building outside included. */
 const ROOM_FILES = {
   museum: ['rooms/museum.ts', 'rooms/gallery.ts'], lab: ['rooms/lab.ts', 'rooms/laboratory.ts', 'rooms/labhouse.ts', 'rooms/apparatus.ts', 'lab/changes.ts'],
-  mechanic: ['rooms/mechanic.ts', 'rooms/garage.ts', 'rooms/garagehouse.ts', 'rooms/garage-props.ts', 'rooms/garage-heads.ts', 'rooms/garage-light.ts'],
+  mechanic: ['rooms/mechanic.ts', 'rooms/garage.ts', 'rooms/garagehouse.ts', 'rooms/garage-props.ts', 'rooms/garage-heads.ts'],
   coliseum: ['rooms/coliseum.ts', 'rooms/amphitheatre.ts', 'rooms/trophy.ts'], hall: ['rooms/hall.ts', 'rooms/hallart.ts', 'rooms/banners.ts', 'hall/teams.ts', 'hall/lion.ts'],
   cave: ['rooms/cave.ts', 'rooms/cavern.ts', 'rooms/mementos.ts'],
 };

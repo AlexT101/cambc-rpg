@@ -1,6 +1,6 @@
 /**
  * The error screen (`ErrorScreen` in App.tsx, mounted by main.tsx in a root of its own), only for an error play can't
- * go on from. There are three:
+ * go on from. There are four:
  *
  * - Start-up failed (`Game.start` rejected): the world never loads.
  * - The frames stopped: a throw in any of Pixi's ticker listeners leaves it requesting no next frame, so the world
@@ -8,6 +8,8 @@
  *   (`checkFrames`): play has stopped only if the browser drew frames and the game drew none.
  * - React's tree came down: a throw in a render that no boundary catches unmounts all of App (main.tsx's
  *   `onUncaughtError`).
+ * - The WebGL context was lost and the browser didn't give it back within 5 s of the page being shown (`Game.ts`'s
+ *   `onContextLost`).
  *
  * Any other error (in an input handler, a timer, a promise nobody waits on) is only logged, by the browser: the world
  * still runs, and an error screen over it would be worse than whatever went wrong. Nor does an error event from

@@ -33,24 +33,36 @@ export function groundKey(world: World, island: Island, resolution: number): str
 
 const warnedMissing = new Set<string>();
 
-/** The ground pre-baked by `npm run bake` (public/baked/ground-KEY.webp), if there is one and it loads; else null, to bake live. */
+/**
+ * The ground pre-baked by `npm run bake` (public/baked/ground-KEY.webp), if there is one and it loads; else null, to bake
+ * live. A download or decode that fails is tried once more, past the browser's cache: a live bake is slow, and needs
+ * WebGL2 in a worker, which not every browser has.
+ */
 export async function loadBakedGround(island: Island, key: string): Promise<BakedGround | null> {
-  try {
-    const response = await fetch(`/baked/ground-${key}.webp`);
-    if (!response.ok || !response.headers.get('content-type')?.includes('image')) {
-      // A key no bake matches: its terrain changed since `npm run bake`, so it is painted live on every load.
-      // Once per key, however many games a page starts.
-      if (!warnedMissing.has(key)) {
-        warnedMissing.add(key);
-        console.warn(`no baked ground for island ${island.name} (ground-${key}.webp), baking live: rerun npm run bake and delete the stale image`);
+  for (let tries = 1; ; tries++) {
+    try {
+      const response = await fetch(`/baked/ground-${key}.webp`, tries > 1 ? { cache: 'reload' } : {});
+      // The dev server answers a missing file with the page itself.
+      if (response.status === 404 || (response.ok && !response.headers.get('content-type')?.includes('image'))) {
+        // A key no bake matches: its terrain changed since `npm run bake`, so it is painted live on every load.
+        // Once per key, however many games a page starts.
+        if (!warnedMissing.has(key)) {
+          warnedMissing.add(key);
+          console.warn(`no baked ground for island ${island.name} (ground-${key}.webp), baking live: rerun npm run bake and delete the stale image`);
+        }
+        return null;
       }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      // The image's own values, as the sprites' are uploaded: Chrome writes the bakes with an sRGB profile, which a
+      // colour-managed browser would otherwise convert (on a wide-gamut display, shifting the greens off the sprites').
+      // Every pixel is opaque or transparent black, so premultiplying changes none.
+      const bitmap = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none' });
+      return { image: bitmap, texelsPerTile: bitmap.width / island.width };
+    } catch (e) {
+      if (tries < 2) continue;
+      console.warn('baked ground failed to load, baking live', e);
       return null;
     }
-    const bitmap = await createImageBitmap(await response.blob());
-    return { image: bitmap, texelsPerTile: bitmap.width / island.width };
-  } catch (e) {
-    console.warn('baked ground failed to load, baking live', e);
-    return null;
   }
 }
 
@@ -65,11 +77,30 @@ export function toCanvas(image: HTMLCanvasElement | ImageBitmap): HTMLCanvasElem
 
 /**
  * Paints an island's ground with the official visualiser's own baker (src/visualiser/ground.worker.js):
- * noise-painted grass, flowers and dirt paths worn along the free space between walls, in the island's theme.
+ * noise-painted grass, flowers and dirt paths worn along the free space between walls, in the island's theme. Where
+ * the baker can't run (it needs WebGL2 on a worker's OffscreenCanvas, and a context that isn't lost while it reads the
+ * image back), the island is plain grass instead, cut to the same coast: flat, but the game plays. `npm run bake`
+ * fails on the warning rather than save it.
  */
 export async function bakeGround(world: World, land: LandMask, island: Island, resolution = 100): Promise<BakedGround> {
-  // The baker wants two tiles of padding around the board, origin at the padded corner's tile edge. Its noise
-  // is in world coordinates (from `World.origin`), so islands baked apart don't repeat each other.
+  try {
+    return await paintGround(world, land, island, resolution);
+  } catch (e) {
+    // scripts/bake.mjs refuses to save a bake on the words "plain ground", and checks they are still here.
+    console.warn(`painting the ground of island ${island.name} failed, so it is plain ground`, e);
+    const { grass } = island.theme.palette, cut = groundCut(world, land, island);
+    const flat = new Float32Array(cut.AW * cut.AH * 3);
+    for (let i = 0; i < cut.AW * cut.AH; i++) { flat[i * 3] = (grass >> 16) & 255; flat[i * 3 + 1] = (grass >> 8) & 255; flat[i * 3 + 2] = grass & 255; }
+    return groundImage(flat, cut);
+  }
+}
+
+/**
+ * The board the visualiser's baker paints. The baker wants two tiles of padding around the board, origin at the padded
+ * corner's tile edge. Its noise is in world coordinates (from `World.origin`), so islands baked apart don't repeat
+ * each other. Exported, with `groundCut`, for scripts/bakecheck.mjs: both read land the key doesn't hash.
+ */
+export function bakerTerrain(world: World, land: LandMask, island: Island) {
   const pad = 2, { x0, y0 } = island;
   const tilesX = island.width + 2 * pad, tilesY = island.height + 2 * pad;
   const kind = new Uint8Array(tilesX * tilesY);
@@ -82,22 +113,58 @@ export async function bakeGround(world: World, land: LandMask, island: Island, r
     kind[i] = t === Tile.Wall ? 1 : t === Tile.Bush ? 2 : 0;
     cells[i] = 1;
   }
-  const terrain = { originX: x0 - world.origin.x - 0.5 - pad, originY: y0 - world.origin.y - 0.5 - pad, tilesX, tilesY, kind, cells };
+  return { originX: x0 - world.origin.x - 0.5 - pad, originY: y0 - world.origin.y - 0.5 - pad, tilesX, tilesY, kind, cells };
+}
+
+/**
+ * How long the ground worker may take to answer before it is stopped and the island drawn as plain ground. Without a
+ * limit, a worker that never answers (a hung driver, a script that loaded but never replies) would leave the load on
+ * "Painting island…" for good. It is generous: a live bake happens only when an island's bake is missing or fails to
+ * load (in dev, also every island under ?rebake, as `npm run bake -- --force` paints them), and for the Combat Arena's
+ * sets, which are small; the worker sends no progress to tell slow from stuck, and a slow device legitimately takes
+ * many seconds over a big island; plain ground after a long wait beats no game. Counted only while the page is shown,
+ * from when it is last shown: a browser may freeze a hidden page's worker, and its overdue timer would fire on return.
+ */
+const GROUND_WORKER_TIMEOUT = 30_000;
+/** A worker timed out: the rest of the page's paints go straight to plain ground rather than wait it out again each. */
+let workerHung = false;
+
+async function paintGround(world: World, land: LandMask, island: Island, resolution: number): Promise<BakedGround> {
+  if (workerHung) throw new Error('ground worker: an earlier one never answered');
+  const { x0, y0 } = island, terrain = bakerTerrain(world, land, island);
   const palette = island.theme.palette;
 
   const worker = new Worker(GROUND_WORKER_URL);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let arm = () => {};
   let result: { pixels: { width: number; height: number; data: Uint8Array }; texelsPerTile: number };
   try {
     result = await new Promise((resolve, reject) => {
       worker.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data));
-      worker.onerror = e => reject(new Error(e.message));
+      // An error event carries no message when the script itself didn't load.
+      worker.onerror = e => reject(new Error(`ground worker: ${e.message || `${GROUND_WORKER_URL} failed to load`}`));
+      worker.onmessageerror = () => reject(new Error('ground worker: its result could not be read'));
+      arm = () => {
+        clearTimeout(timer);
+        timer = document.hidden ? undefined : setTimeout(() => {
+          workerHung = true;
+          reject(new Error(`ground worker: no answer in ${GROUND_WORKER_TIMEOUT / 1000} s`));
+        }, GROUND_WORKER_TIMEOUT);
+      };
+      document.addEventListener('visibilitychange', arm);
+      arm();
       worker.postMessage({ id: 1, terrain, palette, resolution });
     });
   } finally {
+    document.removeEventListener('visibilitychange', arm);
+    clearTimeout(timer);
+    // Also stops a worker that timed out, so a late answer never arrives.
     worker.terminate();
   }
 
   const { width, height, data } = result.pixels;
+  // A WebGL context lost before the read back reads nothing, leaving the image all zeros, and no error.
+  if (!data.some(v => v)) throw new Error('ground worker: the image came back blank (its WebGL context lost?)');
   const tpt = result.texelsPerTile;
   const R = ART_RES, AW = island.width * R, AH = island.height * R;
   // The worker paints at up to twice the art grid. Each art pixel keeps the one of its texels that stands out most
@@ -127,6 +194,18 @@ export async function bakeGround(world: World, land: LandMask, island: Island, r
     }
   }
 
+  const cut = groundCut(world, land, island);
+  const flowers = palette.flowers ? [palette.flowerA, palette.flowerB] : [];
+  const { out: flat, assign } = quantize(rgb, cut.owned, PALETTE_SIZE, flowers);
+  shadeFlowers(flat, assign, AW, AH, PALETTE_SIZE, x0 * R, y0 * R);
+  return groundImage(flat, cut);
+}
+
+/** An island's art pixels on land (`solid`, in the island's art pixels, any of the world's), and those it owns. */
+export interface GroundCut { AW: number; AH: number; solid: (ax: number, ay: number) => boolean; owned: Uint8Array }
+
+export function groundCut(world: World, land: LandMask, island: Island): GroundCut {
+  const R = ART_RES, { x0, y0 } = island, AW = island.width * R, AH = island.height * R;
   const WW = world.width * R, art = land.raster(0, 0, world.width, world.height + CLIFF_ROWS);
   const solid = (ax: number, ay: number) => {
     const wx = ax + x0 * R, wy = ay + y0 * R;
@@ -136,10 +215,11 @@ export async function bakeGround(world: World, land: LandMask, island: Island, r
   const owned = new Uint8Array(AW * AH);
   for (let ay = 0; ay < AH; ay++) for (let ax = 0; ax < AW; ax++)
     owned[ay * AW + ax] = +(solid(ax, ay) && world.islandAt(x0 + (ax + 0.5) / R, y0 + (ay + 0.5) / R) === island);
-  const flowers = palette.flowers ? [palette.flowerA, palette.flowerB] : [];
-  const { out: flat, assign } = quantize(rgb, owned, PALETTE_SIZE, flowers);
-  shadeFlowers(flat, assign, AW, AH, PALETTE_SIZE, x0 * R, y0 * R);
+  return { AW, AH, solid, owned };
+}
 
+/** The ground's image: `flat` (RGB, an art pixel each) on the pixels the island owns, its coast's rim darkened. */
+function groundImage(flat: Float32Array, { AW, AH, solid, owned }: GroundCut): BakedGround {
   // Darken the coast's outermost pixel where it faces north, east or west; south-facing coast runs on into the
   // cliff's grass lip.
   const pixels = new Uint8ClampedArray(AW * AH * 4);
@@ -154,7 +234,7 @@ export async function bakeGround(world: World, land: LandMask, island: Island, r
   canvas.width = AW;
   canvas.height = AH;
   canvas.getContext('2d')!.putImageData(new ImageData(pixels, AW, AH), 0, 0);
-  return { image: canvas, texelsPerTile: R };
+  return { image: canvas, texelsPerTile: ART_RES };
 }
 
 /** A flower's light: its exposed top and right edges brighten, bottom and left darken, and each pixel varies a little. */

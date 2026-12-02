@@ -1,4 +1,5 @@
 import { Container } from 'pixi.js';
+import { patchPixi } from './pixi-internals';
 
 /**
  * Order-preserving zIndex. Pixi rebuilds a render group's whole draw order whenever a child's zIndex changes, though
@@ -133,7 +134,7 @@ function unlag(child: Z, sort: boolean) {
   if (sort) child.depthOfChildModified();
 }
 
-Object.defineProperty(proto, 'zIndex', {
+patchPixi('Container.prototype.zIndex (zorder.ts)', () => Object.defineProperty(proto, 'zIndex', {
   configurable: true,
   enumerable: zIndex.enumerable,
   get(this: Z) { return this._zTrue ?? this._zIndex; },
@@ -163,7 +164,7 @@ Object.defineProperty(proto, 'zIndex', {
     this._zIndex = value;
     this.depthOfChildModified();
   },
-});
+}));
 
 /**
  * Each frame before drawing: a lagging mover whose box now meets a sibling it skipped, or that skipped another
@@ -194,31 +195,33 @@ export function resetDepths() {
   for (const m of [...lagging.keys()]) unlag(m, false);
 }
 
-proto.sortChildren = function (this: Z) {
-  if (!this.sortDirty) return;
-  this.sortDirty = false;
-  // Lagging children by their true keys, as the plain sort would place them.
-  if (lagging.size) for (const [m, p] of lagging) if (p === this) unlag(m, false);
-  (this.children as Z[]).sort(byZ);
-  this._zSorted = true;
-};
-
-// What can leave the children out of order without a sort pending.
-for (const name of ['addChild', 'addChildAt', 'swapChildren'] as const) {
-  const f = proto[name] as (...a: unknown[]) => unknown;
-  (proto as unknown as Record<string, unknown>)[name] = function (this: Z, ...a: unknown[]) {
-    // A lagging child moved elsewhere goes by its true key.
-    if (name !== 'swapChildren') { const ch = a[0] as Z; if (ch?._zTrue !== undefined && ch.parent !== this) unlag(ch, false); }
-    const r = f.apply(this, a);
-    if (this._zSorted && !this.sortDirty) this._zSorted = false;
-    return r;
+patchPixi('Container.prototype.sortChildren, addChild, addChildAt, swapChildren, removeChild (zorder.ts)', () => {
+  proto.sortChildren = function (this: Z) {
+    if (!this.sortDirty) return;
+    this.sortDirty = false;
+    // Lagging children by their true keys, as the plain sort would place them.
+    if (lagging.size) for (const [m, p] of lagging) if (p === this) unlag(m, false);
+    (this.children as Z[]).sort(byZ);
+    this._zSorted = true;
   };
-}
-const removeChild = proto.removeChild as (...a: Container[]) => Container;
-proto.removeChild = function (this: Z, ...a: Container[]) {
-  for (const ch of a as Z[]) if (ch._zTrue !== undefined) unlag(ch, false);
-  return removeChild.apply(this, a);
-} as typeof proto.removeChild;
+
+  // What can leave the children out of order without a sort pending.
+  for (const name of ['addChild', 'addChildAt', 'swapChildren'] as const) {
+    const f = proto[name] as (...a: unknown[]) => unknown;
+    (proto as unknown as Record<string, unknown>)[name] = function (this: Z, ...a: unknown[]) {
+      // A lagging child moved elsewhere goes by its true key.
+      if (name !== 'swapChildren') { const ch = a[0] as Z; if (ch?._zTrue !== undefined && ch.parent !== this) unlag(ch, false); }
+      const r = f.apply(this, a);
+      if (this._zSorted && !this.sortDirty) this._zSorted = false;
+      return r;
+    };
+  }
+  const removeChild = proto.removeChild as (...a: Container[]) => Container;
+  proto.removeChild = function (this: Z, ...a: Container[]) {
+    for (const ch of a as Z[]) if (ch._zTrue !== undefined) unlag(ch, false);
+    return removeChild.apply(this, a);
+  } as typeof proto.removeChild;
+});
 
 /**
  * Takes every child of `parent` that is in `gone` out of it in one pass, leaving the rest in their order, as

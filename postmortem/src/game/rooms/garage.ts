@@ -11,7 +11,7 @@ import { GEM, GREEN, IRON } from './apparatus';
  * workbench with its tools hung on their outlines (two outlines empty: those tools are out on the engine), the radio's
  * QSL cards pinned in the corner over its desk with the coax up the wall, a shelf of manuals over the terminals, a
  * clock at five past three, a calendar, a breaker box and its conduit. Painted in full colour, flat-lit:
- * `garage-light.ts` lights it. The room records where each pixel's surface is (`groundY`, `z`, `normal`), and its share
+ * `light-bake.ts` lights it. The room records where each pixel's surface is (`groundY`, `z`, `normal`), and its share
  * of the ambient.
  */
 export const P = 25;

@@ -3,6 +3,7 @@ import {
   extensions, type Filter, generateTextureBatchBitGl, getBatchSamplersUniformGroup, GlBatchAdaptor, type GlProgram, type Renderer,
   RendererType, roundPixelsBitGl, Shader, type UniformGroup, type WebGLRenderer,
 } from 'pixi.js';
+import { markStructureChanged, patchPixi } from './pixi-internals';
 
 /**
  * The night's lift on a fighter's body (`Night.lift`), drawn in the body's own batch where that draws the same. As a
@@ -19,7 +20,7 @@ import {
  * drawing, a body is drawn through the batcher while it and everything over it is untinted at full alpha, and through
  * the filter otherwise: a hit's flash, a fade in or out, a death.
  *
- * The batcher reads the filter's own uniforms, so the night's `update` lifts both. Without WebGL the filter stays.
+ * The batcher reads the filter's own uniforms, so the night's `fade` lifts both. Without WebGL the filter stays.
  */
 
 const liftBit = {
@@ -47,25 +48,29 @@ type Lifted = Container & { _liftBatcher?: string };
 
 // A body's batchable reads its batcher from its mesh or sprite, so marking the body sends it to the lift's batcher at
 // the next rebuild of its draw order. Everything else keeps Pixi's default.
-for (const proto of [BatchableMesh.prototype, BatchableSprite.prototype]) {
-  Object.defineProperty(proto, 'batcherName', {
-    configurable: true,
-    get(this: { renderable?: Lifted; _batcherName: string }) { return this.renderable?._liftBatcher ?? this._batcherName; },
-    set(this: { _batcherName: string }, v: string) { this._batcherName = v; },
-  });
-}
+patchPixi('BatchableMesh.prototype.batcherName, BatchableSprite.prototype.batcherName (lift.ts)', () => {
+  for (const proto of [BatchableMesh.prototype, BatchableSprite.prototype]) {
+    Object.defineProperty(proto, 'batcherName', {
+      configurable: true,
+      get(this: { renderable?: Lifted; _batcherName: string }) { return this.renderable?._liftBatcher ?? this._batcherName; },
+      set(this: { _batcherName: string }, v: string) { this._batcherName = v; },
+    });
+  }
+});
 
 /** Each lift's shaders (one a texture count), and their uniforms, synced whenever a batch starts with one. */
 const shaderUniforms = new Map<Shader, UniformGroup>();
 
 // A batch syncs its shader's uniforms only the first time it binds the shader: the lift changes as night falls, so its
 // uniforms are synced each time a batch of it starts (one float, sent only when it differs from the program's).
-const start = GlBatchAdaptor.prototype.start;
-GlBatchAdaptor.prototype.start = function (this: GlBatchAdaptor, pipe, geometry, shader) {
-  start.call(this, pipe, geometry, shader);
-  const u = shaderUniforms.get(shader);
-  if (u) (pipe.renderer as WebGLRenderer).shader.updateUniformGroup(u);
-};
+patchPixi('GlBatchAdaptor.prototype.start (lift.ts)', () => {
+  const start = GlBatchAdaptor.prototype.start;
+  GlBatchAdaptor.prototype.start = function (this: GlBatchAdaptor, pipe, geometry, shader) {
+    start.call(this, pipe, geometry, shader);
+    const u = shaderUniforms.get(shader);
+    if (u) (pipe.renderer as WebGLRenderer).shader.updateUniformGroup(u);
+  };
+});
 
 /**
  * The lift's program by texture count, one for every Night: Pixi names each program it makes apart (`-2`, `-3`), so
@@ -80,6 +85,14 @@ function programFor(maxTextures: number) {
   }
   return p;
 }
+
+/**
+ * The program a lift's batches will draw with on this renderer (made now if not yet, the one every Night then takes:
+ * Pixi makes its batchers with the renderer's batchable count), for `prewarm.ts` to link its sources ahead of Pixi;
+ * null without WebGL, where the filter stays.
+ */
+export const liftProgram = (renderer: Renderer) =>
+  renderer.type === RendererType.WEBGL ? programFor(renderer.limits.maxBatchableTextures) : null;
 
 /** Each lift's batcher, by name. */
 const names = new WeakMap<Filter, string>();
@@ -142,7 +155,7 @@ function draw(body: Container, filter: Filter | null, name: string | undefined) 
     if (c._liftBatcher === name) continue;
     c._liftBatcher = name;
     // As setting a filter does: the body's render group collects it again, into the other batcher.
-    (c as unknown as { _markStructureAsChanged(): void })._markStructureAsChanged();
+    markStructureChanged(c);
   }
 }
 

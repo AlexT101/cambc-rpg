@@ -1,6 +1,6 @@
 import { DARK } from './amphitheatre';
 import { Raster } from '../pixelart';
-import type { Surfaces } from './arcade-light';
+import type { Surfaces } from './light-bake';
 
 /**
  * The arcade's shell, painted at the ground's 25 art pixels a tile as solids drawn from the front in the game's
@@ -8,7 +8,7 @@ import type { Surfaces } from './arcade-light';
  * black skirting and a chrome rail, a soffit along the top, and two neon tubes, pink over cyan, running from the sign in
  * the west along the north wall to its east end, over the machines. The floor is new tile, a quiet checker of two
  * violets, each tile's north edge a step lighter where it catches the neon. The south wall is cut low as the cutaway,
- * a pink tube along its lip, with the door through it in the west, under the desk. Painted in full colour, flat-lit: `arcade-light.ts` lights it; the tubes light themselves.
+ * a pink tube along its lip, with the door through it in the west, under the desk. Painted in full colour, flat-lit: `light-bake.ts` lights it; the tubes light themselves.
  */
 export const P = 25;
 /** Canvas, tiles. */

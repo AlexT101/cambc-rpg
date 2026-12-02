@@ -12,7 +12,7 @@ import { hash, rng, valueNoise } from '../noise';
 import { canvasTexture, type Raster } from '../pixelart';
 import { Tile, World, type Entity } from '../world';
 import type { MinigameFrame, RoomContext, RoomScene } from './index';
-import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type LitBody } from './night';
+import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, type FireLight, type LitBody, type Night } from './night';
 import {
   AH, AW, barrel, chalkTally, crate, H, HATCH, hatchArt, lantern, lanternFlames, NEAR_TOP, P, paintPit, seats, slateBoard, spotHousing, W, walkway,
 } from './pit';
@@ -361,11 +361,26 @@ export function buildArena(ctx: RoomContext): RoomScene {
 
   // ------------------------------------------------ light
   const wash = bakeWash(art.facing, lights);
-  const night = new Night(
-    ctx.renderer, art.ambient, wash, PX,
-    { always: atlases.sprite('characters', 'prism', 0).texture.source, grey: atlases.sprite('effects', 'smoke', 0).texture.source }, AMBIENT,
-  );
-  night.set(true, true);
+  /** The light's bodies this frame: the room's fighters, then the bout's. */
+  const litBodies: LitBody[] = [];
+  /** How far up the spots are this frame, for the light falling from them. */
+  let spotsLit = 0;
+  // The fighters' shadows run from the lanterns and the spots' pools, as `update` leaves them each frame, and gather in
+  // under them in a pool, where the spot falls from overhead.
+  const lightFrame = {
+    bodies: litBodies, fires: [] as FireLight[],
+    overhead: (x: number, y: number) => {
+      const u = (x / PX - 400) / (POOL.rx + 52), v = (y / PX - 388) / (POOL.ry + 18);
+      return u * u + v * v < 1 ? 1.4 * spotsLit : 0;
+    },
+  };
+  const night = ctx.light({
+    ambient: art.ambient, wash, px: PX, color: AMBIENT,
+    // Painted as a heightfield, the fights out on the open set: the fighters take the light map under each of their
+    // pixels, as the floor round them does.
+    fighters: 'map',
+    frame: () => lightFrame,
+  });
   const lampTex = fireTexture(LANTERN.rx, LANTERN.ry);
   for (const f of fires) {
     f.lamp = night.lamp(lampTex, f.frames[0]);
@@ -385,7 +400,7 @@ export function buildArena(ctx: RoomContext): RoomScene {
   // The health bars, redrawn as each fighter's health moves: a render group of their own, so a redraw rebuilds their
   // few sprites' draw order rather than the room's (27 times a second in a fight).
   const bars = new Container({ isRenderGroup: true });
-  over.addChild(night.overlay, night.effects, housings, beamLayer, bars);
+  over.addChild(housings, beamLayer, bars);
 
   // ------------------------------------------------ the fights
   const deck = new Deck(DEV ? new URLSearchParams(location.search).get('fight') : null);
@@ -403,8 +418,6 @@ export function buildArena(ctx: RoomContext): RoomScene {
   /** The spots: how far up (0 to 1), and where they head. */
   let spots = 0, spotsTo = 0;
   let cheerAt = -1, roarAt = -1;
-  /** The light's bodies this frame: the room's fighters, then the bout's. */
-  const litBodies: LitBody[] = [];
   const host = {
     atlases, sorted, bars, fx: { atlases, layer: night.effects, visible: () => true }, lift: night.lift,
     shake: (a: number) => ctx.shake(a), cheer: () => scene.cheer!(), roar: () => scene.roar!(),
@@ -483,9 +496,6 @@ export function buildArena(ctx: RoomContext): RoomScene {
       margin: 3 * B,
       bounds: { x0: 0, y0: 0, x1: W * B, y1: H * B },
     },
-    effectLayer: () => night.effects,
-    fighterFilter: () => night.lift,
-    darkness: () => night.level,
     use(e: Entity) {
       if (e.sprite !== 'book') return false;
       bookieArrow?.dismiss();
@@ -579,16 +589,14 @@ export function buildArena(ctx: RoomContext): RoomScene {
       bodies.length = 0;
       for (const x of ctx.fighters()) bodies.push(x);
       b?.bodies(bodies);
-      const sources: FireLight[] = [];
+      const sources = lightFrame.fires;
+      sources.length = 0;
       for (const f of fires) {
         f.flick = flicker(time, f.seed);
         sources.push({ gx: f.gx, gy: f.gy, power: f.flick * 0.5, flick: f.flick });
       }
       for (const p of POOLS) sources.push({ gx: p.x * PX, gy: p.y * PX, power: 0.7 * lit, flick: 1 });
-      night.update(dt, bodies, sources, 1, (x, y) => {
-        const u = (x / PX - 400) / (POOL.rx + 52), v = (y / PX - 388) / (POOL.ry + 18);
-        return u * u + v * v < 1 ? 1.4 * lit : 0;
-      });
+      spotsLit = lit;
       for (const f of fires) {
         f.flame.texture = f.frames[Math.floor(time * 9 + f.seed * 3) % f.frames.length];
         if (!f.lamp) continue;

@@ -9,7 +9,7 @@ import { Tile, World, type Entity } from '../world';
 import { BLUE, GOLD, paintAmphitheatre, ringBays, rings, STONE, TERRA, type Geometry, type Style } from './amphitheatre';
 import { HALL_ENTRY } from './hall';
 import type { RoomContext, RoomScene } from './index';
-import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type Lamp, type LitBody } from './night';
+import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, type FireLight, type Lamp, type LightFrame, type LitBody } from './night';
 import { banner, brazier, canopy, flameFrames, middle, pennantFrames, placeX, statue, tablet, torch } from './props';
 import { trophy } from './trophy';
 import { packTextures } from '../sheet';
@@ -314,15 +314,24 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
   const rimAngles = [onRim(-(ROOM.gate! + 0.45)), onRim(ROOM.gate! + 0.45), ...[-155, -125, -55, -25, 168, 12].map(d => (d * Math.PI) / 180)];
   const rimTorchAngles = RIM_TORCHES.map(d => (d * Math.PI) / 180);
   const washFrom = [...rimAngles.map(th => ({ th, w: 1 })), ...rimTorchAngles.map(th => ({ th, w: RIM_TORCH }))];
-  const night = new Night(
-    ctx.renderer, art.night, bakeWash(art.lit, washFrom.map(({ th, w }) => ({ u: rim * Math.cos(th), v: rim * Math.sin(th), w }))), B / P,
-    { always: atlases.sprite('characters', 'prism', 0).texture.source, grey: atlases.sprite('effects', 'smoke', 0).texture.source },
-  );
+  // Fighters on the floor cast shadows from the braziers round it, as `update` leaves them each frame.
+  const lightFrame: LightFrame & { fires: FireLight[] } = {
+    fires: [], wash: 0, overhead: (x, y) => SPOT_PULL * spotAt(x / B - ROOM.cx, (y / B - ROOM.cy) / K),
+  };
+  const night = ctx.light({
+    ambient: art.night, wash: bakeWash(art.lit, washFrom.map(({ th, w }) => ({ u: rim * Math.cos(th), v: rim * Math.sin(th), w }))), px: B / P,
+    // Day until the bracket reset (`night`).
+    dark: false,
+    // Painted as a heightfield, the fight out on the open floor: the fighters take the light map under each of their
+    // pixels, as the stone round them does.
+    fighters: 'map',
+    frame: () => lightFrame,
+  });
   // Smoke and embers draw over the dark in their own colours (the dark would take smoke into the stone behind it),
   // and give no light of their own.
   // Its own render group: they come and go every few frames, rebuilding only its draw order, not the room's.
   const sparks = new Container({ isRenderGroup: true });
-  ctx.over.addChild(night.overlay, night.effects, sparks);
+  ctx.over.addChild(sparks);
   const fires: Fire[] = [];
   const bowl = brazier(), brazierTex = bowl.texture();
   const glowTex = glowTexture(46, 30, 4, 1.5);
@@ -521,7 +530,8 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
 
       // Fighters on the floor cast shadows from the braziers round it, which flicker as their fires do.
       const bodies: LitBody[] = ctx.fighters().filter(b => isFloor(Math.floor(b.x / B), Math.round(b.y / B - 0.72)));
-      const sources: FireLight[] = [];
+      const sources = lightFrame.fires;
+      sources.length = 0;
       let washPower = 0;
       // The wash follows the rim's fires as they catch and flicker, and a slow draught that stirs them all.
       const draught = 1 + 0.12 * (valueNoise(time * 0.6, 3, 59) - 0.5);
@@ -534,7 +544,9 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
         washFull += f.floor;
       }
       washPower /= washFull;
-      night.update(dt, bodies, sources, washPower, (x, y) => SPOT_PULL * spotAt(x / B - ROOM.cx, (y / B - ROOM.cy) / K));
+      lightFrame.bodies = bodies;
+      lightFrame.wash = washPower;
+      // This frame's: night falls or lifts before the room's update, and the light map is drawn after it.
       const dark = night.level;
       for (const f of fires) {
         const t = time * 9 + f.phase * 8;

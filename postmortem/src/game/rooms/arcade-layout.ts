@@ -6,14 +6,14 @@ import { valueNoise } from '../noise';
 import { canvasTexture, Raster } from '../pixelart';
 import { Tile, type World } from '../world';
 import { CH, DOOR_X, H, NORTH, P, paintHall, SIDE, SOUTH, TUBES, W } from './arcade-art';
-import { bake, surfaces, type Light, type Placed } from './arcade-light';
+import { bake, SOLIDS, surfaces, type Light, type Placed } from './light-bake';
 import {
   bell, board, BOARD, cabinet, DASH_BODY, DASH_MARQUEE, desk, DESK, HEDGE_BODY, HEDGE_MARQUEE, MINE_BODY, MINE_MARQUEE, MIRROR_BODY, MIRROR_MARQUEE,
   neon, SIGN, small, TACTICS_BODY, TACTICS_MARQUEE, UPRIGHT, type Cabinet,
 } from './arcade-props';
 import { PAINTERS, Screen } from './arcade-screens';
 import type { Point, RoomContext, RoomScene } from './index';
-import { Night, type FireLight } from './night';
+import type { FireLight } from './night';
 import { flatPiece, type Piece } from './studio-props';
 
 /**
@@ -132,14 +132,14 @@ function reflection(p: Piece, reach: number): Raster {
 }
 
 /** What the arcade's look adds to its scene: its camera, light, and what it does each frame. */
-export type ArcadeLook = Pick<RoomScene, 'camera' | 'update' | 'view' | 'effectLayer' | 'fighterFilter' | 'darkness'> & {
+export type ArcadeLook = Pick<RoomScene, 'camera' | 'update' | 'view'> & {
   /** The attendant was spoken to: the arrow over them goes. */
   greeted(): void;
 };
 
 /** The hall painted, the machines stood in it and lit. */
 export function paintArcade(ctx: RoomContext): ArcadeLook {
-  const { ground, sorted, shadows, over, atlases, world } = ctx;
+  const { ground, sorted, shadows, atlases, world } = ctx;
   const hall = paintHall();
   ground.addChild(art(canvasTexture(hall.base), 0, 0));
   for (const o of hall.occluders) {
@@ -251,17 +251,14 @@ export function paintArcade(ctx: RoomContext): ArcadeLook {
     // Night through the door: faint and cool inside it.
     { x: mid, gy: CH - 6, z: 300, power: 0.3, half: 34, reach: 90, color: NIGHT_SKY },
   ];
-  const surf = surfaces(hall.surfaces, placed), baked = bake(surf, lights);
+  const surf = surfaces(hall.surfaces, placed, SOLIDS), baked = bake(surf, lights, SOLIDS);
   // Every light throws the fighters' shadows, as it lights the room: the sign (the first, its power following its hum),
   // the tubes, the board, the desk, the screens and marquees and the night through the door, not the sign alone.
   const shadowLights: FireLight[] = lights.map(l => ({ gx: l.x * PX, gy: l.gy * PX, power: l.power, flick: 1 }));
-  const night = new Night(
-    ctx.renderer, baked.ambient, baked.wash, PX,
-    { always: atlases.sprite('characters', 'prism', 0).texture.source, grey: atlases.sprite('effects', 'smoke', 0).texture.source }, AMBIENT,
-  );
-  night.set(true, true);
-  // The player walks right up to the machines and the desk: lit as the floor it stands on, not as their faces behind it.
-  night.lightFightersAtFeet();
+  // Lit at their feet: the player walks right up to the machines and the desk, and is lit as the floor it stands on,
+  // not as their faces behind it.
+  const lightFrame = { fires: shadowLights };
+  const night = ctx.light({ ambient: baked.ambient, wash: baked.wash, px: PX, color: AMBIENT, frame: () => lightFrame });
   {
     // The glass (the tubes, the screens, the marquees, the board) over the shadows, and the tubes' halos in the light
     // they already have (the ambient and the wash): a body's shadow never dims a light.
@@ -277,7 +274,6 @@ export function paintArcade(ctx: RoomContext): ArcadeLook {
     g.putImageData(img, 0, 0);
     night.selfLit(c);
   }
-  over.addChild(night.overlay, night.effects);
 
   /** The pools' glows, one texture a size. */
   const pools = new Map<string, Texture>();
@@ -360,9 +356,6 @@ export function paintArcade(ctx: RoomContext): ArcadeLook {
     // The whole hall in view, from the sign to the door.
     view: () => ({ x: (W / 2) * B, y: (H / 2) * B, zoom: 1.16 }),
     camera: { hold: { x0: (W / 2) * B, y0: (H / 2) * B, x1: (W / 2) * B, y1: (H / 2) * B }, margin: 2 * B, bounds: { x0: 0, y0: 0, x1: W * B, y1: H * B } },
-    effectLayer: () => night.effects,
-    fighterFilter: () => night.lift,
-    darkness: () => night.level,
     greeted() { arrow?.dismiss(); arrow = null; },
     update({ dt, time }) {
       reread();
@@ -386,7 +379,6 @@ export function paintArcade(ctx: RoomContext): ArcadeLook {
       for (const [k, l] of marqueeLights.entries()) l.core!.alpha = 0.9 + 0.1 * valueNoise(time * 2, k, 79);
       shadowLights[0].power = lights[0].power * signK;
       shadowLights[0].flick = signK;
-      night.update(dt, ctx.fighters(), shadowLights, 1);
     },
   };
 }

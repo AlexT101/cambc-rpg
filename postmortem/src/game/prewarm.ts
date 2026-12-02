@@ -1,5 +1,8 @@
-import { VERSION, type Renderer } from 'pixi.js';
+import { VERSION, type GlProgram, type Renderer } from 'pixi.js';
 import captured from './programs.json';
+import { liftProgram } from './lift';
+import { graphicsBatchProgram } from './pixi-internals';
+import { swayProgram } from './sway';
 
 /**
  * Shader programs linked ahead of Pixi. On a first visit, Chrome on Windows (ANGLE over D3D11) took about half a
@@ -11,10 +14,28 @@ import captured from './programs.json';
  * that is linked too.
  *
  * Nothing waits: a link is asked about only once `KHR_parallel_shader_compile` says it has finished, and without that
- * extension nothing is issued. Only sources identical to Pixi's help, so the capture is keyed by Pixi's version (Pixi
- * builds them from its pieces at run time; the batch shader's texture count is the device's). A stale or mismatched
- * capture costs only spare links off the main thread. Recapture after changing a shader or upgrading Pixi.
+ * extension nothing is issued. Only sources identical to Pixi's help, so the capture is keyed by Pixi's version. A
+ * stale or mismatched capture costs only spare links off the main thread. Recapture after changing a shader or
+ * upgrading Pixi.
+ *
+ * The batch programs (`batchPrograms`) aren't captured: their sources sample as many textures as the device batches
+ * (often 16, 32 on most desktop NVIDIA and AMD cards, 8 on some phones), so one machine's capture misses on others.
+ * Their sources are read here from the very programs Pixi will draw with, made for this renderer; only the attributes
+ * Pixi binds to relink them, the same on every device, come from the capture.
  */
+/**
+ * Pixi's batch programs by name, as `programs.mjs` records them: the graphics pipe's (its adaptor makes it when the
+ * context is made, before `prewarm`), the default batchers' (`sway.ts`) and the night rooms' lifted fighters'
+ * (`lift.ts`, first drawn on entering a dark room, so linked after the programs the load draws with: `AFTER_LOAD`).
+ * A batch program not here isn't linked ahead.
+ */
+const batchPrograms: Record<string, (renderer: Renderer) => GlProgram | null | undefined> = {
+  graphics: graphicsBatchProgram,
+  'batch-sway': swayProgram,
+  'batch-night-lift': liftProgram,
+};
+const AFTER_LOAD = new Set(['batch-night-lift']);
+
 let warm: { gl: WebGL2RenderingContext; done: number; programs: { p: WebGLProgram; shaders: WebGLShader[]; settled: boolean }[] } | null = null;
 
 export function prewarm(renderer: Renderer) {
@@ -28,7 +49,14 @@ export function prewarm(renderer: Renderer) {
     if (s) { gl.shaderSource(s, source); gl.compileShader(s); }
     return s;
   };
-  for (const { vs, fs, attributes } of captured.programs as { vs: string; fs: string; attributes?: string[] }[]) {
+  type Sources = { vs: string; fs: string; attributes?: string[] };
+  // The load's batch programs first: the largest, and the first Pixi draws with; those drawn only later, last.
+  const batch = (later: boolean) => ((captured as { batch?: { name: string; attributes?: string[] }[] }).batch ?? []).flatMap(({ name, attributes }): Sources[] => {
+    if (AFTER_LOAD.has(name) !== later) return [];
+    const program = batchPrograms[name]?.(renderer);
+    return program?.vertex && program.fragment ? [{ vs: program.vertex, fs: program.fragment, attributes }] : [];
+  });
+  for (const { vs, fs, attributes } of [...batch(false), ...captured.programs as Sources[], ...batch(true)]) {
     const v = shader(gl.VERTEX_SHADER, vs), f = shader(gl.FRAGMENT_SHADER, fs);
     if (!v || !f) return;
     for (const bind of attributes ? [[], attributes] : [[]]) {

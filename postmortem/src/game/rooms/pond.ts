@@ -35,6 +35,13 @@ const GP = B / G, KP = B / KG;
 const NK = KOI.length, NR = 8, NL = 6;
 /** Where along a koi (snout 0, tail 1) it turns about: its position is this point of its spine. */
 const PIVOT = 0.36;
+/**
+ * Seconds after which the shader's clock starts again from 0, so its seconds stay few enough for 32-bit floats: game
+ * seconds sent as they are lose their fraction as a session goes on, and the water's waves step. Every rate the shader
+ * runs at is a whole number of hundredths of a radian a second, so each wave is back where it was then and the restart
+ * shows nowhere.
+ */
+const CLOCK_WRAP = 200 * Math.PI;
 
 const hex = (c: number) => `vec3(${(((c >> 16) & 255) / 255).toFixed(4)}, ${(((c >> 8) & 255) / 255).toFixed(4)}, ${((c & 255) / 255).toFixed(4)})`;
 
@@ -221,7 +228,8 @@ void main(void) {
       vec2 cell = floor(g / vec2(14.0, 9.0));
       float h = hash2(cell + 19.7);
       vec2 spot = cell * vec2(14.0, 9.0) + floor(vec2(hash2(cell + 1.3) * 9.0, hash2(cell + 5.9) * 8.0));
-      float beat = sin(time * (0.22 + h * 0.18) + h * 30.0);
+      // Its rate in whole hundredths as well, one of 18 (see CLOCK_WRAP).
+      float beat = sin(time * (0.22 + floor(h * 18.0) * 0.01) + h * 30.0);
       if (h < 0.7 && g.y == spot.y && g.x >= spot.x && g.x < spot.x + 3.0 + floor(h * 4.0)) c = mix(c, ${hex(0x9cc7c0)}, 0.2 * max(beat, 0.0) * max(beat, 0.0));
     }
     // A glint of the sun, now and then, on open water.
@@ -454,7 +462,7 @@ export function koiPond(e: Entity): { body: Container; shadow: Container; props:
     const seen = view.x1 > ox && view.x0 < ox + W && view.y1 > oy && view.y0 < oy + H;
     if (shadow.visible !== seen) shadow.visible = seen;
     if (!seen) return;
-    clock[0] = time;
+    clock[0] = time % CLOCK_WRAP;
 
     // The player by the shore: a step there rings the water; standing still there calls the koi over.
     if (player) {

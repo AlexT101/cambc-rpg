@@ -1,4 +1,4 @@
-import { BufferImageSource, Container, Rectangle, Sprite, Texture } from 'pixi.js';
+import { BufferImageSource, Container, Rectangle, Sprite, Texture, type DestroyOptions } from 'pixi.js';
 import type { Atlases, Frame } from './atlas';
 import { blurAlpha, canvasBlurWorks } from './blur';
 import { B } from './foliage';
@@ -455,11 +455,31 @@ function rasterPieces(data: Uint8Array, W: number, H: number, cell: number, rowL
 }
 
 /**
+ * Sprites on textures of their own, freed with the layer: the rooms that redraw their walls (the Deep Mine on each
+ * floor, the Hedge Garden as its gate sinks) destroy the old shadow with its children, which frees no texture, and a
+ * buffer's texture isn't garbage-collected, so each redraw's pieces stayed on the GPU and in memory for good.
+ */
+class OwnedPieces extends Container {
+  readonly textures: Texture[] = [];
+
+  override destroy(options?: DestroyOptions): void {
+    super.destroy(options);
+    for (const t of this.textures) t.destroy(true);
+    this.textures.length = 0;
+  }
+}
+
+/**
  * Black rectangles (in tiles) blurred by `blur` world pixels, pre-rendered at `res` pixels a tile: a Pixi blur
  * filter over the whole world needs textures past the GPU's limit when zoomed in. With `steps`, the blur's alpha
  * is cut to that many flat levels and drawn unfiltered, as pixel art, in pieces (`shadowRects`): only the rects holding
  * some shadow are kept, each its own texture, so the world's mostly empty raster isn't kept on the GPU (nor sent to
  * it whole, past some GPUs' texture size limit). The blur and the levels are the whole raster's, as before.
+ *
+ * The wall shadows' two canvases span the world at 25 pixels a tile, 5300 by 3100 (16.4 million pixels each), just
+ * short of the most iOS Safari allows a canvas (16,777,216): past it, a canvas may give no context, and the layer is
+ * then left empty rather than stop the game. They are let go as soon as read: Safari frees a canvas's memory only
+ * when it is sized to nothing, and counts every live canvas against a budget of its own.
  */
 function blurredRects(cols: number, rows: number, res: number, blur: number, alpha: number, draw: (add: (x: number, y: number, w: number, h: number) => void) => void, steps = 0): Container {
   const pad = Math.ceil((blur * 3) / B);
@@ -469,10 +489,16 @@ function blurredRects(cols: number, rows: number, res: number, blur: number, alp
   const sharp = document.createElement('canvas');
   sharp.width = c.width;
   sharp.height = c.height;
-  const sctx = sharp.getContext('2d')!;
+  const release = (...canvases: HTMLCanvasElement[]) => { for (const k of canvases) k.width = k.height = 0; };
+  const sctx = sharp.getContext('2d'), ctx = c.getContext('2d');
+  if (!sctx || !ctx) {
+    console.warn(`no ${c.width}x${c.height} canvas for a blurred shadow, so it is left out`);
+    release(c, sharp);
+    return new Container();
+  }
   sctx.fillStyle = '#000';
   draw((x, y, w, h) => sctx.fillRect((x + pad) * res, (y + pad) * res, w * res, h * res));
-  const ctx = c.getContext('2d')!, sigma = (blur / B) * res;
+  const sigma = (blur / B) * res;
   if (canvasBlurWorks()) {
     ctx.filter = `blur(${sigma}px)`;
     ctx.drawImage(sharp, 0, 0);
@@ -484,6 +510,7 @@ function blurredRects(cols: number, rows: number, res: number, blur: number, alp
     for (let i = 0; i < n; i++) { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 0; px[i * 4 + 3] = soft[i]; }
     ctx.putImageData(img, 0, 0);
   }
+  release(sharp);
   if (!steps) {
     const sprite = new Sprite(Texture.from(c));
     sprite.scale.set(B / res);
@@ -493,19 +520,22 @@ function blurredRects(cols: number, rows: number, res: number, blur: number, alp
   }
   // Its alpha cut to the levels by a table, and the black with it uploaded as it is rather than put back.
   const W = c.width, H = c.height, data = ctx.getImageData(0, 0, W, H).data;
+  release(c);
   const level = Uint8Array.from({ length: 256 }, (_, a) => Math.round(Math.round((a / 255) * steps) * (255 / steps)));
   for (let i = 3; i < data.length; i += 4) if (data[i]) data[i] = level[data[i]];
   // Laid out in texels, scaled up as the one sprite was, so each piece sits on whole texels of the same grid.
-  const layer = new Container();
+  const layer = new OwnedPieces();
   layer.scale.set(B / res);
   layer.position.set(-pad * B, -pad * B);
   layer.alpha = alpha;
   for (const r of shadowRects(data, W, H, res)) {
     const w = r.x1 - r.x0, h = r.y1 - r.y0, piece = new Uint8Array(w * h * 4);
     for (let y = 0; y < h; y++) piece.set(data.subarray(((r.y0 + y) * W + r.x0) * 4, ((r.y0 + y) * W + r.x1) * 4), y * w * 4);
-    const sprite = new Sprite(new Texture({ source: new BufferImageSource({ resource: piece, width: w, height: h, scaleMode: 'nearest' }) }));
+    const texture = new Texture({ source: new BufferImageSource({ resource: piece, width: w, height: h, scaleMode: 'nearest' }) });
+    const sprite = new Sprite(texture);
     sprite.position.set(r.x0, r.y0);
     layer.addChild(sprite);
+    layer.textures.push(texture);
   }
   return layer;
 }

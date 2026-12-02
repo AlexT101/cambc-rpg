@@ -2,6 +2,7 @@ import {
   BufferImageSource, colorBitGl, compileHighShaderGlProgram, DefaultBatcher, generateTextureBatchBitGl,
   getBatchSamplersUniformGroup, roundPixelsBitGl, Shader, Texture, UniformGroup, type Renderer, type WebGLRenderer,
 } from 'pixi.js';
+import { activateTextureUnit, patchPixi } from './pixi-internals';
 
 /**
  * Grass blades swayed on the GPU. Swaying every blade in view on the CPU (a skew, so a new transform and a repacked
@@ -77,15 +78,22 @@ function swayShader(maxTextures: number) {
 }
 
 /**
+ * The program every default batch will draw with on this renderer (made now if not yet, the one the batchers then
+ * find), for `prewarm.ts` to link its sources ahead of Pixi; null where the blades can't sway on the GPU.
+ */
+export const swayProgram = (renderer: Renderer) =>
+  SwayTexture.supported(renderer) ? swayShader(renderer.limits.maxBatchableTextures).glProgram : null;
+
+/**
  * Pixi's default batchers draw with the sway shader once `SwayTexture` is made: every batcher, made before or after,
  * as the shader is looked up on the prototype each time a batch starts. Pixi's own shader is kept, for until then.
  */
 let enabled = false;
-Object.defineProperty(DefaultBatcher.prototype, 'shader', {
+patchPixi('DefaultBatcher.prototype.shader (sway.ts)', () => Object.defineProperty(DefaultBatcher.prototype, 'shader', {
   configurable: true,
   get(this: { _pixiShader: Shader & { maxTextures: number } }) { return enabled && this._pixiShader ? swayShader(this._pixiShader.maxTextures) : this._pixiShader; },
   set(this: { _pixiShader: Shader }, v: Shader) { this._pixiShader = v; },
-});
+}));
 
 export interface SwayParams { y: number; amplitude: number; speed: number; timeOffset: number; waveAt: number }
 
@@ -118,12 +126,11 @@ export class SwayTexture {
   }
 
   /**
-   * A context back from being lost: Pixi binds an empty texture to units 0-15 and forgets their textures, but not ours
-   * past them, which it would then take to be bound still and skip binding again, leaving the blades reading nothing.
+   * A context back from being lost, perhaps on another GPU: the unit past the batch's, found again. Pixi's limits are
+   * read again before this (its systems' runners first), and its record of what each unit holds is cleared whole
+   * (`attachRenderer`, in `pixi-internals.ts`), so `update` binds the texture again.
    */
   contextChange() {
-    (this.renderer as unknown as { texture: { _boundTextures: unknown[] } }).texture._boundTextures[this.unit] = null;
-    // Pixi's limits are read again before this (its systems' runners first), in case the context came back on another GPU.
     this.unit = uniforms.uniforms.uBlades = unitOf(this.renderer);
   }
 
@@ -160,7 +167,7 @@ export class SwayTexture {
     const r = this.renderer as WebGLRenderer;
     r.texture.bind(this.texture, this.unit);
     // Left active, the unit would take whatever Pixi uploads next (it uploads on the active unit), in our texture's place.
-    (r.texture as unknown as { _activateLocation(n: number): void })._activateLocation(0);
+    activateTextureUnit(r, 0);
     // A batch syncs its shader's uniforms only the first time it binds it: the time goes in here.
     for (const shader of shaders.values()) { r.shader.bind(shader, true); r.shader.updateUniformGroup(uniforms); }
   }

@@ -930,8 +930,11 @@ export default function App() {
   useEffect(() => {
     if (fx.has('frames')) document.body.classList.add('fx-frames');
   }, [fx]);
-  // The world waits behind the card.
-  useEffect(() => { if (title && !status) game.current?.setPaused(true, 'title'); }, [title, status]);
+  /** The card opened: play goes on behind it from then, as its iris opens, whatever the status does meanwhile. */
+  const titleOpened = useRef(false);
+  // The world waits behind the card, until it opens. Not again as a status clears while it opens (a lost WebGL
+  // context given back): nothing would lift that pause.
+  useEffect(() => { if (title && !status && !titleOpened.current) game.current?.setPaused(true, 'title'); }, [title, status]);
 
   useEffect(() => {
     const g = new Game(host.current!, {
@@ -1077,7 +1080,7 @@ export default function App() {
       {placing && <TeleportMenu onPick={place} onClose={closePlaces} />}
       {menu && <PauseMenu onClose={closePause} onOpen={openFromPause} />}
       {death && <DeathScreen death={death} onRetry={retry} />}
-      {title && <TitleCard status={status} onOpen={() => { markTitleSeen(); game.current?.setPaused(false, 'title'); }} onDone={() => setTitle(false)} />}
+      {title && <TitleCard status={status} onOpen={() => { titleOpened.current = true; markTitleSeen(); game.current?.setPaused(false, 'title'); }} onDone={() => setTitle(false)} />}
     </>
   );
 }

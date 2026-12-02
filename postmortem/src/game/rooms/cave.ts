@@ -7,7 +7,7 @@ import { canvasTexture, edgeOf, ellipseRows, inEllipse, type Raster } from '../p
 import { Tile, World, type Entity } from '../world';
 import { AH, AW, cavePlan, H, MOUTH, P, paintCave, paintMouth, rubble, stalagmite, W, type CaveArt, type Plan, type Pt } from './cavern';
 import type { RoomContext, RoomScene } from './index';
-import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type LitBody } from './night';
+import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, type FireLight, type LightFrame, type LitBody, type Night } from './night';
 import { CAT_PLAQUE, catStatue } from './mementos';
 import { flameFrames, middle, placeX, torch } from './props';
 import { packTextures } from '../sheet';
@@ -263,11 +263,19 @@ export function buildCave(ctx: RoomContext): CaveScene {
   // The gems and gold in the faces, each a little light of its own.
   for (const v of art.veins) lights.push({ x: v.x, gy: art.groundY[v.y * AW + v.x] + 3, z: art.z[v.y * AW + v.x], power: v.kind === 'gem' ? 0.34 : 0.22, half: 10, reach: 34, color: v.kind === 'gem' ? PINK : GOLDEN });
   const wash = bakeWash(art, lights);
-  const night = new Night(
-    ctx.renderer, art.ambient, wash, PX,
-    { always: atlases.sprite('characters', 'prism', 0).texture.source, grey: atlases.sprite('effects', 'smoke', 0).texture.source }, AMBIENT,
-  );
-  night.set(true, true);
+  // The fighters' shadows run from the torches and gather under them in the shaft, as `update` leaves them each frame.
+  const lightFrame: LightFrame & { fires: FireLight[] } = {
+    fires: [], wash: 1,
+    overhead: (x, y) => 2.2 * Math.max(0, 1 - Math.hypot(x / PX - sx, (y / PX - sy) / SHAFT_FLAT) / (SHAFT_R * P)),
+  };
+  const night = ctx.light({
+    ambient: art.ambient, wash, px: PX, color: AMBIENT,
+    // Painted as a heightfield, its fighters out on the floor among pillars and rubble rather than against benches:
+    // they take the light map under each of their pixels, as the rock round them does.
+    fighters: 'map',
+    // None with the lights out (`lights`).
+    frame: () => (lit ? lightFrame : null),
+  });
   for (const f of fires) {
     f.lamp = night.lamp(poolTex, f.frames[0]);
     f.lamp.core!.anchor.copyFrom(f.flame.anchor);
@@ -291,7 +299,7 @@ export function buildCave(ctx: RoomContext): CaveScene {
 
   // Its own render group, as `night.effects` is: dust, grit, drips and glints come and go in it.
   const effects = new Container({ isRenderGroup: true });
-  over.addChild(night.overlay, night.effects, effects);
+  over.addChild(effects);
   // The shaft itself, over the dark, from the roof's break down onto its pool; dust turning in it.
   const beamLen = 182, beam = new Sprite(shaftTexture(36, beamLen));
   beam.scale.set(PX);
@@ -401,7 +409,6 @@ export function buildCave(ctx: RoomContext): CaveScene {
     },
     // The boss keeps to the chamber, out of the tunnel.
     arena: (_x, y) => y < plan.exit.y - 7,
-    effectLayer: () => night.effects,
     fighterFilter: () => (lit ? night.lift : null),
     darkness: () => (lit ? night.level : 0),
     sight: true,
@@ -451,14 +458,16 @@ export function buildCave(ctx: RoomContext): CaveScene {
       // The fighters' shadows run from the torches and gather under them in the shaft.
       const bodies: LitBody[] = ctx.fighters();
       if (catLanded !== NONE) bodies.push({ frame: catFrame, x: catX, y: catFoot, alpha: 1, flip: 1, fighter: true });
-      const sources: FireLight[] = [];
+      const sources = lightFrame.fires;
+      sources.length = 0;
       for (const f of fires) {
         f.flick = flicker(time, f.seed);
         sources.push({ gx: f.gx, gy: f.gy, power: f.flick * 0.7, flick: f.flick });
       }
       // After the win, the day through the roof swells and holds a little brighter.
       const won = wonAt === NONE ? 0 : smooth((time - wonAt - 1) / 4);
-      if (lit) night.update(dt, bodies, sources, 1 + 0.25 * won, (x, y) => 2.2 * Math.max(0, 1 - Math.hypot(x / PX - sx, (y / PX - sy) / SHAFT_FLAT) / (SHAFT_R * P)));
+      lightFrame.bodies = bodies;
+      lightFrame.wash = 1 + 0.25 * won;
       for (const f of fires) {
         f.flame.texture = f.frames[Math.floor(time * 9 + f.seed * 3) % f.frames.length];
         if (!f.lamp) continue;

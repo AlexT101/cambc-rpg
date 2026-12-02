@@ -1,5 +1,6 @@
 import { Container, DefaultBatcher, Sprite, SpritePipe, type Renderer, type Texture } from 'pixi.js';
 import { DEV } from '../dev';
+import { patchPixi } from './pixi-internals';
 
 /**
  * A lighter rebuild of a sorted layer's draw order. Pixi collects each sprite on its own: a blend mode pushed and
@@ -147,40 +148,44 @@ function settle(q: Member) {
 type Pack = (el: unknown, f32: Float32Array, u32: Uint32Array, index: number, textureId: number) => void;
 const proto = DefaultBatcher.prototype as unknown as { packAttributes: Pack; packQuadAttributes: Pack };
 const packAttributes = proto.packAttributes;
-proto.packAttributes = function (this: typeof proto, el, f32, u32, index, textureId) {
-  if (!(el instanceof Run)) { packAttributes.call(this, el, f32, u32, index, textureId); return; }
-  // Each quad's words where Pixi would have packed them, its texture id in the high half of each vertex's last word
-  // (the low half is its round-pixels field, sway.ts's blade id), as packQuadAttributes writes them.
-  const id = textureId << 16, { pieces, from, to } = el, w = words;
-  let at = el._indexStart;
-  for (let n = 0; n < pieces.length; n++) {
-    const p = pieces[n];
-    for (let k = from[n], o = p.at + 24 * k; k < to[n]; k++, index += 24, at += 6) {
-      for (let j = 0; j < 24; j += 6, o += 6) {
-        u32[index + j] = w[o];
-        u32[index + j + 1] = w[o + 1];
-        u32[index + j + 2] = w[o + 2];
-        u32[index + j + 3] = w[o + 3];
-        u32[index + j + 4] = w[o + 4];
-        u32[index + j + 5] = id | w[o + 5];
+patchPixi('DefaultBatcher.prototype.packAttributes (runs.ts)', () => {
+  proto.packAttributes = function (this: typeof proto, el, f32, u32, index, textureId) {
+    if (!(el instanceof Run)) { packAttributes.call(this, el, f32, u32, index, textureId); return; }
+    // Each quad's words where Pixi would have packed them, its texture id in the high half of each vertex's last word
+    // (the low half is its round-pixels field, sway.ts's blade id), as packQuadAttributes writes them.
+    const id = textureId << 16, { pieces, from, to } = el, w = words;
+    let at = el._indexStart;
+    for (let n = 0; n < pieces.length; n++) {
+      const p = pieces[n];
+      for (let k = from[n], o = p.at + 24 * k; k < to[n]; k++, index += 24, at += 6) {
+        for (let j = 0; j < 24; j += 6, o += 6) {
+          u32[index + j] = w[o];
+          u32[index + j + 1] = w[o + 1];
+          u32[index + j + 2] = w[o + 2];
+          u32[index + j + 3] = w[o + 3];
+          u32[index + j + 4] = w[o + 4];
+          u32[index + j + 5] = id | w[o + 5];
+        }
+        if (!p.split) continue;
+        const q = p.quad[k];
+        q._attributeStart = index;
+        q._indexStart = at;
+        q._batcher = this;
+        q._textureId = textureId;
+        q._batch = el;
       }
-      if (!p.split) continue;
-      const q = p.quad[k];
-      q._attributeStart = index;
-      q._indexStart = at;
-      q._batcher = this;
-      q._textureId = textureId;
-      q._batch = el;
     }
-  }
-};
+  };
+});
 
 // The other quads' batchables are set only when Pixi next reads them: to update one in place, or check its texture.
 type SpritePipeProto = { updateRenderable(s: Member): void; validateRenderable(s: Member): boolean };
 const spritePipe = SpritePipe.prototype as unknown as SpritePipeProto;
 const { updateRenderable, validateRenderable } = spritePipe;
-spritePipe.updateRenderable = function (this: SpritePipeProto, s) { if (s._quadOf) settle(s); updateRenderable.call(this, s); };
-spritePipe.validateRenderable = function (this: SpritePipeProto, s) { if (s._quadOf) settle(s); return validateRenderable.call(this, s); };
+patchPixi('SpritePipe.prototype.updateRenderable, validateRenderable (runs.ts)', () => {
+  spritePipe.updateRenderable = function (this: SpritePipeProto, s) { if (s._quadOf) settle(s); updateRenderable.call(this, s); };
+  spritePipe.validateRenderable = function (this: SpritePipeProto, s) { if (s._quadOf) settle(s); return validateRenderable.call(this, s); };
+});
 
 /** Marks a child of a layer collected by `collectRuns` as a static piece: a sprite, or a container of sprites. */
 export function staticPiece(c: Container) {

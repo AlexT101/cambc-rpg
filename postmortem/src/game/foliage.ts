@@ -1,6 +1,7 @@
 import { Container, Sprite, Texture, type Renderer } from 'pixi.js';
 import type { Atlases } from './atlas';
 import { hash, mixColor, rng } from './noise';
+import { setRoundPixelsField } from './pixi-internals';
 import { Sheet } from './sheet';
 import { checkRuns, collectInRuns, staticPiece } from './runs';
 import { FIRST_ID, MAX_BLADES, SwayTexture } from './sway';
@@ -263,11 +264,7 @@ export class Foliage {
 
   /** The blade's id in its packed quad, which the shader reads; repacked at the next frame. */
   private setId(b: Blade, id: number) {
-    const s = b.sprite as unknown as { _roundPixels: number; _gpuData: Record<number, { roundPixels: number } | undefined>; onViewUpdate(): void };
-    s._roundPixels = id;
-    const packed = s._gpuData[this.renderer!.uid];
-    if (packed) packed.roundPixels = id;
-    s.onViewUpdate();
+    setRoundPixelsField(b.sprite, this.renderer!, id);
   }
 
   /** Its push stays as the CPU left it: settled, it leans the blade by nothing to see, and decays on if it comes back. */

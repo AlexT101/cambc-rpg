@@ -1,8 +1,11 @@
 // Records the shader programs Pixi links while the game loads, for `src/game/prewarm.ts` to link ahead of it:
 // node scripts/programs.mjs (PORT=N for the dev server, 5173 by default). Loads the plain game (every default effect
 // on) in installed Chrome under WebGL2, keeps each distinct vertex and fragment source pair linked until a few seconds
-// after it is ready, with the attributes Pixi bound before linking it again, and writes them with Pixi's version to
-// src/game/programs.json. Rerun it after changing a shader or upgrading Pixi: a stale capture only loses the saving.
+// after it is ready, and the batch programs linked on then entering the lab (a dark room), with the attributes Pixi
+// bound before linking it again, and writes them with Pixi's version to src/game/programs.json. Rerun it after
+// changing a shader or upgrading Pixi: a stale capture only loses the saving.
+// A batch program (one sampling Pixi's batch of textures, `uTextures[N]`) is recorded by name and attributes only: its
+// sources depend on the device's texture count, so prewarm.ts reads them from Pixi's own program at run time.
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,22 +41,32 @@ await page.addInitScript(() => {
 await page.goto(`http://localhost:${port}/`);
 await page.waitForFunction(() => window.game && !document.querySelector('.loading'), null, { timeout: 120000 });
 await page.waitForTimeout(3000);
+// A lifted fighter's batch program (`lift.ts`) is first linked in a dark room: the lab is entered, and of what links
+// there only batch programs are kept (the room's own are linked as it is built, not at load).
+const atLoad = await page.evaluate(() => window.__programs.length);
+await page.evaluate(() => { const g = window.game; g.switchLevel(g.roomEntry('lab')()); });
+await page.waitForTimeout(3000);
 const linked = await page.evaluate(() => window.__programs);
 const pixi = JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules/pixi.js/package.json'), 'utf8')).version;
 await browser.close();
-// One entry a source pair, with the attributes Pixi bound to it, if any.
-const seen = new Map(), programs = [];
-for (const p of linked) {
+// One entry a source pair, with the attributes Pixi bound to it, if any; a batch program, one entry a name.
+const name = s => /SHADER_NAME ([^\n]+)/.exec(s)?.[1] ?? '?';
+const seen = new Map(), programs = [], batch = [];
+for (const [i, p] of linked.entries()) {
   if (!p.vs || !p.fs) continue;
-  const key = p.vs + '\0' + p.fs, attributes = p.attributes?.every(a => typeof a === 'string') ? p.attributes : undefined;
+  const isBatch = /uniform\s+sampler2D\s+uTextures\[/.test(p.fs);
+  if (i >= atLoad && !isBatch) continue;
+  // A batch program by the name Pixi was given: the shader's, less the `-vertex` and any `-N` Pixi adds to it.
+  const key = isBatch ? name(p.vs).replace(/-vertex(-\d+)?$/, '') : p.vs + '\0' + p.fs;
+  const attributes = p.attributes?.every(a => typeof a === 'string') ? p.attributes : undefined;
   const e = seen.get(key);
   if (e) { e.attributes ??= attributes; continue; }
-  const n = { vs: p.vs, fs: p.fs, attributes };
+  const n = isBatch ? { name: key, attributes } : { vs: p.vs, fs: p.fs, attributes };
   seen.set(key, n);
-  programs.push(n);
+  (isBatch ? batch : programs).push(n);
 }
 const out = path.join(ROOT, 'src/game/programs.json');
-fs.writeFileSync(out, JSON.stringify({ pixi, programs }) + '\n');
-const name = s => /SHADER_NAME ([^\n]+)/.exec(s)?.[1] ?? '?';
-console.log(`${programs.length} programs (of ${linked.length} links), Pixi ${pixi}, into ${path.relative(ROOT, out)}:`);
+fs.writeFileSync(out, JSON.stringify({ pixi, batch, programs }) + '\n');
+console.log(`${batch.length} batch and ${programs.length} other programs (of ${linked.length} links), Pixi ${pixi}, into ${path.relative(ROOT, out)}:`);
+for (const p of batch) console.log(`  ${p.name}, sources read at run time${p.attributes ? `, relinked with ${p.attributes.join(', ')}` : ''}`);
 for (const p of programs) console.log(`  ${name(p.vs)} + ${name(p.fs)}${p.attributes ? `, relinked with ${p.attributes.join(', ')}` : ''}`);

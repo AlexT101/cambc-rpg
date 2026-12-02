@@ -9,7 +9,7 @@ import { BRONZE, GOLD, STONE } from './amphitheatre';
 import { bannerCloth, bannerRod, crossRod, LOOPS, ROD_ROW, SILVER, STANDARD, standardCloth, trimFor } from './banners';
 import { AX, CH, CW, DAIS_H, H, NICHE, NORTH_FACE, P, paintHall, PANEL_D, pierFace, PLAN, W, WALL_H, type HallArt } from './hallart';
 import { VIEW_TILES, type RoomContext, type RoomScene } from './index';
-import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type LitBody } from './night';
+import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, type FireLight, type Night } from './night';
 import { brazier, flameFrames, middle, placeX, torch } from './props';
 import { packTextures } from '../sheet';
 
@@ -313,11 +313,17 @@ export function buildHall(ctx: RoomContext): RoomScene {
   // The shaft's light on the dais's foot.
   lights.push({ x: SHAFT_AT.x, gy: SHAFT_AT.gy, z: 400, power: SHAFT_POWER, half: SHAFT_R * P * 0.62, reach: SHAFT_R * P * 1.6, color: SHAFT });
 
-  const night = new Night(
-    ctx.renderer, art.ambient, bakeWash(art, lights), PX,
-    { always: ctx.atlases.sprite('characters', 'prism', 0).texture.source, grey: ctx.atlases.sprite('effects', 'smoke', 0).texture.source }, AMBIENT,
-  );
-  night.set(true, true);
+  // The fighters' shadows run from the fires, as `update` leaves them each frame, and gather in under them in the
+  // shaft's light, which falls from overhead.
+  const fireLight: FireLight[] = [];
+  const lightFrame = { fires: fireLight, overhead: (x: number, y: number) => 2 * Math.max(0, 1 - Math.hypot(x / PX - SHAFT_AT.x, (y / PX - SHAFT_AT.gy) / 0.8) / (SHAFT_R * P)) };
+  const night = ctx.light({
+    ambient: art.ambient, wash: bakeWash(art, lights), px: PX, color: AMBIENT,
+    // Painted as a heightfield, its floor open round the fighters (no bench or machine to stand against): they take
+    // the light map under each of their pixels, as the room does.
+    fighters: 'map',
+    frame: () => lightFrame,
+  });
   const poolTex = { torch: fireTexture(Math.round(POOL.torch.rx * P), Math.round(POOL.torch.ry * P)), brazier: fireTexture(Math.round(POOL.brazier.rx * P), Math.round(POOL.brazier.ry * P)) };
   for (const f of fires) {
     f.lamp = night.lamp(f.pool === POOL.brazier ? poolTex.brazier : poolTex.torch, f.frames[0]);
@@ -390,7 +396,7 @@ export function buildHall(ctx: RoomContext): RoomScene {
 
   // ------------------------------------------------ the shaft
   const effects = new Container();
-  over.addChild(night.overlay, night.effects, effects);
+  over.addChild(effects);
   const beamLen = SHAFT_AT.gy - 10, beam = new Sprite(shaftTexture(SHAFT_W, beamLen));
   beam.scale.set(PX);
   beam.tint = 0xfff2d2;
@@ -425,17 +431,12 @@ export function buildHall(ctx: RoomContext): RoomScene {
       const high = VIEW_TILES / zoom, y = feet - (at + (framed - at) * e) * high + high / 2;
       return { x: AX * PX, y: softMin(y, H - VIEW_TILES / 2, 3) * B, zoom };
     },
-    effectLayer: () => night.effects,
-    fighterFilter: () => night.lift,
-    darkness: () => night.level,
     update({ dt, time, view }) {
-      const bodies: LitBody[] = ctx.fighters();
-      const sources: FireLight[] = [];
+      fireLight.length = 0;
       for (const f of fires) {
         f.flick = flicker(time, f.seed);
-        sources.push({ gx: f.gx, gy: f.gy, power: f.flick * 0.7, flick: f.flick });
+        fireLight.push({ gx: f.gx, gy: f.gy, power: f.flick * 0.7, flick: f.flick });
       }
-      night.update(dt, bodies, sources, 1, (x, y) => 2 * Math.max(0, 1 - Math.hypot(x / PX - SHAFT_AT.x, (y / PX - SHAFT_AT.gy) / 0.8) / (SHAFT_R * P)));
       for (const f of fires) {
         f.flame.texture = f.frames[Math.floor(time * 9 + f.seed * 3) % f.frames.length];
         if (!f.lamp) continue;

@@ -1,0 +1,19 @@
+{
+  "bakeVersion": 8,
+  "sources": {
+    "src/game/ground.ts": "1aee179f415ddb0f",
+    "src/game/landmask.ts": "699c933d95a86cff",
+    "src/game/blur.ts": "219f97bae1f8cfd6",
+    "src/game/noise.ts": "a087b49f54dbb9ef",
+    "src/visualiser/ground.worker.js": "fcada8b428f21a7e",
+    "src/game/world.ts (World: inBounds, at, isLand, islandAt)": "454ddb7ec12ff589",
+    "src/game/Game.ts (exportGround)": "4b4e7d563981ae4d"
+  },
+  "cuts": {
+    "ec8d721c": "aa940e4544bab224",
+    "0259fd68": "dfc19e72ed84a346",
+    "504d77b2": "78f4903a6de94d3e",
+    "25e5d063": "26f8187ed6d74f9b",
+    "f1f98737": "c1a1190b8135d592"
+  }
+}

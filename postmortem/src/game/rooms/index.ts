@@ -27,6 +27,7 @@ import { buildDash, dashWorld } from './dash';
 import { buildMirror, mirrorWorld } from './mirror';
 import { buildTactics, tacticsWorld } from './tactics';
 import type { Saved } from '../save';
+import type { Night, RoomLight } from './night';
 
 export interface Point { x: number; y: number }
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -93,6 +94,15 @@ export interface RoomContext {
   twins(): { a: Container; b: Container } | null;
   /** The arcade: a minigame's failure, win and results, restart and leaving; in the arcade, the cards and scoreboard. */
   arcade: ArcadeApi;
+  /**
+   * A dark room's light (`night.ts`), once a room: a light map over everything under `over`, its overlay and spells'
+   * layer added to `over` now, so what the room adds to `over` after goes over them (put what goes between before
+   * `effects`). Dark from the start, its fighters lit at their feet, unless `spec` says otherwise. Each frame night
+   * falls or lifts before the room's `update`, and the light map is drawn after it, from `spec.frame`, with everything
+   * where the room put it. Spells draw in its `effects`, and the fighters take its `lift` and `level` as the room's
+   * `effectLayer`, `fighterFilter` and `darkness`, where the room doesn't give its own.
+   */
+  light(spec: RoomLight): Night;
 }
 
 export interface RoomScene {

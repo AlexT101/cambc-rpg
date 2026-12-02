@@ -405,6 +405,11 @@ export function buildWorkshop(ctx: RoomContext): RoomScene {
       margin: 3 * B,
       bounds: { x0: 0, y0: 0, x1: W * B, y1: H * B },
     },
+    // Unlike the other dark rooms, the workshop has never drawn its spells over its dark, lifted its fighters or dimmed
+    // their day shadows: kept so, rather than take `ctx.light`'s defaults, until someone decides it should.
+    effectLayer: () => null,
+    fighterFilter: () => null,
+    darkness: () => 0,
     use(e: Entity) {
       if (e.sprite === 'cat') { dressing.pet(ctx.time()); return true; }
       const book = BOOKS.find(b => e.sprite === `book-${b.family}`);

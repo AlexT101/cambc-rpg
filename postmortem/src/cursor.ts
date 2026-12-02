@@ -173,14 +173,20 @@ export function cursorValue(look: Look, dpr: number, fallback: string) {
 // ---------------------------------------------------------------------------------------------------------------
 // Applying
 
-/** Calls back now and whenever devicePixelRatio changes (zoom, or the window moved to another screen). */
-export function onRatio(cb: (dpr: number) => void) {
+/**
+ * Calls back now and whenever devicePixelRatio changes (zoom, or the window moved to another screen); returns its
+ * removal.
+ */
+export function onRatio(cb: (dpr: number) => void): () => void {
+  let query: MediaQueryList | null = null;
   const run = () => {
     const dpr = window.devicePixelRatio || 1;
     cb(dpr);
-    matchMedia(`(resolution: ${dpr}dppx)`).addEventListener('change', run, { once: true });
+    query = matchMedia(`(resolution: ${dpr}dppx)`);
+    query.addEventListener('change', run, { once: true });
   };
   run();
+  return () => query?.removeEventListener('change', run);
 }
 
 /** Sets the page's cursors, unless `?cursor=none`. */

@@ -1,6 +1,7 @@
-import { Application, Container, Graphics, GraphicsContext, RenderTexture, Sprite, Texture, TilingSprite, UPDATE_PRIORITY } from 'pixi.js';
+import { Application, Container, Graphics, GraphicsContext, RenderTexture, Sprite, Texture, TilingSprite, UPDATE_PRIORITY, type WebGLRenderer } from 'pixi.js';
 import { fixed, mover, resetDepths, settleDepths } from './zorder';
 import { prewarm, settle as settleLinks } from './prewarm';
+import { attachRenderer } from './pixi-internals';
 import { Atlases, type Frame } from './atlas';
 import { B, Foliage } from './foliage';
 import { FogOfWar } from './fog';
@@ -30,6 +31,7 @@ import { Marker, type MarkerDirection } from './marker';
 import { BUILDINGS, ROOMS, VIEW_TILES, type MinigameFrame, type Rect, type RoomContext, type RoomScene, type ViewRect } from './rooms';
 import type { ArenaPanel } from './arena/types';
 import type { CaveScene } from './rooms/cave';
+import { Night } from './rooms/night';
 import { Arcade } from './minigame/arcade';
 import type { Minigame } from './minigame/types';
 import { FISH_PLAQUE, fishMemento, type Memento } from './rooms/mementos';
@@ -48,6 +50,7 @@ import { GLYPH, Tribute } from './tribute';
 import { DEV } from '../dev';
 import { sound } from '../audio/sound';
 import { fatal, onFatal, watchFrames } from '../fatal';
+import { onRatio } from '../cursor';
 import { keyName, keyOf, layoutReady } from '../keys';
 import { packBits, progress, savedFor, unpackBits } from './save';
 import { sheetUrl } from '../visualiser';
@@ -288,12 +291,18 @@ interface Level {
   boss?: Boss;
   /** Its boss was beaten on an earlier visit (`save.ts`), so it has none: a boss's room still, as one beaten now is. */
   beaten?: boolean;
+  /** A dark room's light (`RoomContext.light`), stepped round the room's update (`updateRoom`). */
+  night?: Night;
 }
 
 /** Seconds from a win outdoors to its memento's arrival: once the victory banner has cleared. */
 const PRIZE_AFTER = 6.2;
 /** Seconds the iris takes to close, stays shut, and takes to open when changing levels. */
 const IRIS_CLOSE = 0.5, IRIS_HOLD = 0.12, IRIS_OPEN = 0.6;
+/** Milliseconds a lost WebGL context is waited for before play is taken to have failed. */
+const CONTEXT_WAIT = 5000;
+/** The backbuffer's device pixels to a CSS pixel: the screen's, at most 2. */
+const density = () => Math.min(2, window.devicePixelRatio || 1);
 
 export class Game {
   private app = new Application();
@@ -301,6 +310,11 @@ export class Game {
   /** Play failed (`halt`). */
   private halted = false;
   private unfatal: () => void = () => {};
+  /** The WebGL context is lost (`onContextLost`), and the timer that gives up waiting for it (`waitForContext`). */
+  private contextLost = false;
+  private contextWait: ReturnType<typeof setTimeout> | null = null;
+  /** Stops following the screen's density (`refit`). */
+  private unratio: () => void = () => {};
   /** Frames the ticker has run the world for, and whether it has started to (`watchFrames`). */
   private frames = 0;
   private ticking = false;
@@ -540,6 +554,62 @@ export class Game {
     try { this.app.ticker.stop(); } catch { /* not initialised yet: start stops it */ }
   }
 
+  /**
+   * The canvas at the screen's density again, after a zoom or the window moved to another screen: Pixi's resizes
+   * follow the window's size but keep the density the canvas started at, which the browser would then stretch to the
+   * screen, smearing the pixel art. Resized as Pixi resizes, so what is laid out for the screen follows its `resize`
+   * event and the frame is drawn at once. A lost context is fitted as it comes back.
+   */
+  private refit = () => {
+    const r = density();
+    if (this.contextLost || r === this.app.renderer.resolution) return;
+    this.app.renderer.resolution = r;
+    this.app.resize();
+  };
+
+  /**
+   * The WebGL context lost (a GPU reset, a driver update, the browser taking back memory): until it comes back the
+   * screen is blank, so the world holds still rather than play on unseen, and nothing is drawn, as a shader compiled
+   * meanwhile fails and takes the frames down with it. Nor is the canvas resized, as Pixi draws as it resizes. Once the
+   * browser gives the context back Pixi makes its textures and shaders again; one not back within `CONTEXT_WAIT` is
+   * play failed (`fatal`), and the error screen offers a reload.
+   */
+  private onContextLost = () => {
+    if (this.contextLost) return;
+    this.contextLost = true;
+    this.waitForContext();
+    this.setPaused(true, 'context');
+    this.app.ticker.stop();
+    // Pixi's own way to stop following the window, which its type leaves out.
+    (this.app as { resizeTo: Window | null }).resizeTo = null;
+    this.callbacks.onStatus('Restoring graphics…');
+  };
+
+  /**
+   * `CONTEXT_WAIT` counted only while the page is shown, from when it is last shown: a browser may take the GPU from a
+   * hidden tab and give the context back only once the tab is shown again. Also called on each change of visibility.
+   */
+  private waitForContext = () => {
+    if (this.contextWait) clearTimeout(this.contextWait);
+    this.contextWait = null;
+    if (this.contextLost && document.visibilityState === 'visible')
+      this.contextWait = setTimeout(() => fatal(new Error('The WebGL context was lost and not restored')), CONTEXT_WAIT);
+  };
+
+  /** The context back, Pixi's resources made again (`contextChange`, which runs first): fitted to the window as it is now, and play goes on. */
+  private onContextRestored = () => {
+    if (!this.contextLost) return;
+    this.contextLost = false;
+    this.waitForContext();
+    this.callbacks.onStatus(null);
+    this.setPaused(false, 'context');
+    if (this.halted) return;
+    this.app.renderer.resolution = density();
+    // Resizes, laying out for the screen (`relayout`) and drawing, before the ticker's next frame.
+    this.app.resizeTo = window;
+    this.app.ticker.start();
+  };
+
   private async start() {
     // Every option here is a testing one.
     const params = new URLSearchParams(DEV ? location.search : '');
@@ -559,12 +629,14 @@ export class Game {
     // Input is the game's own canvas and window listeners; nothing uses Pixi's events. Left on, Pixi would hit-test the
     // whole stage on every pointer move (0.4-1.4 ms outdoors, thousands of nodes; 0.2 in a room).
     await this.app.init({
-      resizeTo: window, background: VOID_COLOR, antialias: false, autoDensity: true, resolution: Math.min(2, window.devicePixelRatio),
+      resizeTo: window, background: VOID_COLOR, antialias: false, autoDensity: true, resolution: density(),
       eventFeatures: { move: false, globalMove: false, click: false, wheel: false },
     });
     this.app.stage.eventMode = 'none';
     if (this.destroyed) { this.app.destroy(true); return; }
     if (this.halted) this.app.ticker.stop();
+    // Pixi's texture units cleared after a lost context; in dev, a warning on a Pixi other than the pinned one.
+    attachRenderer(this.app.renderer);
     prewarm(this.app.renderer);
     this.host.appendChild(this.app.canvas);
 
@@ -720,6 +792,11 @@ export class Game {
     window.addEventListener('resize', this.dropRect);
     window.addEventListener('scroll', this.dropRect, { capture: true, passive: true });
     document.addEventListener('fullscreenchange', this.dropRect);
+    this.unratio = onRatio(this.refit);
+    // After Pixi's own listeners, which keep the context to be given back and make its resources again.
+    this.app.canvas.addEventListener('webglcontextlost', this.onContextLost);
+    this.app.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
+    document.addEventListener('visibilitychange', this.waitForContext);
 
     if (this.options.showcase) this.startShowcase();
     else {
@@ -740,6 +817,8 @@ export class Game {
     const room = params.get('room');
     if (room && ROOMS[room] && !this.tour) this.switchLevel(this.roomEntry(room)());
     this.callbacks.onStatus(null);
+    // Lost while the islands loaded, before the listeners: held as if lost now.
+    if ((this.app.renderer as WebGLRenderer).context?.isLost) this.onContextLost();
     if (this.keeping) this.keep();
     if (DEV) (window as unknown as { game: Game }).game = this;
   }
@@ -806,7 +885,12 @@ export class Game {
     window.removeEventListener('resize', this.dropRect);
     window.removeEventListener('scroll', this.dropRect, { capture: true });
     document.removeEventListener('fullscreenchange', this.dropRect);
+    this.unratio();
+    document.removeEventListener('visibilitychange', this.waitForContext);
+    if (this.contextWait) clearTimeout(this.contextWait);
     try {
+      this.app.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+      this.app.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
       this.app.canvas.removeEventListener('pointerdown', this.onPointerDown);
       this.app.canvas.removeEventListener('pointermove', this.onPointerMove);
       this.app.canvas.removeEventListener('contextmenu', this.onContextMenu);
@@ -1166,7 +1250,7 @@ export class Game {
       b.alpha = u.sprite.visible ? u.sprite.alpha : 0; b.flip = Math.sign(u.sprite.scale.x) || 1; b.key = u.sprite;
       fighters.push(b);
     };
-    level.room = def.build({
+    const ctx: RoomContext = {
       atlases: this.atlases, world, ground, shadows: level.shadows, sorted: level.sorted, over,
       renderer: this.app.renderer, time: () => this.time, playTime: () => this.playClock, fightTime: () => this.fightTime,
       busy: () => this.busy,
@@ -1209,7 +1293,18 @@ export class Game {
         return { dismiss: () => this.dismissMarker(key) };
       },
       saved: savedFor(name),
-    });
+      light: spec => {
+        if (level.night) throw new Error(`room ${name} asked for a second light`);
+        return (level.night = Night.lightRoom(this.app.renderer, this.atlases, over, () => ctx.fighters(), spec));
+      },
+    };
+    const scene = (level.room = def.build(ctx)), night = level.night;
+    // A dark room's spells draw over its dark, and its fighters take its lift and darkness, unless it says otherwise.
+    if (night) {
+      scene.effectLayer ??= () => night.effects;
+      scene.fighterFilter ??= () => night.lift;
+      scene.darkness ??= () => night.level;
+    }
     // A minigame's breakable camps are units of its own world.
     if (level.room.minigame?.breakables) for (const e of world.entities) if (CAMPS.has(e.sprite)) level.units.push(this.addUnit(e.sprite, e.x, e.y, false, e, level));
     // Rooms paint their own bodies, so their markers hang over the footprint's top edge.
@@ -1440,14 +1535,14 @@ export class Game {
     if (outdoors) {
       this.updatePrize(dt);
     } else if (!this.minigame) {
-      this.level.room!.update(this.roomFrameOf(dt, this.time));
+      this.updateRoom(this.roomFrameOf(dt, this.time));
       // Rubble comes and goes in a room with sight, so what the player sees is cast again whenever it or the tiles change.
       if (this.level.room!.sight) this.updateFov();
     } else if (!this.paused || this.survey) {
       // A minigame holds still, its clock too, while play is held; showing a new map whole, it is drawn as it stands,
       // no time passing, so its guards and their sight show from the start.
       const step = this.paused ? 0 : dt;
-      this.level.room!.update(this.roomFrameOf(step, this.playClock));
+      this.updateRoom(this.roomFrameOf(step, this.playClock));
       // Rubble comes and goes in a room with sight, so what the player sees is cast again whenever it or the tiles change.
       if (this.level.room!.sight) this.updateFov();
     }
@@ -2114,10 +2209,10 @@ export class Game {
     }
     this.fightZoom += (want - this.fightZoom) * (1 - Math.exp(-dt * 2.5));
     // A room's zoom for the player's place eases at the centre's own rate, so the two move as one. Its last sliver
-    // (under half a pixel at the screen's edge) lands at once: against a centre rounded to whole pixels, an easing
-    // tail that small only flickers the edges by a pixel.
+    // (under half a device pixel at the screen's edge) lands at once: against a centre rounded to whole pixels, an
+    // easing tail that small only flickers the edges by a pixel.
     const k = 1 - Math.exp(-dt * FOLLOW), room = this.roomView(), zoomTo = room?.zoom ?? 1;
-    this.roomZoom = Math.abs(zoomTo - this.roomZoom) * height < 1 ? zoomTo : this.roomZoom + (zoomTo - this.roomZoom) * k;
+    this.roomZoom = Math.abs(zoomTo - this.roomZoom) * height * this.app.renderer.resolution < 1 ? zoomTo : this.roomZoom + (zoomTo - this.roomZoom) * k;
     const target = this.cameraTarget(room);
     this.cam.x += (target.x - this.cam.x) * k;
     this.cam.y += (target.y - this.cam.y) * k;
@@ -2162,12 +2257,15 @@ export class Game {
     this.kick *= Math.exp(-dt * 12);
     const kx = this.kick > 0.004 ? (Math.random() * 2 - 1) * this.kick * B : 0, ky = this.kick > 0.004 ? (Math.random() * 2 - 1) * this.kick * B : 0;
     const x = width / 2 - (cx + this.fxShake.x + kx) * scale, y = height / 2 - (cy + this.fxShake.y + ky) * scale;
-    this.camera.position.set(Math.round(x), Math.round(y));
+    // On whole device pixels, so a step of the camera moves every edge by the same whole pixels: rounded to CSS
+    // pixels, at 125% or 150% each step is 1.25 or 1.5 device pixels and the art's nearest-sampled edges crawl.
+    const r = this.app.renderer.resolution, px = Math.round(x * r) / r, py = Math.round(y * r) / r;
+    this.camera.position.set(px, py);
     // The showcase's pan is too slow for whole pixels, which step visibly: the world renders on whole pixels as ever,
     // and the compositor carries the canvas the remaining fraction, scaled a pixel past each edge so none shows.
     if (this.tour) {
       const k = 1 + 2 / Math.min(width, height);
-      this.host.style.transform = `translate(${x - Math.round(x)}px, ${y - Math.round(y)}px) scale(${k})`;
+      this.host.style.transform = `translate(${x - px}px, ${y - py}px) scale(${k})`;
     }
   }
 
@@ -2221,6 +2319,17 @@ export class Game {
     const f = this.fxFrame;
     f.dt = dt; f.time = this.time; f.scale = this.camera.scale.x; f.player.x = this.player.x; f.player.y = this.player.y;
     return f;
+  }
+
+  /**
+   * A room's frame: night falls or lifts, the room moves its pieces, then its light map is drawn, once everything in it
+   * stands where it's drawn this frame (`RoomContext.light`).
+   */
+  private updateRoom(f: Parameters<RoomScene['update']>[0]) {
+    const level = this.level, night = level.night;
+    night?.fade(f.dt);
+    level.room!.update(f);
+    night?.draw(f.dt);
   }
 
   /** A room's frame, filled for now (the view as `viewRect` last worked it out). */

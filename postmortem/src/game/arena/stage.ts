@@ -137,11 +137,10 @@ export async function buildStage(moment: Moment, atlases: Atlases): Promise<Stag
   const inner = new Container(), cliffs = buildCliffs(world, land), wallShadows = buildWallShadows(world);
   inner.addChild(cliffs, g, wallShadows);
   // The textures the set painted for itself, given back with it (not the atlases' its decals, walls and camps draw
-  // from, nor the foot shadows' shared ones).
+  // from, nor the foot shadows' shared ones). The wall shadows give theirs back as they are destroyed with the ground.
   const owned: Texture[] = [g.texture];
   const own = (c: Container) => { if (c instanceof Sprite) owned.push(c.texture); for (const ch of c.children) own(ch); };
   own(cliffs);
-  own(wallShadows);
   // The spawns' decals, in their team's colour.
   const decal = atlases.sprite('tiles', 'decal-spawntile');
   for (const s of moment.spawns ?? []) for (const p of s.tiles) {

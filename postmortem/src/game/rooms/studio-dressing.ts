@@ -5,7 +5,7 @@ import { Raster } from '../pixelart';
 import { BLUE, GOLD, TERRA } from './amphitheatre';
 import { GEM, IRON } from './apparatus';
 import type { RoomContext } from './index';
-import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight } from './night';
+import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, type FireLight } from './night';
 import { CH, CW, EASEL, HEARTH, hearthFire, NORTH, OAK, pane, SNOW, SUN, WINDOW, type StudioArt } from './studio';
 import { bake, castShadow, lightPiece, ROOF, roofLit, roofShafts, shafts, sunlit, surfaces, type Light, type Placed } from './studio-light';
 import {
@@ -48,6 +48,7 @@ const MANTEL_TOP = HEARTH.mantelZ[1] + 1;
 const smooth = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 
 export interface Dressing {
+  /** Moves the room's own pieces: the plants, the sun, the fire, the motes, the cat. */
   update(dt: number, time: number): void;
   /**
    * Light these over the dark, in art pixels: a rect, or a shape's silhouette (`tex`, white where lit), `a` how strongly
@@ -262,13 +263,28 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
     { x: 352, gy: 271, z: 4, power: 0.16, half: 50, reach: 170, color: NORTH_LIGHT },
   ];
   const surf = surfaces(room, placed), baked = bake(surf, lights);
-  const night = new Night(
-    ctx.renderer, baked.ambient, baked.wash, px,
-    { always: ctx.atlases.sprite('characters', 'prism', 0).texture.source, grey: ctx.atlases.sprite('effects', 'smoke', 0).texture.source }, AMBIENT,
-  );
-  night.set(true, true);
-  // The player walks right up to the worktable, the easel and the shelves: lit as the floor it stands on, not as their faces behind it.
-  night.lightFightersAtFeet();
+  // Lit at their feet: the player walks right up to the worktable, the easel and the shelves, and is lit as the floor
+  // it stands on, not as their faces behind it. Drawn after the room's update, once every piece stands where it's
+  // drawn and `light` has its rects: the light map lights the easel's canvases where they are and cuts what stands in
+  // front of the player out of its light, as they stand now.
+  const night = ctx.light({
+    ambient: baked.ambient, wash: baked.wash, px, color: AMBIENT,
+    frame: () => {
+      // The north light's shafts behind the easel, cut where its sign and canvases stand now.
+      ctx.renderer.render({ container: behindScene, target: behindRT, clear: true });
+      // The player's shadow runs from the fire and the lamp, and from the sun where it stands in it.
+      const bodies = ctx.fighters();
+      const sources: FireLight[] = [
+        { gx: FIRE.x * px, gy: FIRE.gy * px, power: 0.9 * fl, flick: fl },
+        { gx: LAMP_AT.x * px, gy: LAMP_AT.gy * px, power: 0.5, flick: 1 },
+      ];
+      for (const b of bodies) {
+        const bx = b.x / px, by = b.y / px;
+        if (sunlit(bx, by, 2)) sources.push({ gx: (bx - SUN.sx * 40) * px, gy: (by - SUN.sy * 40) * px, power: 2.2, flick: 1 });
+      }
+      return { bodies, fires: sources };
+    },
+  });
 
   // A swaying plant takes its own light with it: its rows' light replaces what was under them in the light map. No
   // two rows overlap (a plant's are a row pair each, the plants far apart), so every row's cut goes in before any
@@ -363,7 +379,9 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   // Render groups, the dust and the steam off the tea, last in `over` as each puff of steam is when it's added: they
   // come and go, rebuilding only their own draw order, not the room's.
   const air = new Container({ isRenderGroup: true }), steamLayer = new Container({ isRenderGroup: true });
-  over.addChild(night.overlay, bloom, ...beams, behind, ...roofBeams.map(r => r.front), air, night.effects, steamLayer);
+  // Over the dark, under the spells: the sun's bloom and shafts and the dust in them; the steam over the spells.
+  for (const c of [bloom, ...beams, behind, ...roofBeams.map(r => r.front), air]) over.addChildAt(c, over.getChildIndex(night.effects));
+  over.addChild(steamLayer);
 
   const dot = (c: number) => { const r = new Raster(1, 1); r.set(0, 0, c); return r.texture(); };
   const moteTex = dot(0xfff1d0);
@@ -419,6 +437,8 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
   const heartTex = heart().texture();
   const hearts: { s: Sprite; x: number; y: number; at: number; sway: number }[] = [];
   const CAT_HEAD = { x: 160 + 8, y: 226 - 17 };
+  /** The fire's flicker this frame, for the shadows it throws. */
+  let fl = 1;
 
   return {
     pet(time) {
@@ -435,9 +455,8 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
     },
     light(list) {
       while (rects.length < list.length) {
-        const l = night.lamp(Texture.WHITE);
-        l.pool.anchor.set(0);
-        rects.push(l.pool);
+        // Faces, not floor: the player standing north of the easel isn't lit as the canvas.
+        rects.push(night.face(Texture.WHITE));
       }
       while (covers.children.length < list.length) {
         const c = new Sprite(Texture.WHITE);
@@ -476,7 +495,6 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
       beams.forEach((b, k) => { b.alpha = 0.3 * sky * (0.7 + 0.45 * valueNoise(time * 0.19, k * 5.3, 14)); });
       roofLight.pool.alpha = sky;
       roofBeams.forEach((r, k) => { r.back.alpha = r.front.alpha = ROOF.shaft * sky * (0.7 + 0.45 * valueNoise(time * 0.17, k * 4.1 + 30, 14)); });
-      ctx.renderer.render({ container: behindScene, target: behindRT, clear: true });
       for (const m of motes) {
         m.age += dt;
         if (m.age >= m.life) { spawnMote(m); continue; }
@@ -498,7 +516,7 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
       }
 
       // The fire and its light.
-      const fl = flicker(time, 1);
+      fl = flicker(time, 1);
       fireSprite.texture = fireLamp.core!.texture = fireTex[Math.floor(time * 9) % fireTex.length];
       fireLamp.pool.alpha = 0.42 * fl;
       lampLamp.pool.alpha = 0.34 * (0.97 + 0.03 * Math.sin(time * 1.3));
@@ -566,18 +584,6 @@ export function dressStudio(ctx: RoomContext, room: StudioArt, px: number): Dres
       }
       // The loose curtain's hem in the draught.
       curtainSprite.texture = curtainFrames[Math.max(0, Math.min(2, Math.round(1 + (draught - 0.6) * 4 * Math.sin(time * 0.5))))];
-
-      // The player's shadow runs from the fire and the lamp, and from the sun where it stands in it.
-      const bodies = ctx.fighters();
-      const sources: FireLight[] = [
-        { gx: FIRE.x * px, gy: FIRE.gy * px, power: 0.9 * fl, flick: fl },
-        { gx: LAMP_AT.x * px, gy: LAMP_AT.gy * px, power: 0.5, flick: 1 },
-      ];
-      for (const b of bodies) {
-        const bx = b.x / px, by = b.y / px;
-        if (sunlit(bx, by, 2)) sources.push({ gx: (bx - SUN.sx * 40) * px, gy: (by - SUN.sy * 40) * px, power: 2.2, flick: 1 });
-      }
-      night.update(dt, bodies, sources, 1);
     },
   };
 }
