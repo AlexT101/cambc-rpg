@@ -11,7 +11,8 @@ import { WARD_SIGHT, type Entity, type Point, type World } from './world';
  * A ward on the start islet's neck, drawn as the visualiser draws one: an orb in our team's blue, beating its wings, bobbing
  * over its shadow. Its first E sends it flying to its spot by the museum, the camera following; there the view eases
  * out over its 13x13 sight and the fog clears from it outward, then it says what it found and the view comes back.
- * It keeps watch there for the session, its sight counted as the player's, and E reads its lines again.
+ * It keeps watch there from then on (across visits, `save.ts`), its sight counted as the player's, and E reads its
+ * lines again.
  */
 
 /** World pixels an art pixel: 2.5 times the characters' (40 art pixels a tile), so the ward reads at a glance. */
@@ -143,6 +144,19 @@ export class Ward {
     this.entity.y = this.to.y;
     this.world.occupy(this.entity);
     this.over.addChild(this.body);
+  }
+
+  /** At its spot already, its sight clear, as once it has shown it: sent off on an earlier visit (`save.ts`). */
+  place(time: number) {
+    if (this.state !== 'waiting') return;
+    this.state = 'placed';
+    this.world.vacate(this.entity);
+    this.entity.x = this.to.x;
+    this.entity.y = this.to.y;
+    this.world.occupy(this.entity);
+    this.cleared = this.sight.length;
+    this.body.zIndex = (this.to.y + FEET) * B;
+    this.pose(time);
   }
 
   /** Its lines were closed: the view comes back to the player. */

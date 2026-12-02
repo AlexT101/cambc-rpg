@@ -622,6 +622,13 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       }
     },
     trophy() { if (trophyAt < 0) trophyAt = ctx.time() + TROPHY_AFTER; },
+    won() {
+      if (trophyAt >= 0 || gateOpen) return;
+      ctx.world.add({ sprite: 'trophy', x: centre.x, y: centre.y, label: "Champions' Trophy", lines: TROPHY_LINES });
+      prize.stand(ctx.time());
+      // Long since risen: no rise, roar or look at it (`gateAt` stays unset).
+      openGate();
+    },
     focus: () => prize.framing(ctx.time()) ?? gateFocus(ctx.time()),
   };
 
@@ -649,10 +656,10 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       g.s.position.set(g.x, Math.round(g.y / px) * px);
       if (g.y >= g.until) { g.s.destroy(); grit.splice(i, 1); }
     }
-    if (gateAt < 0 && prize.settledAt() >= 0) gateAt = prize.settledAt() + GATE.after;
-    if (gateAt < 0 || time < gateAt) return;
-    const t = Math.min(1, (time - gateAt) / GATE.rise), e = smooth(t);
+    if (gateAt < 0 && !gateOpen && prize.settledAt() >= 0) gateAt = prize.settledAt() + GATE.after;
+    if (!gateOpen && (gateAt < 0 || time < gateAt)) return;
     if (!gateOpen) {
+      const t = Math.min(1, (time - gateAt) / GATE.rise), e = smooth(t);
       bars.position.y = (gateArt.y0 - e * (gateH + 1)) * px;
       beyond.alpha = 0.35 + 0.65 * e;
       spill.alpha = 0.22 * e;
@@ -667,16 +674,21 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       }
       if (time - dt < gateAt) { ctx.shake(0.05); scene.roar!(); }
       if (t < 1) return;
-      gateOpen = true;
-      bars.visible = false;
       ctx.shake(0.07);
-      for (let x = gateX0; x < gateX0 + GATE.width; x++) ctx.world.set(x, gateRow, Tile.Ground);
-      ctx.world.exits.push({ x0: gateX0, y0: gateRow, width: GATE.width, height: 1, to: HALL_ENTRY, reach: GATE.reach });
-      gateArrow = ctx.marker(gateFoot, 'up');
+      openGate();
     }
     // The light beyond breathes with its fires.
     beyond.alpha = 0.85 + 0.15 * flicker(time, 77);
     spill.alpha = 0.2 * flicker(time, 77);
+  }
+
+  /** The portcullis up for good: the passage walkable, an exit to the hall, and its arrow until the player goes through. */
+  function openGate() {
+    gateOpen = true;
+    bars.visible = false;
+    for (let x = gateX0; x < gateX0 + GATE.width; x++) ctx.world.set(x, gateRow, Tile.Ground);
+    ctx.world.exits.push({ x0: gateX0, y0: gateRow, width: GATE.width, height: 1, to: HALL_ENTRY, reach: GATE.reach });
+    gateArrow = ctx.marker(gateFoot, 'up', 'gate');
   }
 
   console.debug(`coliseum painted in ${Math.round(performance.now() - t0)} ms`);

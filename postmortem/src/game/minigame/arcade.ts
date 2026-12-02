@@ -3,6 +3,7 @@ import { ARCADE } from '../rooms/arcade-layout';
 import { GAMES, gameInfo } from './games';
 import { overlay, type OverlaySpec } from './hud';
 import type { ArcadeApi } from './types';
+import { progress } from '../save';
 
 /** Seconds between a win and its overlay. */
 const WIN_BEAT = 1.2;
@@ -26,14 +27,14 @@ export interface ArcadeHost {
 /**
  * The arcade's side of every minigame (`minigame/types.ts`): which game is on and whether it is still in play, its
  * overlays (a cabinet's card, the game's rules, game over, a win, "Exit Minigame?", the scoreboard), the level being
- * played, and each game's levels completed this session. Game tells it when a game is entered, restarted and left,
+ * played, and each game's levels completed (kept across visits, `save.ts`). Game tells it when a game is entered, restarted and left,
  * and ticks it so the rules wait for the iris to open.
  *
  * A cabinet's card is only the game's name, a sentence on what it is, a level dropdown beside Play, and an X to close it. The rules
  * come after, over the game's map: coming in, the view holds on the whole map under them, and closing them eases it in
  * to play.
  *
- * Levels: a game's level n is unlocked once level n - 1 is won this session. The card's dropdown offers each level
+ * Levels: a game's level n is unlocked once level n - 1 is won. The card's dropdown offers each level
  * (locked ones dimmed, won ones marked) and starts on the first not yet won, or the last once all are; a win offers the
  * next, and the scoreboard counts the levels won. A game without levels (the Deep Mine) reports its own count through
  * `progress`.
@@ -46,9 +47,14 @@ export class Arcade {
   /** The level being played, and the one a card's button or Next Level asked for (taken on entering). */
   private level = 0;
   private asked = 0;
-  /** Each game's levels won this session, and the best `progress` of a game without levels. */
-  private won = new Map<string, Set<number>>();
-  private best = new Map<string, number>();
+  /** Each game's levels won, and the best `progress` of a game without levels, kept across visits. */
+  private won = new Map<string, Set<number>>(
+    Object.entries(progress.get<Record<string, unknown>>('arcade.won') ?? {}).flatMap(([id, levels]) =>
+      Array.isArray(levels) ? [[id, new Set(levels.filter(n => Number.isInteger(n) && n >= 0))] as const] : []),
+  );
+  private best = new Map<string, number>(
+    Object.entries(progress.get<Record<string, unknown>>('arcade.best') ?? {}).flatMap(([id, n]) => (typeof n === 'number' && n > 0 ? [[id, n] as const] : [])),
+  );
   /** Bumped on every enter, restart and exit, so a win overlay due later is dropped if play has moved on. */
   private epoch = 0;
   /** The game was just entered: its rules show once the iris has opened (`tick`). */
@@ -135,6 +141,7 @@ export class Arcade {
       const set = this.won.get(id) ?? new Set<number>();
       set.add(n);
       this.won.set(id, set);
+      progress.set('arcade.won', Object.fromEntries([...this.won].map(([g, levels]) => [g, [...levels]])));
       // A beat for the win to land before the overlay holds the screen.
       setTimeout(() => {
         if (this.epoch !== epoch || this.current !== id || this.shown) return;
@@ -156,6 +163,7 @@ export class Arcade {
     progress: levels => {
       if (!this.current) return;
       this.best.set(this.current, Math.max(this.best.get(this.current) ?? 0, levels));
+      progress.set('arcade.best', Object.fromEntries(this.best));
     },
     restart: () => { if (this.current && !this.shown) this.host.restart(); },
     leave: () => this.leave(),
@@ -179,7 +187,7 @@ export class Arcade {
       if (this.shown) return;
       this.show({
         title: 'High Scores',
-        lines: ['Levels completed this session.'],
+        lines: ['Levels completed so far.'],
         rows: this.api.scores().map(({ info, levels }) => [info.title, `${levels} ${info.unit ?? 'levels'}`]),
         buttons: [{ label: 'Close', run: () => {} }],
         cancel: () => {},

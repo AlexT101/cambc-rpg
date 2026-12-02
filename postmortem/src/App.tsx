@@ -13,6 +13,7 @@ import type { BossBar, Reveal } from './game/combat/boss';
 import type { ArenaPanel } from './game/arena/types';
 import { ICON_SIZE, TOUCH_ONLY, UI_SCALE } from './ui';
 import { keyName, keyOf } from './keys';
+import { progress } from './game/save';
 
 /** Splash art per speaker: where the face sits in the 1920x1080 image (fractions) and how far to zoom. */
 const PORTRAITS: Record<string, { src: string; x: number; y: number; zoom: number }> = {
@@ -408,7 +409,9 @@ function Credits({ onClose, embedded = false }: { onClose: () => void; embedded?
 }
 
 /** The menu's buttons, in order. */
-const MENU = ['Resume', 'Controls', 'Credits'] as const;
+const MENU = ['Resume', 'Controls', 'Credits', 'Clear Progress'] as const;
+/** The Clear Progress page's buttons, side by side: Cancel first, and focused, so a stray E or Enter keeps it all. */
+const CLEAR = ['Cancel', 'Clear'] as const;
 
 /** The menu's Controls page: each row's keys, as this keyboard prints them, and what they do. */
 function controls(): [string[], string][] {
@@ -427,15 +430,26 @@ function controls(): [string[], string][] {
 /**
  * The menu, opened by Escape: the title card's name over the world, dimmed as the other menus dim it, and a column of
  * buttons boxed as the teleport menu's places. Controls shows the keys on a panel as the credits'; Credits shows the
- * credits as the tome by the spawn does. Each page goes back to the menu (Escape, E, a click outside or its button);
- * from the menu, Resume, Escape or a click outside closes it.
+ * credits as the tome by the spawn does. Clear Progress asks first, on a panel as the Controls page's: Clear forgets
+ * everything kept across visits (`save.ts`) and loads the page afresh. Each page goes back to the menu (Escape, a click
+ * outside or its button; E too on the Controls page); from the menu, Resume, Escape or a click outside closes it.
  */
 function PauseMenu({ onClose }: { onClose: () => void }) {
-  const [view, setView] = useState<'menu' | 'controls' | 'credits'>('menu');
+  const [view, setView] = useState<'menu' | 'controls' | 'credits' | 'clear'>('menu');
   const [focus, setFocus] = useState(0);
+  const [clearFocus, setClearFocus] = useState(0);
   const pressed = useRef(new Set<string>());
   const back = useCallback(() => setView('menu'), []);
-  const choose = useCallback((i: number) => { if (i === 0) onClose(); else setView(i === 1 ? 'controls' : 'credits'); }, [onClose]);
+  const choose = useCallback((i: number) => {
+    if (i === 0) onClose();
+    else if (i === 3) { setClearFocus(0); setView('clear'); }
+    else setView(i === 1 ? 'controls' : 'credits');
+  }, [onClose]);
+  const clear = useCallback((i: number) => {
+    if (i === 0) { back(); return; }
+    progress.clear();
+    location.reload();
+  }, [back]);
 
   useEffect(() => {
     if (view === 'credits') return;
@@ -448,6 +462,18 @@ function PauseMenu({ onClose }: { onClose: () => void }) {
         if (!['e', ' ', 'enter', 'tab', 'escape'].includes(k)) return;
         e.preventDefault();
         if (!e.repeat) back();
+        return;
+      }
+      if (view === 'clear') {
+        const across = STEPS[k]?.[0];
+        if (across || k === 'tab') {
+          e.preventDefault();
+          setClearFocus(i => (i + (across || 1) + CLEAR.length) % CLEAR.length);
+          return;
+        }
+        if (e.repeat) return;
+        if (['e', ' ', 'enter'].includes(k)) { e.preventDefault(); clear(clearFocus); }
+        else if (k === 'escape') { e.preventDefault(); back(); }
         return;
       }
       const step = STEPS[k]?.[1];
@@ -466,7 +492,7 @@ function PauseMenu({ onClose }: { onClose: () => void }) {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [view, focus, back, choose, onClose]);
+  }, [view, focus, clearFocus, back, choose, clear, onClose]);
 
   return (
     <>
@@ -497,6 +523,19 @@ function PauseMenu({ onClose }: { onClose: () => void }) {
               ))}
             </div>
             <button className="tp-item focused pause-back" onClick={back}>Back</button>
+          </div>
+        )}
+        {view === 'clear' && (
+          <div className="credits-panel pause-panel pause-confirm" onClick={e => e.stopPropagation()}>
+            <div className="tp-head">Clear Progress</div>
+            <p className="credits-text">Are you sure? This cannot be undone.</p>
+            <div className="pause-choices">
+              {CLEAR.map((label, i) => (
+                <button key={label} className={`tp-item${i === clearFocus ? ' focused' : ''}`} onMouseEnter={() => setClearFocus(i)} onClick={() => clear(i)}>
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>

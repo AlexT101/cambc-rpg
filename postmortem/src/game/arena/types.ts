@@ -72,7 +72,7 @@ export type Ev =
   | { k: 'recall_start' | 'recall_end' | 'tribute_start' | 'tribute_end' | 'teleport_start' | 'teleport_end'; a: number; at?: Tile; f?: Tile }
   | { k: 'recall_cancel' | 'tribute_cancel'; a: number; cause?: string };
 
-/** The bets won this session, of those placed. */
+/** The bets won, of those placed and settled, kept across visits. */
 export interface Tally { won: number; placed: number }
 
 /** Where each fighter's sprite is in the characters atlas, for its portrait: the sheet, its size, and each one's drawn box. */

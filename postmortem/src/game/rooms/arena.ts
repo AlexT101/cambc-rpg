@@ -258,8 +258,8 @@ export function buildArena(ctx: RoomContext): RoomScene {
 
   // ------------------------------------------------ the bookie's corner
   let bookieBody: Body, bookieArrow: { dismiss(): void } | null = null;
-  /** Whether she has greeted the player: once a session, as the room is built once. */
-  let greeted = false;
+  /** Whether she has greeted the player: once, kept across visits (`save.ts`). */
+  let greeted = ctx.saved.flag('greeted');
   {
     const foot = (COUNTER.y + 1) * P - 3, cx = (COUNTER.x + COUNTER.w / 2) * P;
     const frame = atlases.sprite('characters', BOOKIE.sprite, 0), bookie = new Body(BOOKIE.sprite, frame);
@@ -271,7 +271,7 @@ export function buildArena(ctx: RoomContext): RoomScene {
     bookieBody = bookie;
     // An arrow over her head until the book is first opened, as over Tavi outdoors.
     const c = contentBounds(frame);
-    bookieArrow = ctx.marker({ x: bookie.x - (c.left + c.width / 2 - frame.anchorX) * CPX, y: bookie.y - (frame.anchorY - c.top) * CPX }, 'down');
+    bookieArrow = ctx.marker({ x: bookie.x - (c.left + c.width / 2 - frame.anchorX) * CPX, y: bookie.y - (frame.anchorY - c.top) * CPX }, 'down', 'bookie');
     // The counter: two crates end to end, the book open on it.
     stand(crate(COUNTER.w * P - 2, 10, 13, 77), cx, foot);
     footShadow(cx + 3, foot - 2, 26, 4, 0.55);
@@ -285,7 +285,7 @@ export function buildArena(ctx: RoomContext): RoomScene {
     // Their light centred on the counter's top rather than the floor before it, so it falls back on her.
     [-19, 17].forEach((dx, n) => addLantern(cx + dx, foot - 28, foot - 18, foot * PX + 2, 60 + n));
   }
-  // The slate, with the session's tally chalked on it.
+  // The slate, with the tally chalked on it: every bet settled, across visits.
   const board = { w: 40, h: 26, legs: 9, x: 30 * P - 2, foot: (COUNTER.y + 1) * P - 4 };
   stand(slateBoard(board.w, board.h, board.legs), board.x, board.foot);
   footShadow(board.x + 3, board.foot - 1, 16, 3, 0.45);
@@ -388,7 +388,9 @@ export function buildArena(ctx: RoomContext): RoomScene {
 
   // ------------------------------------------------ the fights
   const deck = new Deck(DEV ? new URLSearchParams(location.search).get('fight') : null);
-  const tally: Tally = { won: 0, placed: 0 };
+  const kept = ctx.saved.get<Tally>('tally');
+  const tally: Tally = kept && Number.isInteger(kept.won) && Number.isInteger(kept.placed) && kept.won >= 0 && kept.placed >= kept.won
+    ? { won: kept.won, placed: kept.placed } : { won: 0, placed: 0 };
   drawTally(tally);
   let state: State = 'idle', engaged = false, bet: Side | null = null, won = false, overAt = -1;
   type Fight = { moment: Moment; stage: StageSet | null; bout: Bout | null; struck?: boolean; failed?: boolean };
@@ -459,6 +461,7 @@ export function buildArena(ctx: RoomContext): RoomScene {
     overAt = -1;
     won = bet === current!.moment.winner;
     if (won) tally.won++;
+    ctx.saved.set('tally', { ...tally });
     drawTally(tally);
     state = 'reveal';
     upcoming = prepare(deck.next());
@@ -485,7 +488,7 @@ export function buildArena(ctx: RoomContext): RoomScene {
       bookieArrow?.dismiss();
       bookieArrow = null;
       // The first time, she greets the player (the game shows her `lines`), and the book opens once that is closed.
-      if (!greeted) { greeted = true; return false; }
+      if (!greeted) { greeted = true; ctx.saved.mark('greeted'); return false; }
       engaged = true;
       ctx.engage(true);
       if (state === 'idle') state = 'card';

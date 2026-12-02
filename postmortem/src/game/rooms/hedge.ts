@@ -628,7 +628,9 @@ export function buildHedge(ctx: RoomContext): RoomScene {
   // ------------------------------------------------ the run
   let phase: 'ready' | 'running' | 'caught' | 'won' = 'ready';
   let t0 = 0, clock = 0, spotted = 0, caughtAt = 0, taken = false, attempts = 1;
-  const best: number[] = LEVELS.map(() => Infinity);
+  /** The best time on each level, kept across visits (`save.ts`; Infinity, unwon, is kept as null). */
+  const kept = ctx.saved.get<unknown[]>('best');
+  const best: number[] = LEVELS.map((_, n) => { const v = Array.isArray(kept) ? kept[n] : null; return typeof v === 'number' && v > 0 ? v : Infinity; });
   let hiddenNow = false;
 
   /** The gate drawn `gateK` of the way sunk, eased; gone from the sorted layer once flush, leaving its plate. */
@@ -778,6 +780,7 @@ export function buildHedge(ctx: RoomContext): RoomScene {
         phase = 'won';
         const before = best[laid];
         best[laid] = Math.min(before, clock);
+        if (clock < before) ctx.saved.set('best', best.map(v => (Number.isFinite(v) ? v : null)));
         ctx.arcade.win([
           `Time ${fmt(clock)} s`,
           spotted ? `Spotted ${spotted} ${spotted === 1 ? 'time' : 'times'}` : ink('Never spotted', INK.green),

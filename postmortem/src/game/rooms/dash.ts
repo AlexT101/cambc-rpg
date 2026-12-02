@@ -135,8 +135,9 @@ export function buildDash(ctx: RoomContext): RoomScene & { gauntlet: unknown } {
   let level = 0, state: 'ready' | 'running' | 'fell' | 'done' = 'ready', t0 = 0, last = 0, fellAt = 0;
   /** The minigame's clock as last updated: it stops while play is held, unlike `ctx.time()`. */
   let now = 0;
-  /** The session's best time on each level. */
-  const best = DASH_LEVELS.map(() => Infinity);
+  /** The best time on each level, kept across visits (`save.ts`; Infinity, unrun, is kept as null). */
+  const kept = ctx.saved.get<unknown[]>('best');
+  const best = DASH_LEVELS.map((_, n) => { const v = Array.isArray(kept) ? kept[n] : null; return typeof v === 'number' && v > 0 ? v : Infinity; });
   const fmt = (s: number) => (Number.isFinite(s) ? s.toFixed(2) : '--.--');
   const medal = (s: number) => {
     const i = DASH_LEVELS[level].medals.findIndex(m => s <= m);
@@ -217,6 +218,7 @@ export function buildDash(ctx: RoomContext): RoomScene & { gauntlet: unknown } {
           state = 'done';
           const record = last < best[level];
           best[level] = Math.min(best[level], last);
+          if (record) ctx.saved.set('best', best.map(v => (Number.isFinite(v) ? v : null)));
           const m = medal(last);
           ctx.arcade.win([
             m ? ink(`${m.name[0]}${m.name.slice(1).toLowerCase()} medal`, m.color) : 'No medal',

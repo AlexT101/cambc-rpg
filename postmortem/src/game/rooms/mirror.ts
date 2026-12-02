@@ -40,7 +40,7 @@ const PAD = 0x5ad6ff;
 const GHOST = 0.6;
 /** Seconds the fall shows before the game-over overlay. */
 const FALL_BEAT = 1.1;
-/** The fewest steps each level was won in this session. */
+/** The fewest steps each level was won in, kept across visits (`save.ts`), read in as the room is first built. */
 const best = new Map<number, number>();
 
 /** A level's tiles into the room's world. */
@@ -92,6 +92,7 @@ function paint(g: Graphics, l: MirrorLevel) {
 }
 
 export function buildMirror(ctx: RoomContext): RoomScene {
+  if (!best.size) for (const [k, v] of Object.entries(ctx.saved.get<Record<string, unknown>>('best') ?? {})) if (typeof v === 'number' && v > 0) best.set(Number(k), v);
   const floor = new Graphics();
   // On each pad, a faint figure of the twin it is for, stood as Game stands a body on its tile (feet at 0.72 down).
   const ghost = (name: string) => {
@@ -118,10 +119,11 @@ export function buildMirror(ctx: RoomContext): RoomScene {
     if (phase === 'fell') banner.set('FELL!', [], INK.red);
     else banner.set(null);
   };
-  /** The result on the win overlay: the steps against par, and the session's best when this wasn't it. */
+  /** The result on the win overlay: the steps against par, and the best when this wasn't it. */
   const result = () => {
     const par = parOf(n), prev = best.get(n);
     best.set(n, Math.min(prev ?? Infinity, steps));
+    ctx.saved.set('best', Object.fromEntries(best));
     return [
       `Both on their pads in ${steps} steps`,
       steps <= par ? ink(`On par (${par})`, INK.gold) : ink(`${steps - par} over par (${par})`, INK.dim),

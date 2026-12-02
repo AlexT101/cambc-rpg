@@ -61,8 +61,8 @@ History: `pm-arcade` was cut from `postmortem` at `3e1190f8`. It merges the five
 - **Start and restart:** `start(again)` lays the level from its beginning and shows the game's HUD. Game calls it on entry and on every restart, after making the bodies whole and the abilities ready. It may return where the player (and Issac) stand.
 - **Failure:** the game calls `ctx.arcade.fail(text, detail)`. Dying in a fight calls it for the game (the mine adds its own words in `died()`). The game-over overlay shows the text in red, with Restart and Exit. The world's death screen and the respawn at the spawn are never used in a game.
 - **Leaving:** Escape, an exit tile, T or the Exit Minigame button mid-game shows "Exit Minigame?" with Exit and Keep Playing, unless the game's `atStake()` says nothing would be lost. After `ctx.arcade.win()`, or from the game-over overlay, the player leaves at once. Leaving lands in the arcade, on the tile in front of the game's cabinet, also when the game was entered by URL.
-- **Levels:** `info.levels` says how many levels a game has (1 if unset). `ctx.arcade.level()` is the level to lay out (from 0), read in `start()`. The card's dropdown lists the levels, locked ones dimmed. Level n unlocks once level n − 1 is won this session.
-- **Results:** `ctx.arcade.win(lines)` marks the current level won. After 1.2 s the win overlay shows the lines, with Next Level (if there is one), Replay and Exit. The scoreboard counts each game's levels won this session, in memory. A game without levels (the Deep Mine) reports its own count with `ctx.arcade.progress(n)`.
+- **Levels:** `info.levels` says how many levels a game has (1 if unset). `ctx.arcade.level()` is the level to lay out (from 0), read in `start()`. The card's dropdown lists the levels, locked ones dimmed. Level n unlocks once level n − 1 is won.
+- **Results:** `ctx.arcade.win(lines)` marks the current level won. After 1.2 s the win overlay shows the lines, with Next Level (if there is one), Replay and Exit. The scoreboard counts each game's levels won. Both are kept across visits in localStorage (`src/game/save.ts`), as is each game's best (a room's own, through `ctx.saved`). A game without levels (the Deep Mine) reports its own count with `ctx.arcade.progress(n)`.
 - **Clock:** while play is held (an overlay, a menu, dialogue), a game's room isn't updated, and the `time` it gets stops too, as does `ctx.playTime()` (Game's play clock, which the champion's cooldowns, stuns and shields also keep); `ctx.time()` runs on, for what only shows.
 - **Keys:** `key(k, repeat)` takes a game's own keys first (R restarts through `ctx.arcade.restart()`; the Mirror Hall's Z undoes).
 - **Room-wide mechanics:** three optional fields run in Game, each used by one game: `step`/`landed` (the Mirror Hall's mirrored walking), `breakables` (the Dash Gauntlet's one-hit clusters and spent dash) and `descent` (the Deep Mine's floors and chasing monsters).
@@ -136,11 +136,11 @@ A dungeon you go down floor by floor. Each floor has more and tougher monsters t
 | Prism | The run's gems add 1.5 Focus each, as carried gems do in the game. |
 | Scaling | Monster count, mix (wolves first, then elks, then golems), health and damage all rise with depth. The numbers are in `MINE` in `rooms/mine.ts`. |
 | Ladder | Appears once every monster is dead. E or walking into it goes down and heals a share of max health. Nothing else heals in the mine. |
-| Altar | Appears beside the ladder on every 5th floor. E banks the floor into the session's best and returns you to the top at full health, bare. |
+| Altar | Appears beside the ladder on every 5th floor. E banks the floor into the game's best and returns you to the top at full health, bare. |
 | Gems | The packs' real payouts, the run's own: shown, and Prism's Focus, never added to the champion's gems or gold. |
 | Death | Loses the run. The game-over overlay reads "Died on Floor N", with the gems and shards lost; Restart goes back to the top, the banked best kept. |
 | HUD | The kit's strip (floor, the run's gems, the deepest floor banked, the next altar; a cleared floor names its shard) and a panel of the kit's style at the top left: the champion's Strength, Health and Focus with what shards (and Prism's gems) added, the shards by family and stat (the newest lit for a few seconds), and any emblem with its passive. |
-| Scoreboard | Floors: the deepest floor banked at an altar in the session. |
+| Scoreboard | Floors: the deepest floor banked at an altar. |
 | Leaving | From the top floor at once; below it, after the exit confirmation. |
 
 **Balance** (`mine-bot.mjs`, never banking, so each run shows how far it gets). A floor's harm to the champion grows about as its monster count squared (more monsters, hitting for longer), while shards add linearly. The first curve (health and damage +0.05 a floor, budget 3 + 1.6 a floor) therefore hit a cliff: floors 1–5 cost almost nothing, and most runs died on floors 6–8, even arriving at full health. The numbers now start a little harder and grow slower (`MINE` in `rooms/mine.ts`): elks and golems cost 5 and 9 points, and the ladder heals 35%. With them, 20 runs per champion, this share of the runs that pushed on from each altar cleared the next five floors:
@@ -193,7 +193,7 @@ A stealth game. Sneak through a walled garden past patrolling guards, take a gem
 | Wards (levels 2 and 5) | The start island's ward (`wardFigure` in `ward.ts`), its orb in its guard's colour. Each belongs to a guard and stands still, seeing radius 3 (the game's 6 to a champion's 8). A guard sees through its own ward, so a ward that spots Tavi sends its guard from wherever it is. |
 | Catching | After a beat, the game-over overlay reads "Caught!"; Restart starts the level again. |
 | The cache | Taking it opens a gate. Level 1 moves its middle guard onto the way in. Level 2's north guard walks to the cache's corner and places its ward there (from within 2 tiles, replacing the old one, as in the game). Level 5's warden walks west and wards the way in. |
-| Win | Back on the start pad with the gems. A banner, then the win overlay with the time, the times spotted, and the session's best for the level. |
+| Win | Back on the start pad with the gems. A banner, then the win overlay with the time, the times spotted, and the best for the level. |
 | Camera | Follows Tavi at zoom 0.8, held inside the garden. |
 | HUD | The kit's strip: level, gems, time, times spotted; Tavi's state (unseen, seen, spotted, hidden, caught) and the try. |
 
@@ -334,7 +334,7 @@ A time trial as Vendetta over floor islands and holes. The dash crosses holes bu
 **Known rough edges:**
 - Each level's view frames its own rows, so the levels are drawn at different scales: 0.71×, 0.8×, 0.77×, 0.8× and 0.77× at 1440×900 (0.67× to 0.8× at 1280×720).
 - A keyed dash needs the direction held before Q. Pressing Q before the second key of a diagonal aims straight, which over the stones is a fall.
-- Best times are kept per level for the session, in the room. The scoreboard counts levels won, not times.
+- Best times are kept per level, across visits (`ctx.saved`). The scoreboard counts levels won, not times.
 
 **Scripts** (`scripts/minigames/`):
 - `dash-design.mjs [LEVEL]` checks each course: every walking area has a cluster in reach, the fastest route keyed and with the pointer, the share of keyed aims that fall at each dash on the route, and no stuck state either way. It writes `.tmp/route-<level>.json`.
@@ -361,7 +361,7 @@ A mirror puzzle with Cassi and Issac, after the maps' symmetry and "one pick, tw
 | Bump | A body a wall stops leans into it and springs back, on whole sprite pixels (6 straight, 4 a side on a diagonal), eased in over the step's first 40% and eased out over the rest, while the other body hops. A slide doesn't bump. A step neither body takes (both stopped, or a collision) shows nothing. |
 | Keys | R restarts and Z undoes, only during play and between steps: a fall or a win stands, a step under way included. |
 | Falling | A hole drops both: the room flashes red, and the hole's dark closes over the body that fell (drawn by the room, as Game eases champions' alpha back to 1 while play is held). After a beat, the game-over overlay reads "Fell!". |
-| Result | The strip shows the level and the steps. A win makes both glow gold, then the win overlay reads "Both home in N steps", "On par (P)" in gold or "K over par (P)", and the session's best for the level when this win wasn't it. Par is the solver's fewest steps, found on the level's first win. |
+| Result | The strip shows the level and the steps. A win makes both glow gold, then the win overlay reads "Both home in N steps", "On par (P)" in gold or "K over par (P)", and the best for the level when this win wasn't it. Par is the solver's fewest steps, found on the level's first win. |
 | Pads | Both one colour, each with a faint figure (the champion's own sprite at 60% alpha) of the twin it is for: Cassi's and Issac's, stood on the pad as a body stands on its tile. |
 | Rules | Three lines: get both onto their pads at once (the figures say whose is whose), what a wall does, and Z. |
 | Champion | Played as Cassi & Issac, restored on leaving. Attacks and C do nothing in the room. |

@@ -46,6 +46,7 @@ import { Ward } from './ward';
 import { GLYPH, Tribute } from './tribute';
 import { DEV } from '../dev';
 import { keyName, keyOf, layoutReady } from '../keys';
+import { packBits, progress, savedFor, unpackBits } from './save';
 
 const VOID_COLOR = 0x0d0e12;
 /** The showcase's view: tiles across the screen's shorter side, and its pan in tiles a second. */
@@ -216,6 +217,8 @@ interface Level {
   /** Ground warnings, under the sprites. */
   telegraphs: Telegraphs;
   boss?: Boss;
+  /** Its boss was beaten on an earlier visit (`save.ts`), so it has none: a boss's room still, as one beaten now is. */
+  beaten?: boolean;
 }
 
 /** Seconds from a win outdoors to its memento's arrival: once the victory banner has cleared. */
@@ -280,6 +283,12 @@ export class Game {
    * (keyed by the room's handle), on whichever level each stands.
    */
   private markers = new Map<object, Marker>();
+  /** The arrows whose dismissal is kept (`save.ts`), by what they mark. */
+  private markerIds = new Map<object, string>();
+  /** Where the player last stood outdoors, kept as where play picks up (`save.ts`) while it is in a room. */
+  private outdoorTile = { x: 0, y: 0 };
+  /** What this game hands the save to read as it writes, taken back on `destroy`. */
+  private unsave: (() => void)[] = [];
   exportGround?: () => { key: string; url: string }[];
   private fogEnabled = true;
   private clouds!: TilingSprite;
@@ -513,7 +522,7 @@ export class Game {
       if (!building) {
         const u = this.addUnit(e.sprite, e.x, e.y, e.flip, e);
         this.units.push(u);
-        if (e.marker) this.addMarker(e, this.outdoor, this.headOf(u));
+        if (e.marker) this.addMarker(e, this.outdoor, this.headOf(u), 'down', e.label);
         continue;
       }
       const b = building(e);
@@ -530,7 +539,7 @@ export class Game {
         }
         this.buildings.push({ update: b.update, parts, box, away: null });
       }
-      if (e.marker) { const r = b.body.getLocalBounds(); this.addMarker(e, this.outdoor, { x: (e.x + (e.w ?? 1) / 2) * B, y: b.body.y + r.minY }); }
+      if (e.marker) { const r = b.body.getLocalBounds(); this.addMarker(e, this.outdoor, { x: (e.x + (e.w ?? 1) / 2) * B, y: b.body.y + r.minY }, 'down', e.label); }
     }
     this.groupCamps();
     const den = this.world.entities.find(e => e.sprite === 'cave');
@@ -540,19 +549,30 @@ export class Game {
     const ward = this.world.entities.find(e => e.ward);
     if (ward) {
       this.ward = new Ward(this.world, this.atlases, ward, this.sorted, this.shadows, this.bars);
-      if (ward.marker) this.addMarker(ward, this.outdoor, this.ward.head());
+      // Sent off on an earlier visit, it keeps watch by the museum from the start.
+      if (this.keeping && progress.get('ward')) { this.ward.place(this.time); this.wardSeen = this.ward.seen; }
+      else if (ward.marker) this.addMarker(ward, this.outdoor, this.ward.head(), 'down', ward.label);
     }
     this.intro = params.get('intro') !== '0';
     const at = params.get('at')?.split(',').map(Number);
     this.tile = at?.length === 2 && this.world.walkable(at[0], at[1]) ? { x: at[0], y: at[1] } : { ...this.world.start };
     this.spawn = { ...this.tile };
+    // Play picks up where it was left outdoors, though a death there still sends the player back to the spawn.
+    const kept = this.keeping && !at && !params.get('room') ? progress.get<Point>('at') : undefined;
+    // Not on Fish's ground once they're beaten: their memento stands there from the start (left there before it rose).
+    const home = this.world.landmarks.fish, onPrize = (p: Point) => !!home && progress.has('beaten', 'outdoor') && p.x === home.x && p.y === home.y;
+    if (kept && Number.isInteger(kept.x) && Number.isInteger(kept.y) && this.world.walkable(kept.x, kept.y) && !onPrize(kept)) this.tile = { x: kept.x, y: kept.y };
+    this.outdoorTile = { ...this.tile };
     this.startIslet = this.isletBelowTavi();
     this.player = this.addUnit('prism', this.tile.x, this.tile.y);
+    if (this.keeping) this.restore();
     if (params.get('boss') !== '0') this.makeBoss(this.outdoor);
     this.fishSpot = this.fishApproach();
     this.cam = { x: this.player.x, y: this.player.y };
     const over = layer(view);
     this.outdoor.fog = new FogOfWar(this.world, view, this.app.renderer);
+    const explored = this.keeping ? unpackBits(progress.get('fog'), this.outdoor.explored.length) : null;
+    if (explored) this.outdoor.explored.set(explored);
     view.addChild(this.bars);
     const top = layer(view);
     // The ambient effect brings its own motes, on the art's grid.
@@ -594,7 +614,40 @@ export class Game {
     const room = params.get('room');
     if (room && ROOMS[room] && !this.tour) this.switchLevel(this.roomEntry(room)());
     this.callbacks.onStatus(null);
+    if (this.keeping) this.keep();
     if (DEV) (window as unknown as { game: Game }).game = this;
+  }
+
+  /** Progress is kept (`save.ts`): not for the showcase, which only pans over the islands. */
+  private get keeping() { return progress.enabled && !this.options.showcase; }
+
+  /** What an earlier visit kept, before the first frame: the champion, the purse, the reveals already seen. */
+  private restore() {
+    const champ = progress.get<string>('champion');
+    if (champ && champion(champ)) this.setCharacter(champ, true);
+    const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+    this.gems = Math.floor(n(progress.get('gems')));
+    this.gold = n(progress.get('gold'));
+    this.tributed = Math.floor(n(progress.get('tributed')));
+    this.pastStart = progress.get('pastStart') === true;
+    const revealed = progress.get<unknown>('revealed');
+    if (Array.isArray(revealed)) for (const name of revealed) if (typeof name === 'string') this.revealed.add(name);
+    this.showGems();
+    this.callbacks.onGold?.(Math.floor(this.gold));
+  }
+
+  /** What changes as play goes, read off the game as the save is written. */
+  private keep() {
+    const provide = (key: string, get: () => unknown) => this.unsave.push(progress.provide(key, get));
+    // The champion picked, not one a minigame lent.
+    provide('champion', () => this.minigameFrom ?? this.champ);
+    provide('gems', () => this.gems);
+    provide('gold', () => this.gold);
+    provide('tributed', () => this.tributed);
+    provide('pastStart', () => this.pastStart || undefined);
+    provide('fog', () => packBits(this.outdoor.explored));
+    // Dead outdoors, the spawn, where the player would come back; a minigame's game over is no death of the champion's.
+    provide('at', () => (this.dead && !this.minigame ? this.spawn : this.level === this.outdoor ? this.tile : this.outdoorTile));
   }
 
   /**
@@ -616,6 +669,8 @@ export class Game {
 
   destroy() {
     this.destroyed = true;
+    for (const f of this.unsave) f();
+    this.unsave = [];
     this.host.classList.remove('attack');
     resetDepths();
     window.removeEventListener('keydown', this.onKeyDown);
@@ -966,11 +1021,13 @@ export class Game {
       place: (a, b) => { if (this.level === level) this.placeTwins(a, b); },
       twins: () => (this.level === level && this.partner ? { a: this.player.sprite, b: this.partner.unit.sprite } : null),
       arcade: this.arcade.api,
-      marker: (at, dir) => {
-        const key = {};
-        this.addMarker(key, level, at, dir);
-        return { dismiss: () => this.markers.get(key)?.dismiss(this.time) };
+      marker: (at, dir, id) => {
+        const key = {}, kept = id && `${name}.${id}`;
+        if (kept && this.keeping && progress.has('arrows', kept)) return { dismiss: () => {} };
+        this.addMarker(key, level, at, dir, kept || undefined);
+        return { dismiss: () => this.dismissMarker(key) };
       },
+      saved: savedFor(name),
     });
     // A minigame's breakable camps are units of its own world.
     if (level.room.minigame?.breakables) for (const e of world.entities) if (CAMPS.has(e.sprite)) level.units.push(this.addUnit(e.sprite, e.x, e.y, false, e, level));
@@ -980,7 +1037,10 @@ export class Game {
     return level;
   }
 
-  private addMarker(e: object, level: Level, at: Point, dir: MarkerDirection = 'down') {
+  /** An arrow over `e` until it is used; with an `id`, its dismissal is kept, and one dismissed before never shows. */
+  private addMarker(e: object, level: Level, at: Point, dir: MarkerDirection = 'down', id?: string) {
+    if (id && this.keeping && progress.has('arrows', id)) return;
+    if (id) this.markerIds.set(e, id);
     const m = new Marker(at, this.markers.size * 0.37, dir);
     // In a room a down arrow hangs over its light as well, so a dark room doesn't dim it.
     (dir === 'down' && level !== this.outdoor ? level.bars : level.sorted).addChild(m.view);
@@ -1005,6 +1065,12 @@ export class Game {
     if (on === this.attackCursor) return;
     this.attackCursor = on;
     this.host.classList.toggle('attack', on);
+  }
+
+  private dismissMarker(e: object) {
+    this.markers.get(e)?.dismiss(this.time);
+    const id = this.markerIds.get(e);
+    if (id && this.keeping) progress.add('arrows', id);
   }
 
   private updateMarkers() {
@@ -1050,7 +1116,7 @@ export class Game {
     }
     // Not on auto-repeat, so holding the key that closed a dialogue doesn't reopen it.
     if ((k === 'e' || k === 'enter') && !e.repeat && !this.paused && !this.travel && this.prompt) {
-      this.markers.get(this.prompt)?.dismiss(this.time);
+      this.dismissMarker(this.prompt);
       if (this.prompt.door) this.travelTo(this.roomEntry(this.prompt.door));
       else if (this.minigame?.descent && this.prompt.sprite === 'mine-ladder') this.mineDescend();
       else if (this.minigame?.descent && this.prompt.sprite === 'mine-altar') this.mineBank();
@@ -1250,6 +1316,7 @@ export class Game {
     this.frameT = 0;
     this.framing = null;
     const from = this.level, to = p.level === 'outdoor' ? this.outdoor : this.room(p.level);
+    if (from === this.outdoor) this.outdoorTile = { ...this.tile };
     this.clearCombat(from);
     if (from !== to && from.boss?.started && !from.boss.defeated) this.resetBoss(from);
     from.view.visible = false;
@@ -2908,7 +2975,7 @@ export class Game {
   private updateAbilityBar() {
     const t = this.tile;
     if (!this.pastStart && (this.level !== this.outdoor || !this.startIslet.has(t.y * this.outdoor.world.width + t.x))) this.pastStart = true;
-    const wanted = (this.pastStart && (this.level === this.outdoor || !!this.level.boss)) || !!this.minigame?.combat;
+    const wanted = (this.pastStart && (this.level === this.outdoor || !!this.level.boss || !!this.level.beaten)) || !!this.minigame?.combat;
     const change = this.travel ?? this.beaming;
     const shown = !change || this.barShown === null ? wanted : change.switched && !wanted ? false : this.barShown;
     if (shown === this.barShown) return;
@@ -2937,6 +3004,13 @@ export class Game {
 
   /** A room's boss, waiting: Mite in the coliseum, at the floor's far end from the door; BattleCats in the cave. */
   private makeBoss(level: Level) {
+    // Beaten on an earlier visit: no fight, its prize standing.
+    if (this.keeping && progress.has('beaten', level.name)) {
+      level.beaten = true;
+      if (level === this.outdoor) this.fishMemento(true);
+      else level.room?.won?.();
+      return;
+    }
     if (level === this.outdoor) {
       const lair = (this.lair ??= this.fishLair());
       if (lair) level.boss = new Fish(this.arenaFor(level), lair.home);
@@ -2985,6 +3059,7 @@ export class Game {
         if (this.revealed.has(level.name) || !this.callbacks.onReveal) boss.start(arena);
         else {
           this.revealed.add(level.name);
+          if (this.keeping) progress.add('revealed', level.name);
           this.setPaused(true, 'reveal');
           this.callbacks.onReveal(boss.reveal);
         }
@@ -3066,7 +3141,10 @@ export class Game {
       heal: amount => { for (const u of game.champions()) { const h = game.health(u); h.hp = Math.min(1, h.hp + amount); } },
       shake: amount => { game.kick = Math.max(game.kick, amount); },
       night: on => level.room?.night?.(on),
-      trophy: () => (level.room ? level.room.trophy?.() : game.fishMemento()),
+      trophy: () => {
+        if (game.keeping) progress.add('beaten', level.name);
+        return level.room ? level.room.trophy?.() : game.fishMemento();
+      },
       loot: (from, gems, gold, to) => {
         if (game.level !== level) return;
         const at = (p: Point) => ({ x: (p.x + 0.5) * B, y: (p.y + 0.72) * B });
@@ -3246,18 +3324,24 @@ export class Game {
     if (u) u.foe!.revealedUntil = this.fightTime + 2.5;
   }
 
-  /** Fish beaten: their memento rises in their clearing once the victory banner has cleared. */
-  private fishMemento() {
+  /**
+   * Fish beaten: their memento rises in their clearing once the victory banner has cleared; `standing`, beaten on an
+   * earlier visit, it stands there already.
+   */
+  private fishMemento(standing = false) {
     const lair = this.lair ?? this.fishLair();
     if (this.prize || !lair) return;
     const w = this.outdoor.world, home = lair.home;
     this.prize = {
-      at: this.time + PRIZE_AFTER,
+      at: standing ? -1 : this.time + PRIZE_AFTER,
       memento: fishMemento({
         atlases: this.atlases, sorted: this.outdoor.sorted, shadows: this.outdoor.shadows, tile: home, theme: w.islandAt(home.x + 0.5, home.y + 0.5).theme,
         blades: this.foliage.blades, claim: b => this.foliage.claim(b), shake: a => { if (this.level === this.outdoor) this.kick = Math.max(this.kick, a); },
       }),
     };
+    if (!standing) return;
+    w.add({ sprite: 'memento', x: home.x, y: home.y, label: FISH_PLAQUE.label, lines: FISH_PLAQUE.lines });
+    this.prize.memento.stand(this.time);
   }
 
   private updatePrize(dt: number) {
@@ -3312,6 +3396,7 @@ export class Game {
   /** Sends the ward off to its spot by the museum; play waits while it shows what it sees. */
   private launchWard() {
     this.ward!.launch(this.time);
+    if (this.keeping) progress.set('ward', true);
     this.setPaused(true, 'ward');
     this.updatePrompt();
     this.callbacks.onCutscene?.(true);

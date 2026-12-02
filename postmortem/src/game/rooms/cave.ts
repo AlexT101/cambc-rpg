@@ -150,6 +150,9 @@ function shaftTexture(w: number, len: number): Texture {
   });
 }
 
+/** A time not yet come: the win, the memento's fall, its landing. */
+const NONE = -Infinity;
+
 export function buildCave(ctx: RoomContext): CaveScene {
   const { atlases, ground, sorted, shadows, over, world } = ctx;
   const t0 = performance.now();
@@ -375,9 +378,10 @@ export function buildCave(ctx: RoomContext): CaveScene {
   const grit: { s: Sprite; x: number; y: number; vy: number; floor: number }[] = [];
   const smokeFrames = [0, 1, 2, 3].map(r => atlases.sprite('effects', 'smoke', r));
   const landDust: { s: Sprite; x: number; y: number; vx: number; vy: number; age: number; life: number; base: number }[] = [];
-  let prizeAt = -1, fellAt = -1, catLanded = -1, catShine = Infinity, catGlint = Infinity, onCatLanded: (() => void) | null = null;
+  // Unset times are NONE, not -1: a win kept from an earlier visit dates its fall before the clock's 0.
+  let prizeAt = -1, fellAt = NONE, catLanded = NONE, catShine = Infinity, catGlint = Infinity, onCatLanded: (() => void) | null = null;
 
-  let quakeUntil = 0, quakePower = 0, wonAt = -1, lit = true;
+  let quakeUntil = 0, quakePower = 0, wonAt = NONE, lit = true;
   const reset = () => {
     for (const [, h] of heaps) { h.s.destroy(); h.shadow.destroy(); if (world.isWall(h.tile.x, h.tile.y)) world.set(h.tile.x, h.tile.y, Tile.Ground); }
     heaps.clear();
@@ -421,11 +425,24 @@ export function buildCave(ctx: RoomContext): CaveScene {
     quake(strength) { quakeUntil = ctx.time() + 1.2; quakePower = strength; ctx.shake(0.06 + strength * 0.1); },
     lights(on) { lit = on; night.set(on, true); night.overlay.visible = on; effects.visible = on; },
     reset,
-    trophy() { if (wonAt < 0) { wonAt = ctx.time(); prizeAt = wonAt + PRIZE_AFTER; } },
+    trophy() { if (wonAt === NONE) { wonAt = ctx.time(); prizeAt = wonAt + PRIZE_AFTER; } },
+    won() {
+      if (wonAt !== NONE) return;
+      // Long since fallen and settled, the shaft's light lifted with the win: no grit, quake or look at it.
+      const t = ctx.time();
+      wonAt = t - 10;
+      fellAt = t - 10;
+      catLanded = fellAt + PRIZE_LEAD + PRIZE_FALL;
+      catShine = t + 1.4;
+      catGlint = t + 0.8;
+      world.add({ sprite: 'memento', x: MEMENTO.x, y: MEMENTO.y, label: CAT_PLAQUE.label, lines: CAT_PLAQUE.lines });
+      catSprite.visible = catLamp.core!.visible = true;
+      catSprite.position.y = catFoot;
+    },
     focus() {
       // Eased onto the cat's middle as the grit starts to fall, held while it lands and settles, then eased back.
-      const t = ctx.time(), since = catLanded < 0 ? -1 : t - catLanded;
-      if (fellAt < 0 || since > 3.4) return null;
+      const t = ctx.time(), since = catLanded === NONE ? -1 : t - catLanded;
+      if (fellAt === NONE || since > 3.4) return null;
       const weight = since < 1.8 ? smooth((t - fellAt) / 0.9) : 1 - smooth((since - 1.8) / 1.6);
       // The camera aims 0.4 tiles above a focus, as above the player's feet.
       return { x: catX, y: catFoot - ch * PX * 0.5 + B * 0.4, weight };
@@ -433,14 +450,14 @@ export function buildCave(ctx: RoomContext): CaveScene {
     update({ dt, time, view }) {
       // The fighters' shadows run from the torches and gather under them in the shaft.
       const bodies: LitBody[] = ctx.bodies().filter(b => b.fighter);
-      if (catLanded >= 0) bodies.push({ frame: catFrame, x: catX, y: catFoot, alpha: 1, flip: 1, fighter: true });
+      if (catLanded !== NONE) bodies.push({ frame: catFrame, x: catX, y: catFoot, alpha: 1, flip: 1, fighter: true });
       const sources: FireLight[] = [];
       for (const f of fires) {
         f.flick = flicker(time, f.seed);
         sources.push({ gx: f.gx, gy: f.gy, power: f.flick * 0.7, flick: f.flick });
       }
       // After the win, the day through the roof swells and holds a little brighter.
-      const won = wonAt < 0 ? 0 : smooth((time - wonAt - 1) / 4);
+      const won = wonAt === NONE ? 0 : smooth((time - wonAt - 1) / 4);
       if (lit) night.update(dt, bodies, sources, 1 + 0.25 * won, (x, y) => 2.2 * Math.max(0, 1 - Math.hypot(x / PX - sx, (y / PX - sy) / SHAFT_FLAT) / (SHAFT_R * P)));
       for (const f of fires) {
         f.flame.texture = f.frames[Math.floor(time * 9 + f.seed * 3) % f.frames.length];
@@ -466,7 +483,7 @@ export function buildCave(ctx: RoomContext): CaveScene {
       // The shaft breathes as clouds pass far overhead; dust turns slowly in it.
       const k = 0.8 + 0.3 * valueNoise(time * 0.13, 5, 91) + 0.5 * won;
       // The falling cat blocks the shaft: its beam dims until the cat stands, so the shadow it throws reads.
-      const blocked = fellAt < 0 ? 0 : catLanded < 0 ? smooth((time - fellAt) / PRIZE_LEAD) : Math.max(0, 1 - (time - catLanded) / 0.8);
+      const blocked = fellAt === NONE ? 0 : catLanded === NONE ? smooth((time - fellAt) / PRIZE_LEAD) : Math.max(0, 1 - (time - catLanded) / 0.8);
       beam.alpha = BEAM_ALPHA * k * (1 - 0.55 * blocked);
       for (const m of motes) {
         m.v = (m.v + dt * m.speed) % 1;
@@ -621,10 +638,10 @@ export function buildCave(ctx: RoomContext): CaveScene {
         const e = world.add({ sprite: 'memento', x: MEMENTO.x, y: MEMENTO.y });
         onCatLanded = () => { e.label = CAT_PLAQUE.label; e.lines = CAT_PLAQUE.lines; ctx.refresh(); };
       }
-      if (fellAt >= 0) {
+      if (fellAt !== NONE) {
         const t = time - fellAt, f = Math.min(1, Math.max(0, (t - PRIZE_LEAD) / PRIZE_FALL));
         // Grit trickles down the beam, thickening until it falls; lit by the shaft, as everything under the light map is.
-        if (catLanded < 0 && Math.random() < dt * (10 + 40 * smooth(t / PRIZE_LEAD))) {
+        if (catLanded === NONE && Math.random() < dt * (10 + 40 * smooth(t / PRIZE_LEAD))) {
           const s = new Sprite(Texture.WHITE);
           s.setSize(PX, PX * (1 + (Math.random() < 0.5 ? 1 : 0)));
           s.tint = Math.random() < 0.5 ? 0xb9a78f : 0x8a7b6c;
@@ -641,7 +658,7 @@ export function buildCave(ctx: RoomContext): CaveScene {
           catSprite.visible = catLamp.core!.visible = true;
           catSprite.position.y = catFoot - PRIZE_HEIGHT * B * (1 - f * f);
         }
-        if (f >= 1 && catLanded < 0) {
+        if (f >= 1 && catLanded === NONE) {
           catLanded = time;
           catSprite.position.y = catFoot;
           catShade.alpha = 0;
@@ -681,7 +698,7 @@ export function buildCave(ctx: RoomContext): CaveScene {
         p.s.alpha = 0.75 * Math.ceil(Math.max(0, 1 - n) * 3) / 3;
         if (n >= 1) { p.s.destroy(); landDust.splice(i, 1); }
       }
-      if (catLanded >= 0) {
+      if (catLanded !== NONE) {
         // A sheen runs over the polished stone now and then; the gems catch the light.
         if (time >= catShine) {
           const p = (time - catShine) / 1.3;

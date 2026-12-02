@@ -978,20 +978,20 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
   };
 
   // An arrow up at the table's front edge until the player first steps up to it, as over the fight pit's bookie.
-  /** Whether the table's lines have been said: once a session, as the room is built once. */
-  let briefed = false;
-  let tableArrow: { dismiss(): void } | null = ctx.marker({ x: ((PLAN.table.x0 + PLAN.table.x1) / 2) * PX, y: (PLAN.table.y1 - 4) * PX }, 'up');
+  /** Whether the table's lines have been said: once, kept across visits (`save.ts`). */
+  let briefed = ctx.saved.flag('briefed');
+  let tableArrow: { dismiss(): void } | null = ctx.marker({ x: ((PLAN.table.x0 + PLAN.table.x1) / 2) * PX, y: (PLAN.table.y1 - 4) * PX }, 'up', 'table');
 
   /**
    * At the table, an amber arrow and a word at each of its tools (the rack's maps, the tray's pieces, the stand's
-   * plates), each gone for good once that tool is first used. On the room's own art grid, so they come out even
+   * plates), each gone for good (across visits, `save.ts`) once that tool is first used. On the room's own art grid, so they come out even
    * framed at whole screen pixels an art pixel; the arrow bobs, the word holds still to be read.
    */
   const GUIDE = { w: 15, gap: 2, bob: 2, period: 1.1, fade: 0.3 };
-  interface Guide { box: Container; arrow: Sprite; y: number; away: number; phase: number; goneAt: number; shown: number }
+  interface Guide { id: string; box: Container; arrow: Sprite; y: number; away: number; phase: number; goneAt: number; shown: number }
   const guides: Guide[] = [];
   /** A guide whose arrow points `dir` at (x, y), on-screen art pixels: a down arrow's word over it, an up arrow's beside it. */
-  const guide = (text: string, dir: MarkerDirection, x: number, y: number): Guide => {
+  const guide = (id: string, text: string, dir: MarkerDirection, x: number, y: number): Guide => {
     const box = new Container(), ah = (GUIDE.w + 1) / 2, l = guideLabel(text);
     const arrow = art(markerArt(dir, GUIDE.w).texture(), middle(GUIDE.w), dir === 'down' ? ah : 0), label = art(l.texture(), 0, 0);
     // An up arrow and its word centred together on x.
@@ -1002,21 +1002,22 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
     box.addChild(arrow, label);
     box.alpha = 0;
     over.addChild(box);
-    const g = { box, arrow, y: ay, away: dir === 'down' ? 1 : -1, phase: guides.length * 0.37, goneAt: -1, shown: 0 };
+    // One used on an earlier visit is gone at the first frame, unseen.
+    const g = { id, box, arrow, y: ay, away: dir === 'down' ? 1 : -1, phase: guides.length * 0.37, goneAt: ctx.saved.flag(`guide-${id}`) ? -Infinity : -1, shown: 0 };
     arrow.position.x = ax * PX;
     guides.push(g);
     return g;
   };
-  const rackGuide = guide('SELECT A MAP', 'down', (PLAN.rack.x0 + PLAN.rack.x1) / 2, PLAN.rack.y0 - PLAN.rack.h - 1);
-  const trayGuide = guide('EDIT TOOLS', 'up', (BED.x0 * 2 + BED.size) / 2, TRAY.y1);
-  const standGuide = guide('CONFIGURE', 'down', (PLAN.stand.x0 + PLAN.stand.x1) / 2, STAND.y0 - 1);
+  const rackGuide = guide('rack', 'SELECT A MAP', 'down', (PLAN.rack.x0 + PLAN.rack.x1) / 2, PLAN.rack.y0 - PLAN.rack.h - 1);
+  const trayGuide = guide('tray', 'EDIT TOOLS', 'up', (BED.x0 * 2 + BED.size) / 2, TRAY.y1);
+  const standGuide = guide('stand', 'CONFIGURE', 'down', (PLAN.stand.x0 + PLAN.stand.x1) / 2, STAND.y0 - 1);
   /** That tool was used: its guide fades and doesn't come back. */
-  const used = (g: Guide) => { if (g.goneAt < 0) g.goneAt = ctx.time(); };
+  const used = (g: Guide) => { if (g.goneAt === -1) { g.goneAt = ctx.time(); ctx.saved.mark(`guide-${g.id}`); } };
   const updateGuides = (dt: number, time: number) => {
     for (let i = guides.length - 1; i >= 0; i--) {
       const g = guides[i];
       g.shown = clamp(g.shown + (engaged ? dt : -dt) / 0.35, 0, 1);
-      const fade = g.goneAt < 0 ? 0 : Math.min((time - g.goneAt) / GUIDE.fade, 1);
+      const fade = g.goneAt === -1 ? 0 : Math.min((time - g.goneAt) / GUIDE.fade, 1);
       const bob = 0.5 - 0.5 * Math.cos(((time + g.phase) / GUIDE.period) * 2 * Math.PI);
       g.arrow.position.y = (g.y - g.away * (bob * GUIDE.bob + fade * fade * 3)) * PX;
       g.box.alpha = g.shown * (1 - fade * fade * (3 - 2 * fade));
@@ -1036,7 +1037,7 @@ export function buildWarRoom(ctx: RoomContext): RoomScene {
       tableArrow?.dismiss();
       tableArrow = null;
       // The first time, the game shows the table's `lines`, and the table opens once they are closed (`talked`).
-      if (!briefed) { briefed = true; return false; }
+      if (!briefed) { briefed = true; ctx.saved.mark('briefed'); return false; }
       engaged = true;
       ctx.engage(true);
       return true;

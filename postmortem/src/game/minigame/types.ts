@@ -14,7 +14,7 @@ import type { Point, Rect } from '../rooms';
  * - **Leaving:** Escape, an exit tile or T mid-game asks "Exit Minigame?" first; after `arcade.win`, or on the
  *   game-over overlay, it leaves at once. Leaving lands in the arcade, in front of the game's cabinet.
  * - **Results:** `arcade.win(levels)` and `arcade.progress(levels)` report levels completed; the scoreboard keeps each
- *   game's best for the session.
+ *   game's best (kept across visits).
  *
  * A game's own rules stay in its own files. Room-wide mechanics only Game can run (walking replaced, camps as
  * breakable targets, monsters that chase) are the optional fields at the end, each used by one game today.
@@ -33,7 +33,7 @@ export interface MinigameInfo {
   unit?: string;
   /**
    * How many levels it has (1 if unset). With more than one, the card's dropdown lists them, each unlocked once the
-   * one before is won this session, and a win offers the next. A game reads the level to lay out from `ArcadeApi.level()`.
+   * one before is won, and a win offers the next. A game reads the level to lay out from `ArcadeApi.level()`.
    */
   levels?: number;
 }
@@ -105,7 +105,7 @@ export interface Minigame {
     clear(player: Point): void;
     /** Gems a cleared pack paid: the run's score. */
     loot(gems: number): void;
-    /** The run's score banked into the session's best. */
+    /** The run's score banked into the game's best. */
     bank(): void;
     /** The champion in play, by sprite (both of Cassi & Issac's), told each frame. */
     play?(sprites: string[]): void;
@@ -144,6 +144,6 @@ export interface ArcadeApi {
   cabinet(id: string): void;
   /** In the arcade: the scoreboard. */
   scoreboard(): void;
-  /** Each game and its levels completed this session (the Deep Mine's best floors banked; 0 where none). */
+  /** Each game and its levels completed (the Deep Mine's best floors banked; 0 where none). */
   scores(): { info: MinigameInfo; levels: number }[];
 }

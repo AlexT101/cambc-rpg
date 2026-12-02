@@ -13,7 +13,7 @@ import type { Point, RoomContext, RoomScene } from './index';
  * which here wake when the player comes near (or hits them), walk after it (Game.updateMine) and attack only what
  * they can see. Clearing every monster raises the ladder down and gives the champion a random shard of the game's
  * (Monster, Jungle or Power; five alike make the emblem); every ALTAR_EVERY floors an altar rises as well, where E
- * banks the floor into the session's best and goes back to the top, the shards gone. Blows are in the game's units:
+ * banks the floor into its best (kept across visits) and goes back to the top, the shards gone. Blows are in the game's units:
  * the champion's Strength or Focus, grown by its shards, against the camps' real health, and the camps' Strength
  * against the champion's grown health. Death loses the run: the arcade's game-over overlay, whose Restart goes back
  * to the top, the banked best kept. The scoreboard counts the deepest floor banked. The gems the packs pay are the
@@ -136,8 +136,9 @@ export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
   ctx.ground.addChild(g);
   ctx.sorted.addChild(props);
   let walls: Container[] = [], shadow: Container | null = null;
-  /** The floor, the run's gems, the deepest floor banked this session, and the champion in play (its sprites). */
-  let floor = 0, run = 0, best = 0, message: string[] = [], messageUntil = 0, now = 0, bodies: string[] = [];
+  /** The floor, the run's gems, the deepest floor banked (kept across visits, `save.ts`), and the champion in play (its sprites). */
+  const kept = ctx.saved.get<number>('best');
+  let floor = 0, run = 0, best = Number.isInteger(kept) && kept! > 0 ? kept! : 0, message: string[] = [], messageUntil = 0, now = 0, bodies: string[] = [];
   const say = (lines: string[], seconds = 4) => { message = lines.map(l => l.toUpperCase()); messageUntil = now + seconds; };
 
   // ---------------------------------------------------------------- the run's shards
@@ -397,6 +398,7 @@ export function buildMine(ctx: RoomContext): RoomScene & { mine: unknown } {
         loot(gems) { run += gems; },
         bank() {
           best = Math.max(best, floor);
+          ctx.saved.set('best', best);
           // The scoreboard's floors: the deepest floor banked at an altar.
           ctx.arcade.progress(best);
           say([`Floor ${floor} saved`], 6);

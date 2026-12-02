@@ -27,6 +27,9 @@ const SETTLE = 1.6;
 /** Tiles the drop starts above its plinth's feet. */
 const HEIGHT = 9;
 
+/** A time not yet come: its drop, its landing. */
+const NONE = -Infinity;
+
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /** A character's frame recast in gold, its shading kept; `shine` lifts a diagonal band, at `band` along it. */
@@ -122,6 +125,8 @@ export interface Trophy {
   framing(time: number): { x: number; y: number } | null;
   /** When the camera lets it go, once it has landed and settled; -1 until then. */
   settledAt(): number;
+  /** Stands already landed and settled, no fall: a win kept from an earlier visit. */
+  stand(time: number): void;
 }
 
 /** The trophy over a tile's middle; nothing shows until it drops. */
@@ -172,17 +177,27 @@ export function trophy(atlases: Atlases, sorted: Container, shadows: Container, 
     }
   };
 
-  let dropAt = -1, landedAt = -1, onLand: (() => void) | null = null, nextShine = 0;
+  // Unset times are NONE, not -1: one stood from the start dates its drop before the clock's 0.
+  let dropAt = NONE, landedAt = NONE, onLand: (() => void) | null = null, nextShine = 0;
   return {
     tile,
     framing(time) {
       // From the shadow's first sign until it has settled a moment: the cast's middle, so the fall is in view.
-      if (dropAt < 0 || (landedAt >= 0 && time > landedAt + SETTLE)) return null;
+      if (dropAt === NONE || (landedAt !== NONE && time > landedAt + SETTLE)) return null;
       return { x: at.x, y: at.y - B * 1.2 };
     },
-    settledAt: () => (landedAt < 0 ? -1 : landedAt + SETTLE),
+    settledAt: () => (landedAt === NONE ? -1 : landedAt + SETTLE),
+    stand(time) {
+      if (dropAt !== NONE) return;
+      // Settled a second ago, so the camera never looks at it.
+      landedAt = time - SETTLE - 1;
+      dropAt = landedAt - LEAD - FALL;
+      body.visible = shadow.visible = true;
+      body.position.y = at.y;
+      nextShine = time + 1.2;
+    },
     drop(time, landed) {
-      if (dropAt >= 0) return;
+      if (dropAt !== NONE) return;
       dropAt = time;
       onLand = landed;
       shadow.visible = true;
@@ -200,7 +215,7 @@ export function trophy(atlases: Atlases, sorted: Container, shadows: Container, 
         p.s.alpha = 0.8 * stepped(1 - n, 3);
         if (n >= 1) { p.s.destroy(); dust.splice(i, 1); }
       }
-      if (dropAt < 0) return;
+      if (dropAt === NONE) return;
       const t = time - dropAt;
       // The shadow gathers as it nears, from a faint spot to its full footprint.
       const near = smooth(t / (LEAD + FALL));
@@ -211,14 +226,14 @@ export function trophy(atlases: Atlases, sorted: Container, shadows: Container, 
       const f = Math.min(1, (t - LEAD) / FALL);
       // Falling: gathering speed all the way down.
       body.position.y = at.y - HEIGHT * B * (1 - f * f);
-      if (f >= 1 && landedAt < 0) {
+      if (f >= 1 && landedAt === NONE) {
         landedAt = time;
         body.position.y = at.y;
         burst();
         onLand?.();
         nextShine = time + 1.2;
       }
-      if (landedAt < 0) return;
+      if (landedAt === NONE) return;
       // A shine runs over the gold now and then, eased, a pixel a frame of the band.
       if (time >= nextShine) {
         const p = (time - nextShine) / SHINE;

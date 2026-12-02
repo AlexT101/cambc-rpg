@@ -251,12 +251,12 @@ kbd {
 
 /* The menu (Escape): the title card's name and rule over the world, dimmed as the other menus dim it, and the
    teleport menu's boxes under them. The name keeps the title card's sizes; the rest is in --px, at the UI's scale
-   but only as far up as the whole still fits (the name's 200 px or so, then about 130 px at scale 1). */
+   but only as far up as the whole still fits (the name's 200 px or so, then about 170 px at scale 1). */
 .pause-menu {
   position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
   /* Darker than the other menus' 0.66: the name and the pages' text sit over the world, not over cards of their own. */
   background: rgba(5, 6, 9, 0.84); animation: fade 0.2s ease-out;
-  --px: min(calc(1px * var(--ui)), max(1px, calc((88vh - 200px) / 130)));
+  --px: min(calc(1px * var(--ui)), max(1px, calc((88vh - 200px) / 170)));
 }
 .pause-body {
   display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center;
@@ -281,6 +281,13 @@ kbd {
   text-align: left; font-family: var(--pixel); font-size: calc(13 * var(--px)); letter-spacing: 0.08em; color: var(--ink); text-transform: uppercase;
 }
 .pause-back { width: auto; align-self: center; margin-top: calc(6 * var(--px)); padding-left: calc(22 * var(--px)); padding-right: calc(22 * var(--px)); }
+/* The Clear Progress page: the Controls page's panel, wide enough for its line, its two buttons side by side, lit as the Back button
+   is (rings, no slide or cursor), 22 apart so a focused one's outer ring (9 out) stays clear of the other. */
+.pause-menu .pause-confirm { width: calc(400 * var(--px)); }
+.pause-choices { display: flex; justify-content: center; gap: calc(22 * var(--px)); margin-top: calc(6 * var(--px)); }
+.pause-choices .tp-item { width: calc(110 * var(--px)); }
+.pause-choices .tp-item.focused { transform: none; }
+.pause-choices .tp-item.focused::before { display: none; }
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: translateY(calc(10 * var(--px))); } }

@@ -6,7 +6,7 @@ import type { RoomContext, RoomScene } from './index';
 /**
  * The arcade (`?room=arcade`, and the T menu): a cabinet for each minigame, a scoreboard and an attendant at a desk.
  * E at a cabinet shows its game's card (`MinigameInfo`), whose Play goes into the game; E at either end of the desk
- * shows each game's levels completed this session; E at its middle, the attendant's greeting. Leaving a game lands in front of its cabinet (`Arcade.returnSpot`). This file is only the
+ * shows each game's levels completed; E at its middle, the attendant's greeting. Leaving a game lands in front of its cabinet (`Arcade.returnSpot`). This file is only the
  * wiring: where everything stands, how it looks and what it does each frame (its camera, light and screens) is
  * `arcade-layout.ts`, whose `paintArcade` gives the scene those parts.
  */

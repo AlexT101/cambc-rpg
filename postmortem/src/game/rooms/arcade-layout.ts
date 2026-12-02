@@ -57,7 +57,7 @@ export const ARCADE = {
 export const ATTENDANT = {
   sprite: 'ryth',
   label: 'Ryth',
-  // The scoreboard counts each game's levels won (the Deep Mine its floors) this session, in memory (MINIGAMES.md, Results).
+  // The scoreboard counts each game's levels won (the Deep Mine its floors), kept across visits (MINIGAMES.md, Results).
   lines: [
     'Ready to test your skills?',
     'There are 5 different minigames here for you to choose from.',
@@ -208,7 +208,7 @@ export function paintArcade(ctx: RoomContext): ArcadeLook {
   attendant.zIndex = attendantFoot * PX;
   sorted.addChild(attendant);
   const c = contentBounds(frame);
-  let arrow: { dismiss(): void } | null = ctx.marker({ x: attendant.x - (c.left + c.width / 2 - frame.anchorX) * CPX, y: attendant.y - (frame.anchorY - c.top) * CPX }, 'down');
+  let arrow: { dismiss(): void } | null = ctx.marker({ x: attendant.x - (c.left + c.width / 2 - frame.anchorX) * CPX, y: attendant.y - (frame.anchorY - c.top) * CPX }, 'down', 'attendant');
 
   const bd = board(), BOARD_Z = 37, boardY0 = NORTH.face - BOARD_Z - (BOARD.h - 1), boardX0 = mid - (BOARD.w >> 1);
   const boardSprite = art(bd.r.texture(), boardX0, boardY0);

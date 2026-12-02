@@ -646,7 +646,7 @@ export function buildMuseum(ctx: RoomContext): RoomScene {
     // An arrow over her head until she is first spoken to, as over the fight pit's bookie (by the signed scale, as
     // `Game.headOf` measures a head: she faces east, the bookie west).
     const c = contentBounds(frame);
-    curatorArrow = ctx.marker({ x: x + (c.left + c.width / 2 - frame.anchorX) * body.scale.x, y: y - (frame.anchorY - c.top) * CPX }, 'down');
+    curatorArrow = ctx.marker({ x: x + (c.left + c.width / 2 - frame.anchorX) * body.scale.x, y: y - (frame.anchorY - c.top) * CPX }, 'down', 'curator');
     return body;
   })();
   // Daylight through the door, warm on the mat.

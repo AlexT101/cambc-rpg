@@ -26,6 +26,7 @@ import { buildHedge, hedgeWorld } from './hedge';
 import { buildDash, dashWorld } from './dash';
 import { buildMirror, mirrorWorld } from './mirror';
 import { buildTactics, tacticsWorld } from './tactics';
+import type { Saved } from '../save';
 
 export interface Point { x: number; y: number }
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -71,8 +72,13 @@ export interface RoomContext {
   present(change: Change): boolean;
   /** The player's tile: where it stands, or the one it is stepping onto. */
   playerTile(): Point;
-  /** An arrow at a world point (`marker.ts`), until dismissed: pointing up from under a way through, say. */
-  marker(at: Point, dir: MarkerDirection): { dismiss(): void };
+  /**
+   * An arrow at a world point (`marker.ts`), until dismissed: pointing up from under a way through, say. With an `id`,
+   * its dismissal is kept (`save.ts`), and one dismissed on an earlier visit never shows.
+   */
+  marker(at: Point, dir: MarkerDirection, id?: string): { dismiss(): void };
+  /** The room's own part of the progress kept across visits (`save.ts`): its greetings given, its bests. */
+  saved: Saved;
   /** Shows the fight pit's card, fight or result over the game, or none. */
   panel(p: ArenaPanel | null): void;
   /** Stands the player's body on `a` and its partner's on `b` at once, any step in flight called off (the Mirror Hall). */
@@ -108,6 +114,11 @@ export interface RoomScene {
   night?(on: boolean, instant?: boolean): void;
   /** The fight is won: the room's prize arrives. */
   trophy?(): void;
+  /**
+   * The fight was won on an earlier visit (`save.ts`): its prize stands from the start, and what it opened is open,
+   * with none of the arrival's show. Called once, as the room is built, in place of a boss.
+   */
+  won?(): void;
   /**
    * A moment the camera frames along with the player, as it does a boss (world pixels), or null. `weight` is how far
    * the view goes from the player toward it: half by default, 1 centres it.

@@ -426,12 +426,16 @@ export interface Memento {
   readonly tile: Point;
   /** Starts its arrival; `landed` runs once it stands. */
   arrive(time: number, landed: () => void): void;
+  /** Stands already arrived, quietly: a win kept from an earlier visit. */
+  stand(time: number): void;
   update(time: number, dt: number): void;
   /** Where the camera should look while it arrives and settles, or null. */
   framing(time: number): Point | null;
 }
 
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+/** A time not yet come: an arrival's start, its landing. */
+const NONE = -Infinity;
 
 /** Seconds between the shine's passes, and one pass. */
 const SHINE = 1.1, SHINE_EVERY = 6;
@@ -592,28 +596,46 @@ export function fishMemento(o: {
     dust.push({ s, x, y, vx, vy, age: 0, life, base: (B / 40) * size });
   };
 
-  let arriveAt = -1, landedAt = -1, onLand: (() => void) | null = null, rumble = 0, nextClod = 0, nextPuff = 0;
+  /** The tufts where the earth heaves are torn up with it, flung as leaves as it rises. */
+  const tear = (fling: boolean) => {
+    for (let i = o.blades.length - 1; i >= 0; i--) {
+      const b = o.blades[i];
+      if (b.inBush || Math.abs(b.x - at.x) > (ew / 2) * GP || b.y < at.y - (rim + fd) * GP || b.y > at.y + rim * GP) continue;
+      b.sprite.destroy();
+      o.blades.splice(i, 1);
+      if (fling) leaf(b.x, b.y, (Math.random() - 0.5) * B, -B * (1 + Math.random()));
+    }
+  };
+
+  // Unset times are NONE, not -1: one stood from the start dates its arrival before the clock's 0.
+  let arriveAt = NONE, landedAt = NONE, onLand: (() => void) | null = null, rumble = 0, nextClod = 0, nextPuff = 0;
   const LEAD = 1.1, RISE = 1.7, sink = H * GP;
   return {
     tile,
     framing(time) {
-      if (arriveAt < 0 || (landedAt >= 0 && time > landedAt + 1.8)) return null;
+      if (arriveAt === NONE || (landedAt !== NONE && time > landedAt + 1.8)) return null;
       return { x: at.x, y: at.y - sink * 0.45 };
     },
     arrive(time, landed) {
-      if (arriveAt >= 0) return;
+      if (arriveAt !== NONE) return;
       arriveAt = time;
       onLand = landed;
       shiver(0.5);
       shed(6, 0.2);
-      // The tufts where the earth heaves are torn up with it.
-      for (let i = o.blades.length - 1; i >= 0; i--) {
-        const b = o.blades[i];
-        if (b.inBush || Math.abs(b.x - at.x) > (ew / 2) * GP || b.y < at.y - (rim + fd) * GP || b.y > at.y + rim * GP) continue;
-        b.sprite.destroy();
-        o.blades.splice(i, 1);
-        leaf(b.x, b.y, (Math.random() - 0.5) * B, -B * (1 + Math.random()));
-      }
+      tear(true);
+    },
+    stand(time) {
+      if (arriveAt !== NONE) return;
+      landedAt = time - 2;
+      arriveAt = landedAt - LEAD - RISE;
+      tear(false);
+      body.visible = true;
+      body.position.y = at.y;
+      body.mask = null;
+      mask.destroy();
+      holeS.visible = false;
+      backS.alpha = lipS.alpha = shadow.alpha = 1;
+      shine.begin(time);
     },
     update(time, dt) {
       for (const [b, s] of shakes) {
@@ -650,9 +672,9 @@ export function fishMemento(o: {
         p.s.alpha = 0.7 * stepped(1 - n, 3);
         if (n >= 1) { p.s.destroy(); dust.splice(i, 1); }
       }
-      if (arriveAt < 0) return;
+      if (arriveAt === NONE) return;
       const t = time - arriveAt;
-      if (landedAt < 0) {
+      if (landedAt === NONE) {
         // The ground shudders, harder as the stone nears the surface.
         rumble += dt;
         if (rumble > 0.09) { rumble = 0; o.shake(0.02 + 0.03 * smooth(t / LEAD)); }
@@ -665,7 +687,7 @@ export function fishMemento(o: {
       const f = Math.min(1, (t - LEAD) / RISE), e = smooth(f);
       body.position.y = at.y + sink * (1 - e);
       shadow.alpha = e * e;
-      if (landedAt < 0 && f < 1) {
+      if (landedAt === NONE && f < 1) {
         if (time >= nextClod) { nextClod = time + 0.05 + Math.random() * 0.08; clod(); }
         if (time >= nextPuff) {
           nextPuff = time + 0.12;
@@ -673,7 +695,7 @@ export function fishMemento(o: {
           puff(at.x + side * Math.random() * fw * 0.5 * GP, at.y + GP, side * B * 0.5, -B * 0.15, 0.55 + Math.random() * 0.3, 0.7);
         }
       }
-      if (f >= 1 && landedAt < 0) {
+      if (f >= 1 && landedAt === NONE) {
         landedAt = time;
         body.position.y = at.y;
         body.mask = null;
@@ -690,7 +712,7 @@ export function fishMemento(o: {
         shine.begin(time);
         onLand?.();
       }
-      if (landedAt >= 0) shine.update(time);
+      if (landedAt !== NONE) shine.update(time);
     },
   };
 }

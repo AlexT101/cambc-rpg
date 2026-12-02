@@ -214,7 +214,7 @@ export function buildWorkshop(ctx: RoomContext): RoomScene {
     shade(tileX(b.x), bookFoot(b) - 1, 11, 3, 0.3);
   }
   // An arrow over each book until its first commission.
-  const bookArrows = new Map(BOOKS.map(b => [b.family, ctx.marker({ x: (placeX(tileX(b.x), 21) + 0.5) * PX, y: (bookFoot(b) - 29) * PX }, 'down')]));
+  const bookArrows = new Map(BOOKS.map(b => [b.family, ctx.marker({ x: (placeX(tileX(b.x), 21) + 0.5) * PX, y: (bookFoot(b) - 29) * PX }, 'down', `book-${b.family}`)]));
 
   // ------------------------------------------------ the easel, its sign
   const easel = new Container();
