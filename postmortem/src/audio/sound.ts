@@ -42,6 +42,17 @@ for (const [path, url] of Object.entries(FILES).sort(([a], [b]) => a.localeCompa
 }
 
 /**
+ * Dev only: extra audition-panel entries that play a candidate's own files at a fraction of the event's gain, to compare
+ * levels by ear (event -> entry -> [candidate, scale]). Settling one means its candidate in `PICKS` and the scaled gain
+ * in `MIX`.
+ */
+const LAB_LEVELS: Record<string, Record<string, [string, number]>> = {};
+if (import.meta.env.DEV) for (const [event, entries] of Object.entries(LAB_LEVELS)) {
+  const cands = BANK.get(event);
+  for (const [entry, [cand]] of Object.entries(entries)) { const urls = cands?.get(cand); if (urls) cands!.set(entry, urls); }
+}
+
+/**
  * Events whose pick is settled (by ear): the audition panel doesn't list them, and a pick kept from an earlier audition
  * doesn't override theirs. Their other candidates stay in scripts/sfx.mjs and sfx-candidates/, to audition again in dev.
  */
@@ -51,7 +62,7 @@ const SETTLED = new Set(['menu-open', 'menu-close', 'dash', 'step-grass', 'step-
 /** The candidate each event plays until the audition panel (`lab.ts`, dev only) picks another; 'off' is silence. */
 const PICKS: Record<string, string> = {
   // Beds: each island's, then the rooms' (Game.ts's ROOM_BEDS says which room plays which).
-  'amb-meadow': 'coniferous-noon', 'amb-autumn': 'coast', 'amb-snow': 'winter-wind', 'amb-barren': 'desert-wind', 'amb-slate': 'lapping',
+  'amb-meadow': 'forest-edge', 'amb-autumn': 'coast', 'amb-snow': 'winter-wind', 'amb-barren': 'desert-wind', 'amb-slate': 'lapping',
   'amb-coliseum': 'crowd', 'amb-museum': 'dream-drone', 'amb-cave': 'eerie-cave', 'amb-fire': 'woodstove', 'amb-hum': 'buzz',
   'amb-hall': 'spellbound', 'amb-night': 'crickets', 'amb-ether': 'eternity-phrase',
   'step-grass': 'kenney', 'step-leaves': 'kenney', 'step-snow': 'kenney', 'step-stone': 'concrete', 'step-floor': 'concrete',
@@ -89,7 +100,7 @@ const PICKS: Record<string, string> = {
 interface Mix { gain: number; pitch: number; level: number; voices: number; rate?: number; lowpass?: number; bus?: Bus; duck?: boolean }
 const MIX: Record<string, Partial<Mix>> = {
   // Beds, about 23 dB under the biggest impacts and 10 under the steps; the hum and the night's insects lower still.
-  'amb-meadow': { gain: 0.2, lowpass: 6000 },
+  'amb-meadow': { gain: 0.04, lowpass: 3500 },
   'amb-autumn': { gain: 0.2, lowpass: 6000 },
   'amb-snow': { gain: 0.18, lowpass: 6000 },
   'amb-barren': { gain: 0.2, lowpass: 6000 },
@@ -487,7 +498,7 @@ class Sound {
   /** A bed's way to `dest`: its level, the beds' EQ, then its own low-pass if it has one. Returns the way in. */
   private bedChain(event: string, dest: AudioNode) {
     const c = this.ctx!, out = c.createGain(), mix = mixOf(event);
-    out.gain.value = mix.gain;
+    out.gain.value = mix.gain * (LAB_LEVELS[event]?.[this.picks[event] ?? '']?.[1] ?? 1);
     const filter = (type: BiquadFilterType, hz: number, gain = 0, q = 0.707) => {
       const f = c.createBiquadFilter();
       Object.assign(f, { type });
