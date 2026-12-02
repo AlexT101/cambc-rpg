@@ -105,6 +105,11 @@ const FRAME_GLIDE = 1.1;
 const SURVEY_BEAT = 0.5, SURVEY_GLIDE = 1.2;
 /** How fast the camera closes on where it heads, a second: the share left after t seconds is exp(-FOLLOW t). */
 const FOLLOW = 7;
+/**
+ * How fast a body fades toward how seen it is (a boss's body hiding, a champion in a bush in a fight), a second, as
+ * FOLLOW: 18% of the way each frame at 60 Hz, at any frame rate.
+ */
+const FADE = -Math.log(0.82) * 60;
 /** Seconds with no boss body in sight that end a fight. */
 const FIGHT_LOST = 5;
 /**
@@ -3190,7 +3195,7 @@ export class Game {
         }
       } else this.unseenFor = 0;
     }
-    this.updateFoes();
+    this.updateFoes(dt);
     // A reset fight has a fresh boss by now.
     this.updateBossBar(level.boss);
   }
@@ -3390,8 +3395,8 @@ export class Game {
   }
 
   /** Boss bodies follow their motion and tint, hidden ones fade from view, and channels draw their rings. */
-  private updateFoes() {
-    const s = B / 40;
+  private updateFoes(dt: number) {
+    const s = B / 40, fade = 1 - Math.exp(-dt * FADE);
     // A room's light may call for a filter on the fighters' bodies (lifting them out of the dark at night).
     const lit = this.level.room?.fighterFilter?.() ?? null, filters = lit ? [lit] : null;
     // Warnings are painted on the floor and dim with it in the dark: they draw firmer, never glow.
@@ -3407,7 +3412,7 @@ export class Game {
       if (!this.hits.has(u)) u.sprite.tint = f.tint;
       if (!f.dead) {
         const want = f.hidden ? 0 : 1;
-        u.sprite.alpha += (want - u.sprite.alpha) * 0.18;
+        u.sprite.alpha += (want - u.sprite.alpha) * fade;
         u.shadow.alpha = u.sprite.alpha;
       }
       let ring = this.rings.get(f);
@@ -3430,7 +3435,7 @@ export class Game {
     const fight = this.level.boss?.started && !this.level.boss.defeated;
     // A body sinking into a hole keeps the fade `sink` gives it, and casts no shadow over the hole.
     const sunk = this.sinking !== null ? this.player : null;
-    if (!this.beaming) for (const u of this.champions()) if (u !== sunk) u.sprite.alpha += ((fight && this.hiddenInBush(u) ? 0.5 : 1) - u.sprite.alpha) * 0.18;
+    if (!this.beaming) for (const u of this.champions()) if (u !== sunk) u.sprite.alpha += ((fight && this.hiddenInBush(u) ? 0.5 : 1) - u.sprite.alpha) * fade;
     for (const u of this.champions()) u.shadow.alpha = u === sunk ? 0 : u.sprite.alpha * (1 - dark);
     for (const u of this.units) if (u.foe) u.shadow.alpha = u.sprite.alpha * (1 - dark);
   }
