@@ -312,7 +312,8 @@ export class Night {
       const layer = (body as Container).parent;
       if (!layer || !p.patch.visible) continue;
       const bb = (body as Container).getBounds(), z = (body as Container).zIndex;
-      const toLayer = layer.worldTransform.clone().invert();
+      // Transforms as they stand this frame (`worldTransform` is last frame's until the room is drawn).
+      const toLayer = layer.getGlobalTransform(undefined, false).invert();
       let z0 = 0;
       const visit = (c: Container) => {
         if (!c.visible || c.alpha <= 0 || !c.renderable) return;
@@ -330,7 +331,7 @@ export class Night {
           if (e.texture !== c.texture) e.texture = c.texture;
           if (e instanceof Sprite && c instanceof Sprite) e.anchor.copyFrom(c.anchor);
           // The piece relative to the layer, in the finer map's units (the layer's pixels over `px`).
-          const m = toLayer.clone().append(c.worldTransform);
+          const m = toLayer.clone().append(c.getGlobalTransform(undefined, false));
           m.a /= this.px; m.b /= this.px; m.c /= this.px; m.d /= this.px; m.tx /= this.px; m.ty /= this.px;
           e.setFromMatrix(m);
           e.zIndex = z0;
@@ -352,7 +353,8 @@ export class Night {
       }
     }
     for (const [c, e] of fine.erasers) {
-      if (c.destroyed) { e.destroy(); fine.erasers.delete(c); continue; }
+      // Gone from the room (destroyed, or taken out and maybe kept for later): made again if it comes back.
+      if (c.destroyed || !c.parent) { e.destroy(); fine.erasers.delete(c); continue; }
       if (!used.has(c)) e.visible = false;
     }
   }
