@@ -1,4 +1,4 @@
-import { Graphics } from 'pixi.js';
+import { Graphics, Sprite } from 'pixi.js';
 import { B } from '../foliage';
 import { Banner, INK, ink, Strip } from '../minigame/hud';
 import type { MinigameInfo } from '../minigame/types';
@@ -21,7 +21,7 @@ export const info: MinigameInfo = {
   // The fall's rule is the game's own: if either of Cassi & Issac dies, both die (cambc-rules.yaml, cassi_and_issac).
   blurb: 'Walk Cassi and Issac to their pads, Issac copying every step in mirror image.',
   rules: [
-    'Get both onto their pads at once: purple for Cassi, orange for Issac.',
+    'Get both onto their pads at once: each pad shows a faint figure of the twin it is for.',
     'A wall stops only the one who walks into it, so the two can get out of step.',
     'Z takes back a step.',
   ],
@@ -34,7 +34,10 @@ const pars: number[] = [];
 const parOf = (n: number) => (pars[n] ??= solve(LEVELS[n])?.length ?? 0);
 /** The room holds the largest level; every level is laid from its top left. */
 const W = Math.max(...LEVELS.map(l => l.w)), H = Math.max(...LEVELS.map(l => l.h));
-const CASSI = 0xc57cff, ISSAC = 0xffa64a;
+/** Both pads' colour; the faint figure on each says whose it is. */
+const PAD = 0x5ad6ff;
+/** The figures' alpha on the pads. */
+const GHOST = 0.6;
 /** Seconds the fall shows before the game-over overlay. */
 const FALL_BEAT = 1.1;
 /** The fewest steps each level was won in this session. */
@@ -77,12 +80,11 @@ function paint(g: Graphics, l: MirrorLevel) {
     }
   }
   const pad = (p: Pt, color: number) => {
-    g.rect(p.x * B + 4, p.y * B + 4, B - 8, B - 8).fill({ color, alpha: 0.55 });
+    g.rect(p.x * B + 4, p.y * B + 4, B - 8, B - 8).fill({ color, alpha: 0.3 });
     g.rect(p.x * B + 4, p.y * B + 4, B - 8, B - 8).stroke({ color, width: 4 });
-    g.rect(p.x * B + 16, p.y * B + 16, B - 32, B - 32).fill(color);
   };
-  pad(l.padA, CASSI);
-  pad(l.padB, ISSAC);
+  pad(l.padA, PAD);
+  pad(l.padB, PAD);
   // The mirror's seam, down the middle of the floor.
   const sx = (l.w / 2) * B;
   g.rect(sx - 3, B, 6, (l.h - 2) * B).fill({ color: 0x8ff0ff, alpha: 0.35 });
@@ -91,7 +93,16 @@ function paint(g: Graphics, l: MirrorLevel) {
 
 export function buildMirror(ctx: RoomContext): RoomScene {
   const floor = new Graphics();
-  ctx.ground.addChild(floor);
+  // On each pad, a faint figure of the twin it is for, stood as Game stands a body on its tile (feet at 0.72 down).
+  const ghost = (name: string) => {
+    const f = ctx.atlases.sprite('characters', name, 0), s = new Sprite(f.texture);
+    s.anchor.set(f.anchorX / f.width, f.anchorY / f.height);
+    s.scale.set(B / 40);
+    s.alpha = GHOST;
+    return s;
+  };
+  const ghostA = ghost('cassi'), ghostB = ghost('issac');
+  ctx.ground.addChild(floor, ghostA, ghostB);
   const hud = new Strip(), banner = new Banner(), flash = new Graphics().rect(0, 0, W * B, H * B).fill(0xff2030);
   flash.alpha = 0;
   // A body that falls is swallowed: its hole drawn again over it, coming in. Game keeps the bodies' own alpha (it
@@ -123,6 +134,8 @@ export function buildMirror(ctx: RoomContext): RoomScene {
     L = LEVELS[n];
     lay(ctx.world, L);
     paint(floor, L);
+    ghostA.position.set((L.padA.x + 0.5) * B, (L.padA.y + 0.72) * B);
+    ghostB.position.set((L.padB.x + 0.5) * B, (L.padB.y + 0.72) * B);
     a = L.a; b = L.b; steps = 0; phase = 'play'; moving = false;
     history.length = 0;
     flash.alpha = 0;

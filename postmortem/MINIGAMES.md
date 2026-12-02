@@ -362,7 +362,8 @@ A mirror puzzle with Cassi and Issac, after the maps' symmetry and "one pick, tw
 | Keys | R restarts and Z undoes, only during play and between steps: a fall or a win stands, a step under way included. |
 | Falling | A hole drops both: the room flashes red, and the hole's dark closes over the body that fell (drawn by the room, as Game eases champions' alpha back to 1 while play is held). After a beat, the game-over overlay reads "Fell!". |
 | Result | The strip shows the level and the steps. A win makes both glow gold, then the win overlay reads "Both home in N steps", "On par (P)" in gold or "K over par (P)", and the session's best for the level when this win wasn't it. Par is the solver's fewest steps, found on the level's first win. |
-| Rules | Three lines: which pad is whose (purple for Cassi, orange for Issac: nothing else on screen says so), what a wall does, and Z. |
+| Pads | Both one colour, each with a faint figure (the champion's own sprite at 60% alpha) of the twin it is for: Cassi's and Issac's, stood on the pad as a body stands on its tile. |
+| Rules | Three lines: which pad is whose (the figure on each), what a wall does, and Z. |
 | Champion | Played as Cassi & Issac, restored on leaving. Attacks and C do nothing in the room. |
 | Way in | Only the arcade's cabinet (or `?room=mirror`); no door, by decision. |
 
