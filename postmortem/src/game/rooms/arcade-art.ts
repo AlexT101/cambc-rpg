@@ -70,7 +70,8 @@ function solid(x: number, gy: number, z: number): Part {
 
 export interface Occluder { canvas: HTMLCanvasElement; x0: number; y0: number; north: number; glow: { x: number; y: number }[] }
 
-export interface HallArt { base: HTMLCanvasElement; occluders: Occluder[]; surfaces: Surfaces }
+/** `halo`: the tubes' halo pixels, lit by the room (not glass) but a light's all the same, so no shadow falls on them. */
+export interface HallArt { base: HTMLCanvasElement; occluders: Occluder[]; surfaces: Surfaces; halo: Uint8Array }
 
 /**
  * A tube along a run of pixels: `t` across it, 0 at its core. Its ends round off: the halo stops a pixel short of
@@ -93,7 +94,7 @@ const cellStart = (k: number) => Math.ceil((k * P) / 2 - 1e-6);
 export function paintHall(_flat = false): HallArt {
   const out = new Raster(CW, CH);
   const groundY = new Int16Array(CW * CH).fill(-1), zs = new Int16Array(CW * CH), normal = new Float32Array(CW * CH * 3);
-  const glass = new Uint8Array(CW * CH);
+  const glass = new Uint8Array(CW * CH), halo = new Uint8Array(CW * CH);
 
   // ------------------------------------------------ the floor
   const floor = (x: number, gy: number): number => {
@@ -112,14 +113,14 @@ export function paintHall(_flat = false): HallArt {
   };
 
   // ------------------------------------------------ the north wall
-  const northFace = (x: number, z: number): { c: number; lit?: boolean } => {
+  const northFace = (x: number, z: number): { c: number; lit?: boolean; halo?: boolean } => {
     if (z >= SOFFIT) return { c: z === SOFFIT ? PANEL[1] : z === SOFFIT + 1 ? PANEL[3] : PANEL[4] };
     // The tubes: west of the sign and east of it, each from the wall's corner to the gap.
     for (const [zt, ink] of [[TUBES.pink, PINK], [TUBES.cyan, CYAN]] as const) {
       const t = z - zt;
       if (Math.abs(t) > 2) continue;
       const c = tube(t, x - TUBES.x0, TUBES.x1 - TUBES.x0, ink);
-      if (c >= 0) return { c, lit: c !== ink.halo };
+      if (c >= 0) return { c, lit: c !== ink.halo, halo: c === ink.halo };
     }
     if (z < 3) return { c: z === 2 ? PANEL[1] : PANEL[4] };
     if (z < RAIL) return { c: PANEL[3] };
@@ -128,7 +129,7 @@ export function paintHall(_flat = false): HallArt {
     return { c: x % P === 0 ? WALL[5] : WALL[4] };
   };
 
-  const colour = (part: Part, x: number, gy: number, z: number, top: boolean): { c: number; lit?: boolean } => {
+  const colour = (part: Part, x: number, gy: number, z: number, top: boolean): { c: number; lit?: boolean; halo?: boolean } => {
     switch (part) {
       case Part.Floor: return { c: floor(x, gy) };
       case Part.Wall: {
@@ -143,7 +144,7 @@ export function paintHall(_flat = false): HallArt {
           const runs = [[SIDE[0] + 3, SOUTH.door[0] - POST - 2], [SOUTH.door[1] + POST + 2, SIDE[1] - 3]];
           for (const [a, b] of runs) {
             const c = tube(v - 1, x - a, b - a, PINK);
-            if (c >= 0 && v <= 3) return { c, lit: c !== PINK.halo };
+            if (c >= 0 && v <= 3) return { c, lit: c !== PINK.halo, halo: c === PINK.halo };
           }
           return { c: v === 0 ? PANEL[1] : PANEL[3] };
         }
@@ -165,11 +166,12 @@ export function paintHall(_flat = false): HallArt {
     for (let gy = Math.min(CH - 1, sy + NORTH.h); gy >= sy; gy--) {
       const z = gy - sy, part = solid(x, gy, z);
       if (!part) continue;
-      const top = !solid(x, gy, z + 1), i = sy * CW + x, { c, lit } = colour(part, x, gy, z, top);
+      const top = !solid(x, gy, z + 1), i = sy * CW + x, { c, lit, halo: h } = colour(part, x, gy, z, top);
       out.set(x, sy, c);
       owner[i] = part;
       groundY[i] = gy; zs[i] = z;
       if (lit) glass[i] = 1;
+      halo[i] = h ? 1 : 0;
       normal.set(top ? [0, 0, 1] : [0, 1, 0], i * 3);
       painted = true;
       break;
@@ -207,5 +209,6 @@ export function paintHall(_flat = false): HallArt {
     base: out.canvas(),
     occluders: [lift([Part.Low, Part.Post], { x0: 0, x1: CW, y0: SOUTH.y0, y1: SOUTH.y1, h: SOUTH.post })],
     surfaces: { w: CW, h: CH, gy: groundY, z: zs, n: normal, share, glass },
+    halo,
   };
 }

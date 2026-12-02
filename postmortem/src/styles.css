@@ -595,5 +595,8 @@ kbd {
   color: var(--gold); animation: rise-here 0.25s ease-out;
 }
 .room-leave.left { right: auto; left: 2%; }
+/* An arcade minigame's Rules and Restart, side by side in the bottom left corner. */
+.room-corner { position: fixed; left: 2%; bottom: 4%; display: flex; gap: calc(12 * var(--px)); }
+.room-corner .room-leave { position: static; }
 .room-leave:focus { outline: none; }
 .room-leave:hover { border-color: var(--gold); color: var(--ink); }

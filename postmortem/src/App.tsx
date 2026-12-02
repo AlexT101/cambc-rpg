@@ -679,7 +679,10 @@ export default function App() {
       {status && !title && !TOUCH_ONLY && <div className="loading"><span>{status}</span></div>}
       {prompt && hud && !engaged && <div className="prompt"><kbd>E</kbd> {prompt.label}</div>}
       {hint && hud && engaged && <div className="prompt low">{hint}</div>}
-      {hud && !engaged && abilityBar && <Abilities abilities={abilities} gems={gems} gold={gold} arrive={arrive} onArrived={arrived} />}
+      {hud && !engaged && abilityBar && (
+        // The purse is the islands' gems and gold; an arcade game has its own count (the Deep Mine's) or none, so it hides.
+        <Abilities abilities={abilities} gems={minigame ? 0 : gems} gold={minigame ? 0 : gold} arrive={arrive} onArrived={arrived} />
+      )}
       {hud && bossBar && <BossBarView bar={bossBar} />}
       {hud && engaged && panel && <ArenaPanelView panel={panel} act={act} />}
       {hud && engaged && game.current?.leaveLabel && (
@@ -691,7 +694,12 @@ export default function App() {
       {/* An arcade minigame's ways out and back to its start, where the map table's are. A click doesn't focus them,
           so Space (the Tactics Table's End Turn) can't press one again. */}
       {hud && minigame && <button className="room-leave" onMouseDown={e => e.preventDefault()} onClick={() => game.current?.leaveMinigame()}>Exit Minigame</button>}
-      {hud && minigame && <button className="room-leave left" onMouseDown={e => e.preventDefault()} onClick={() => game.current?.restartMinigameNow()}>Restart</button>}
+      {hud && minigame && (
+        <div className="room-corner">
+          <button className="room-leave" onMouseDown={e => e.preventDefault()} onClick={() => game.current?.showMinigameRules()}>Rules</button>
+          <button className="room-leave" onMouseDown={e => e.preventDefault()} onClick={() => game.current?.restartMinigameNow()}>Restart</button>
+        </div>
+      )}
       {hud && banner && <Banner key={banner.n} title={banner.title} subtitle={banner.subtitle} victory={banner.victory} />}
       {reveal && <RevealCard reveal={reveal} onDone={revealed} />}
       {talking && <Dialogue entity={talking} onClose={close} />}

@@ -29,7 +29,9 @@ import { flatPiece, type Piece } from './studio-props';
  * stutters now and then, and Ryth breathes.
  *
  * Every cabinet, the board and Ryth is read from the floor's first row, in front of it, so no tile reaches two: the
- * prompt shows only there. `arcade.ts` wires them; this file is where everything stands and how it looks.
+ * prompt shows only there. That row is the one the machines and the desk stand on, so the player walks right up to
+ * them, feet just in front of their bases (art rows 135 and 137 against the feet's 143); what is read stands on the
+ * wall's row behind, which blocks. `arcade.ts` wires them; this file is where everything stands and how it looks.
  */
 export const ARCADE = {
   w: W,
@@ -39,15 +41,16 @@ export const ARCADE = {
   /** The way out, through the door in the south wall. */
   exit: { x: DOOR_X, y: H - 1 },
   /**
-   * Each game's cabinet (by `MinigameInfo.id`) against the north wall: the tile it stands over (the west one of two for a
-   * machine over a tile's edge), the player on the tile south of it; `w`, the tiles it is read from.
+   * Each game's cabinet (by `MinigameInfo.id`) against the north wall: the wall's tile behind it (the west one of two
+   * for a machine over a tile's edge), the player on the tile south of that, the one it stands on; `w`, the tiles it is
+   * read from.
    */
   cabinets: {
-    mine: { x: 7, y: 5 }, hedge: { x: 8, y: 5, w: 2 }, dash: { x: 10, y: 5 }, mirror: { x: 11, y: 5, w: 2 }, tactics: { x: 13, y: 5 },
+    mine: { x: 7, y: 4 }, hedge: { x: 8, y: 4, w: 2 }, dash: { x: 10, y: 4 }, mirror: { x: 11, y: 4, w: 2 }, tactics: { x: 13, y: 4 },
   } as Record<string, Point & { w?: number }>,
-  /** The desk's middle, where the attendant is read; its ends, where the board over it is. */
-  attendant: { x: DOOR_X, y: 5 },
-  scoreboard: [{ x: DOOR_X - 1, y: 5 }, { x: DOOR_X + 1, y: 5 }],
+  /** The desk's middle, where the attendant is read; its ends, where the board over it is: on the wall's row, as the cabinets. */
+  attendant: { x: DOOR_X, y: 4 },
+  scoreboard: [{ x: DOOR_X - 1, y: 4 }, { x: DOOR_X + 1, y: 4 }],
 };
 
 /** The attendant: which champion, and what they say. */
@@ -62,10 +65,10 @@ export const ATTENDANT = {
   ],
 };
 
-/** The hall's tiles: the floor inside the walls and the door's tile; the row along the north wall is the machines'. */
+/** The hall's tiles: the floor inside the walls, the machines' and the desk's row included, and the door's tile. */
 export function layArcade(w: World) {
   for (let y = 0; y < ARCADE.h; y++) for (let x = 0; x < ARCADE.w; x++) w.set(x, y, Tile.Wall);
-  for (let y = 6; y < ARCADE.h - 1; y++) for (let x = 2; x <= ARCADE.w - 3; x++) w.set(x, y, Tile.Ground);
+  for (let y = 5; y < ARCADE.h - 1; y++) for (let x = 2; x <= ARCADE.w - 3; x++) w.set(x, y, Tile.Ground);
   w.set(ARCADE.exit.x, ARCADE.exit.y, Tile.Ground);
 }
 
@@ -248,12 +251,32 @@ export function paintArcade(ctx: RoomContext): ArcadeLook {
     // Night through the door: faint and cool inside it.
     { x: mid, gy: CH - 6, z: 300, power: 0.3, half: 34, reach: 90, color: NIGHT_SKY },
   ];
-  const baked = bake(surfaces(hall.surfaces, placed), lights);
+  const surf = surfaces(hall.surfaces, placed), baked = bake(surf, lights);
+  // Every light throws the fighters' shadows, as it lights the room: the sign (the first, its power following its hum),
+  // the tubes, the board, the desk, the screens and marquees and the night through the door, not the sign alone.
+  const shadowLights: FireLight[] = lights.map(l => ({ gx: l.x * PX, gy: l.gy * PX, power: l.power, flick: 1 }));
   const night = new Night(
     ctx.renderer, baked.ambient, baked.wash, PX,
     { always: atlases.sprite('characters', 'prism', 0).texture.source, grey: atlases.sprite('effects', 'smoke', 0).texture.source }, AMBIENT,
   );
   night.set(true, true);
+  // The player walks right up to the machines and the desk: lit as the floor it stands on, not as their faces behind it.
+  night.lightFightersAtFeet();
+  {
+    // The glass (the tubes, the screens, the marquees, the board) over the shadows, and the tubes' halos in the light
+    // they already have (the ambient and the wash): a body's shadow never dims a light.
+    const c = document.createElement('canvas');
+    c.width = surf.w; c.height = surf.h;
+    const g = c.getContext('2d')!, img = g.createImageData(surf.w, surf.h), d = img.data;
+    for (let i = 0; i < surf.glass.length; i++) {
+      if (surf.glass[i]) { d.fill(255, i * 4, i * 4 + 4); continue; }
+      if (!hall.halo[i]) continue;
+      const l = night.lightAt((i % surf.w) * PX, Math.floor(i / surf.w) * PX);
+      d[i * 4] = (l >> 16) & 255; d[i * 4 + 1] = (l >> 8) & 255; d[i * 4 + 2] = l & 255; d[i * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    night.selfLit(c);
+  }
   over.addChild(night.overlay, night.effects);
 
   /** The pools' glows, one texture a size. */
@@ -360,8 +383,9 @@ export function paintArcade(ctx: RoomContext): ArcadeLook {
       signParts[0].pool.alpha = 0.3 * signK;
       signParts[1].core!.alpha = signOn.alpha = stutter * signK;
       for (const [k, l] of marqueeLights.entries()) l.core!.alpha = 0.9 + 0.1 * valueNoise(time * 2, k, 79);
-      const sources: FireLight[] = [{ gx: mid * PX, gy: (NORTH.face + 4) * PX, power: 1.5 * signK, flick: signK }];
-      night.update(dt, ctx.bodies().filter(b => b.fighter), sources, 1);
+      shadowLights[0].power = lights[0].power * signK;
+      shadowLights[0].flick = signK;
+      night.update(dt, ctx.bodies().filter(b => b.fighter), shadowLights, 1);
     },
   };
 }

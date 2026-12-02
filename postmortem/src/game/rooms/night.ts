@@ -1,4 +1,4 @@
-import { Container, defaultFilterVert, Filter, GlProgram, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js';
+import { Container, defaultFilterVert, Filter, GlProgram, Mesh, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js';
 import type { Frame } from '../atlas';
 import { B } from '../foliage';
 import { bayer, FOOT_OFFSET, footSize, footTexture, glowTexture, pixelTexture, setPixel } from '../fx/pixel';
@@ -29,6 +29,8 @@ const SHADOW = 0.55, SHADOW_STRETCH = [0.6, 3];
 const FOOTING = 0.5;
 /** Seconds a shadow takes to settle on a new direction, length and depth: steps and dashes don't swing it. */
 const SHADOW_EASE = 0.45;
+/** How much finer than the light map the fighters' bodies go over it (`lightFightersAtFeet`). */
+const FINE = 4;
 /** How much a fighter's own colours are lifted at full night, so it reads against the floor. */
 const LIFT_FIGHTERS = 0.4;
 
@@ -131,6 +133,12 @@ export class Night {
   private readonly wash: Sprite | null = null;
   private readonly lamps = new Container();
   private readonly shades = new Container();
+  /** What lights itself (the room's glass, the lamps' cores), over the shadows: nothing a body casts dims a light. */
+  private readonly glass = new Container();
+  private readonly cores = new Container();
+  /** The fighters lit at their feet (`lightFightersAtFeet`): the light map again, finer, their bodies over it. */
+  private fine: { rt: RenderTexture; scene: Container; bodies: Map<object, { patch: Container; part: Sprite | Mesh; frame: Frame; light?: number }> } | null = null;
+  private silhouettes = new Map<Frame, Texture>();
   private readonly dynamic = new Container();
   private pool: Sprite[] = [];
   private pooled = 0;
@@ -181,7 +189,7 @@ export class Night {
       this.lights.addChild(this.wash);
     }
     this.shades.sortableChildren = false;
-    this.lights.addChild(this.lamps, this.shades, this.dynamic);
+    this.lights.addChild(this.lamps, this.shades, this.glass, this.cores, this.dynamic);
     this.effects.sortableChildren = true;
     this.lift = new Filter({
       glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment: liftFragment, name: 'night-lift' }),
@@ -199,6 +207,82 @@ export class Night {
     if (instant) { this.p = this.level = this.target; this.delay = 0; }
   }
 
+  /**
+   * The room's glass, lit by itself: `canvas` one pixel per texel, opaque white where there is glass, clear elsewhere.
+   * Drawn over the shadows, so a body's shadow never dims a tube or a screen.
+   */
+  selfLit(canvas: HTMLCanvasElement) {
+    const t = Texture.from(canvas);
+    t.source.scaleMode = 'nearest';
+    this.glass.addChild(new Sprite(t));
+  }
+
+  /**
+   * Each fighter lit all over as the floor at its feet, in place of the light map under its body: so a body standing
+   * in front of a solid (the arcade's machines and desk) isn't shaded as the solid's face behind it. The light map is
+   * one texel an art pixel, coarser than a character's pixels, so the bodies go over a copy of it FINE times finer
+   * (still on the art grid, as nearest-scaled), each as its own mesh with its breath, so the edge falls on the body's.
+   */
+  lightFightersAtFeet() {
+    if (this.fine) return;
+    const rt = RenderTexture.create({ width: this.w, height: this.h, resolution: FINE, scaleMode: 'nearest' });
+    const scene = new Container();
+    scene.addChild(new Sprite(this.rt));
+    this.overlay.texture = rt;
+    this.fine = { rt, scene, bodies: new Map() };
+  }
+
+  /** A frame in white, its own size: a body's silhouette, on the body's own mesh. */
+  private silhouette(fr: Frame): Texture {
+    const known = this.silhouettes.get(fr);
+    if (known) return known;
+    const f = fr.texture.frame, c = document.createElement('canvas');
+    c.width = Math.ceil(f.width); c.height = Math.ceil(f.height);
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(fr.texture.source.resource as CanvasImageSource, f.x, f.y, f.width, f.height, 0, 0, c.width, c.height);
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    const t = Texture.from(c);
+    t.source.scaleMode = 'nearest';
+    this.silhouettes.set(fr, t);
+    return t;
+  }
+
+  /** Each fighter's body over the finer light map, in the light at its feet, where its sprite is now. */
+  private lightBodies(bodies: LitBody[]) {
+    const fine = this.fine!, live = new Set<object>();
+    for (const b of bodies) {
+      const body = b.key;
+      if (!b.fighter || !(body instanceof Container) || !body.children[0]) continue;
+      live.add(body);
+      const part = body.children[0] as Sprite | Mesh;
+      let p = fine.bodies.get(body);
+      if (!p || p.frame !== b.frame || p.part !== part) {
+        p?.patch.destroy({ children: true });
+        const sil = this.silhouette(b.frame), patch = new Container();
+        // The mesh's own geometry, shared: the silhouette breathes with the body.
+        const copy = part instanceof Mesh ? new Mesh({ geometry: part.geometry, texture: sil }) : new Sprite(sil);
+        patch.addChild(copy);
+        fine.scene.addChild(patch);
+        fine.bodies.set(body, (p = { patch, part, frame: b.frame }));
+      }
+      const { patch } = p, copy = patch.children[0] as Sprite | Mesh;
+      copy.position.copyFrom(part.position);
+      patch.position.set(body.position.x / this.px, body.position.y / this.px);
+      patch.scale.set(body.scale.x / this.px, body.scale.y / this.px);
+      patch.rotation = body.rotation;
+      patch.visible = body.visible && b.alpha > 0;
+      patch.alpha = b.alpha;
+      // Feet off the lit floor (out through a door, over nothing the room paints) keep the last floor's light, or
+      // the whole body would go as dark as the nothing under them.
+      const l = this.lightAt(b.x, b.y), dark = ((l >> 16) & 255) + ((l >> 8) & 255) + (l & 255) < 12;
+      if (!dark || p.light === undefined) p.light = l;
+      copy.tint = p.light;
+    }
+    for (const [body, p] of fine.bodies) if (!live.has(body)) { p.patch.destroy({ children: true }); fine.bodies.delete(body); }
+  }
+
   /** A fire's pool (from `fireTexture`), and its flame's own shape lit over the dark: its owner places both. */
   lamp(pool: Texture, core?: Texture): Lamp {
     const sprite = new Sprite(pool);
@@ -211,7 +295,7 @@ export class Night {
       // it shows a halo. Its owner keeps the texture and anchor in step with the flame's.
       c = new Sprite(core);
       c.blendMode = 'add';
-      this.lamps.addChild(c);
+      this.cores.addChild(c);
     }
     return { pool: sprite, core: c };
   }
@@ -409,6 +493,10 @@ export class Night {
     for (let i = this.pooled; i < this.pool.length; i++) this.pool[i].visible = false;
 
     this.renderer.render({ container: this.lights, target: this.rt, clear: true, clearColor: [1, 1, 1, 1] });
+    if (this.fine) {
+      this.lightBodies(bodies);
+      this.renderer.render({ container: this.fine.scene, target: this.fine.rt, clear: true, clearColor: [1, 1, 1, 1] });
+    }
   }
 }
 

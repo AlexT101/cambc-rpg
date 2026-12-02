@@ -2454,6 +2454,8 @@ export class Game {
   get inMinigame() { return !!this.minigame; }
   /** T in a minigame, and its Exit Minigame button: as Escape. */
   leaveMinigame() { if (this.minigame && !this.paused && !this.busy) this.arcade.leave(); }
+  /** A minigame's Rules button: its rules overlay again, play held until Start. */
+  showMinigameRules() { if (this.minigame && !this.paused && !this.busy) this.arcade.rules(); }
   /** A minigame's Restart button: the level again, as R. */
   restartMinigameNow() { if (this.minigame && !this.paused && !this.busy) this.arcade.api.restart(); }
   /** Whether C may change champion: not over the arcade's overlays, and in a minigame only where it allows. */

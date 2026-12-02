@@ -68,6 +68,15 @@ export class Arcade {
   tick() {
     if (!this.rulesDue || !this.current || this.shown) return;
     this.rulesDue = false;
+    this.rules();
+  }
+
+  /**
+   * The current game's rules, with Start: on coming in (`tick`), and again from the Rules button mid-game, where Start
+   * only goes back to play (there is no survey to end then).
+   */
+  rules() {
+    if (!this.current || this.shown) return;
     const info = gameInfo(this.current);
     if (!info) { this.host.survey(); return; }
     const start = () => this.host.survey();

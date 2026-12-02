@@ -21,7 +21,7 @@ export const info: MinigameInfo = {
   // The fall's rule is the game's own: if either of Cassi & Issac dies, both die (cambc-rules.yaml, cassi_and_issac).
   blurb: 'Walk Cassi and Issac to their pads, Issac copying every step in mirror image.',
   rules: [
-    'Get both onto their pads at once: each pad shows a faint figure of the twin it is for.',
+    'Get both onto their pads at once.',
     'A wall stops only the one who walks into it, so the two can get out of step.',
     'Z takes back a step.',
   ],
