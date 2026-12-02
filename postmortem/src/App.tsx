@@ -816,6 +816,19 @@ function AwayScreen() {
   );
 }
 
+/** Without WebGL, in place of the game (`NO_WEBGL`): the touch screen's panel over the void. */
+export function NoWebGL() {
+  return (
+    <div className="away">
+      <div className="away-panel">
+        <div className="tp-head">Pantheon</div>
+        <h1 className="away-title">WebGL Is Off</h1>
+        <p className="away-text">Our postmortem is an RPG drawn with WebGL, which this browser has turned off or can't run. Turn on hardware acceleration in the browser's settings, or visit in another browser.</p>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const host = useRef<HTMLDivElement>(null);
   const game = useRef<Game | null>(null);

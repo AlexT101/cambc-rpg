@@ -360,6 +360,12 @@ Code: `ui.ts` (`TOUCH_ONLY`), `App.tsx` (`AwayScreen`), `Game.ts` (`startShowcas
 
 Not supported, by decision. A device with only a touch screen (`(hover: none) and (pointer: coarse)`; a tablet with a trackpad plays) gets the islands without fog, paused, the camera panning slowly around the heartland's landmarks, under one panel asking the player to visit on a computer, with a button that shares the link. No HUD, menus or title card.
 
+## Without WebGL
+
+Code: `ui.ts` (`NO_WEBGL`), `App.tsx` (`NoWebGL`), `main.tsx`.
+
+The game needs WebGL: the fog, the grass's sway, the land sheet, the outdoor runs and the night lift are WebGL shaders and Pixi internals. Where the browser can't give it WebGL (turned off, or a GPU it blocks), Pixi would fall back to WebGPU, which skips those shaders and draws the world without fog or its lights, or to its canvas renderer, which fails to start. So the page checks first, with Pixi's own `isWebGLSupported` (whose result Pixi's init reuses), and shows one panel in the touch screen's style instead, naming WebGL and hardware acceleration. WebGL1 still plays (see [Development notes](#development-notes)).
+
 ## Cursors
 
 Code: `cursor.ts`, `styles.css` (`--cursor-default`, `--cursor-pointer`, `.stage.attack`), `Game.ts` (`updateCursor`); `/cursors.html` on the dev server (`cursors-gallery.ts`) shows each cursor zoomed with its hotspot, at true size over the grounds, and its checks.
