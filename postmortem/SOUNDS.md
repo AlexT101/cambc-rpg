@@ -2,7 +2,7 @@
 
 Every sound event in the postmortem: where it plays, the candidate it plays (its pick), where that comes from and under what licence. The code is `src/audio/sound.ts` and `scripts/sfx.mjs`; the README's [Sound](README.md#sound) section says how it fits together.
 
-**Every pick was chosen by ear** in the sound lab and is settled: fixed in `PICKS` and listed in `SETTLED` in `sound.ts`, which also overrides any pick a browser kept from auditioning. The other candidates are still in `sfx.mjs` and `src/audio/sfx/`, to audition again; they go before release (below).
+**Every pick was chosen by ear** in the sound lab and is settled: fixed in `PICKS` and listed in `SETTLED` in `sound.ts`, which also overrides any pick a browser kept from auditioning. Only the picks are in `src/audio/sfx/` and the build. The other candidates are kept in `sfx-candidates/`, named `<event>__<candidate>__<n>.ogg` as the picks are, with their sources and cuts still in `sfx.mjs`. They're outside `src/`, so they're never built or deployed, and the dev server reads them so the lab can audition them again.
 
 ## Adding or changing a sound
 
@@ -18,9 +18,9 @@ Every sound event in the postmortem: where it plays, the candidate it plays (its
 
 1. **Find sources** (below) and put each download in its own new folder under the library. Downloads are untrusted data: never run anything that comes with them, and read them with `python -I`.
 2. **Add candidates** to `SOUNDS` in `scripts/sfx.mjs`: an event named `<group>-<what>` (`amb-cave`, `hit-claw`), its candidates best first. One sound for several champions is one event pitched per champion (`VOICES`, `MONSTER_PITCH`), not copies. `BORROW` lends one event's candidates to another; `takes(file, spans)` cuts a file holding several takes.
-3. **Cut them:** `node scripts/sfx.mjs EVENT[,EVENT...]` rebuilds the events with those prefixes. Rerunning re-encodes every file of those events, and an Ogg file's bytes differ on each encoding (a random stream serial), so `git restore` the unchanged ones before committing and only new or recut files are committed.
+3. **Cut them:** `node scripts/sfx.mjs EVENT[,EVENT...]` rebuilds the events with those prefixes: the pick's files into `src/audio/sfx/`, the other candidates' (all of a new event's, with no pick yet) into `sfx-candidates/`. Rerunning re-encodes every file of those events, and an Ogg file's bytes differ on each encoding (a random stream serial), so `git restore` the unchanged ones before committing and only new or recut files are committed.
 4. **Hear them:** take the event out of `SETTLED` in `sound.ts`, run `npm run dev`, open http://localhost:5173/?sfx=lab and press a key (browsers start audio only after the page is touched). The panel lists every unsettled event (it isn't shown when there are none). Picking a candidate plays it and keeps it in the browser; playing another cuts off the one before; **Solo** silences the game, beds and music too, so only the lab's sound is heard. Play with the panel open to hear a sound in context: Barrage on the wolves at `?at=98,86` tests the biggest impact and its ducking.
-5. **Settle it:** **Copy Picks** gives the JSON of every pick; set the event's in `PICKS`, put it back in `SETTLED`, and set its level in `MIX` (below).
+5. **Settle it:** **Copy Picks** gives the JSON of every pick; set the event's in `PICKS`, put it back in `SETTLED`, and set its level in `MIX` (below). Then `node scripts/sfx.mjs --sort` moves the new pick's files into `src/audio/sfx/` and the old pick's out to `sfx-candidates/` (renamed, not re-encoded); a build without it would have no files for the new pick.
 6. **Check and document:** `npx tsc -b`; in headless Chrome with `?sfx=on` (dev), confirm the event fires and its pick decodes (wrap `window.sound.play` to log calls; `window.game` and `window.sound` are exposed in dev); then `node scripts/sounds-md.mjs` rewrites this file's tables, and a new event needs its row in that script's `GROUPS`.
 
 **Cuts** (`sfx.mjs`):
@@ -219,15 +219,15 @@ Grouped as the game uses them; `node scripts/sounds-md.mjs` writes these tables.
 
 ## Sizes
 
-`src/audio/sfx/` is **42 MB** in 875 files, nearly all of it candidates kept to audition. The picks alone are **13.7 MB** in 148 files.
+`src/audio/sfx/`, the picks and all the build has, is **13.7 MB** in 148 files. `sfx-candidates/`, the other candidates, is 28 MB in 727 files, kept in the repo only.
 
-| Part | All candidates | Picks only |
+| Part | Picks (`src/audio/sfx/`) | Other candidates (`sfx-candidates/`) |
 |---|---|---|
-| One-shots | 7.2 MB (828 files) | 0.8 MB (129 files) |
-| Beds | 8.8 MB (31 files) | 4.3 MB (13 beds) |
-| Music | 26 MB (16 tracks) | 8.6 MB (6 tracks) |
+| One-shots | 0.8 MB (129 files) | 6.4 MB (699 files) |
+| Beds | 4.2 MB (13 beds) | 4.6 MB (18 files) |
+| Music | 8.6 MB (6 tracks) | 17.2 MB (10 tracks) |
 
-The browser fetches less than the folder holds:
+The browser fetches less than the build holds:
 
 - The picked one-shots (0.8 MB) decode on the first key or press.
 - A bed or music track loads only when a place first wants it.
@@ -236,7 +236,7 @@ The browser fetches less than the folder holds:
 
 ## Before release
 
-- **Drop every candidate that isn't picked,** the Sonniss ones above all (394 files). Sonniss's licence allows its sounds in a finished game without credit, but not redistributed as sound effects, and every file in `src/audio/sfx/` is in the build, where anyone can browse it. Delete the unpicked entries from `SOUNDS` in `sfx.mjs` and rerun it, which deletes their files. Kenney's, OpenGameArt's and the music (CC0) may stay, but there's no reason to ship them either. Before that, recheck each Freesound pick's page for its licence.
+- **Ship only the picks.** Done: the unpicked candidates (394 of them Sonniss's, whose licence allows its sounds in a finished game without credit but not redistributed as sound effects) are in `sfx-candidates/`, out of the build. Every file in `src/audio/sfx/` is in the build, where anyone can browse it, so keep it to the picks (`sfx.mjs` and `--sort` do). `sfx-candidates/` must stay out of `src/` and `public/`, and the repo private. Still to do: recheck each Freesound pick's page for its licence.
 - **Safari.** The files are Ogg Opus. Chrome, Edge and Firefox play Ogg Opus. Safari's support is unclear: as far as I can find, Apple's release notes never list Ogg Opus. Safari has played WebM Opus in `<audio>` since 15. A WebKit bug comment says it was consistent in `decodeAudioData` from 17.4 on both macOS and iOS ([WebKit bug 183852](https://bugs.webkit.org/show_bug.cgi?id=183852), [Safari 17.4 notes](https://developer.apple.com/documentation/safari-release-notes/safari-17_4-release-notes)). Not tested here. Two fixes:
   - **Recommended:** change the container from Ogg to WebM in `sfx.mjs` (the `.ogg` extension and its muxer) and in `sound.ts`'s `import.meta.glob`. Every browser that plays WebM Opus would then share one set of files. That's the same codec at the same size, so no second copy.
   - **Fallback:** a second set in AAC (`.m4a`), chosen with `canPlayType`. That roughly doubles the folder.

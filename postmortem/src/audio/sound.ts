@@ -1,9 +1,9 @@
 /**
  * The game's sound on Web Audio: one-shots for its events, an ambient bed per place, and music. Not retro: recorded
- * and designed sounds, cut from Kenney's CC0 packs and the Sonniss GDC bundles, and CC0 music, by
- * `scripts/sfx.mjs` into `sfx/`, whose names are `<event>__<candidate>__<n>.ogg`. An event plays one variation of its
- * picked candidate, chosen at random (never the one just played), its pitch and level wandering a little so repeats
- * don't sound stamped.
+ * and designed sounds, cut from Kenney's CC0 packs and the Sonniss GDC bundles, and CC0 music, by `scripts/sfx.mjs`
+ * into `sfx/` (the picks; the other candidates go to `sfx-candidates/`, read in dev only), whose names are
+ * `<event>__<candidate>__<n>.ogg`. An event plays one variation of its picked candidate, chosen at random (never the
+ * one just played), its pitch and level wandering a little so repeats don't sound stamped.
  *
  * The mix: every file is levelled alike by loudness (a one-shot's loudest moment at -14 LUFS, a bed's whole at -26,
  * music's at -24), and `MIX` sets each event's place on a ladder under the biggest impacts: spells about 5 dB under,
@@ -25,9 +25,13 @@
  */
 import { DEV } from '../dev';
 
-// Each a file of its own (`no-inline`): Vite would otherwise inline every one under 4 KB into the main bundle, every
-// candidate's with them, loaded by every visit.
-const FILES = import.meta.glob<string>('./sfx/*.ogg', { query: '?url&no-inline', import: 'default', eager: true });
+// Each a file of its own (`no-inline`): Vite would otherwise inline every one under 4 KB into the main bundle. `sfx/`
+// holds only the picks; the other candidates are in `sfx-candidates/`, outside src/, read in dev for the audition panel
+// and never in a build (`import.meta.env.DEV` is false there, so the bundler drops the glob and its files).
+const FILES = {
+  ...import.meta.glob<string>('./sfx/*.ogg', { query: '?url&no-inline', import: 'default', eager: true }),
+  ...(import.meta.env.DEV ? Object.fromEntries(Object.keys(import.meta.glob('/sfx-candidates/*.ogg')).map(p => [p, p])) : {}),
+};
 
 /** event -> candidate -> variations' URLs, in the order the files sort. */
 const BANK = new Map<string, Map<string, string[]>>();
@@ -39,7 +43,7 @@ for (const [path, url] of Object.entries(FILES).sort(([a], [b]) => a.localeCompa
 
 /**
  * Events whose pick is settled (by ear): the audition panel doesn't list them, and a pick kept from an earlier audition
- * doesn't override theirs. Their other candidates stay in scripts/sfx.mjs and src/audio/sfx/ until the release's cleanup.
+ * doesn't override theirs. Their other candidates stay in scripts/sfx.mjs and sfx-candidates/, to audition again in dev.
  */
 const SETTLED = new Set(['menu-open', 'menu-close', 'dash', 'step-grass', 'step-leaves', 'step-stone', 'engine-run', 'door', 'bow-shot', 'attack-reset', 'vesper-feather', 'stellar-beam', 'stellar-stars', 'prism-barrage-hit', 'prism-barrage-cast', 'prism-beam', 'prism-beam-hit', 'sky-beams', 'step-floor', 'stellar-shower-hit', 'stellar-shower', 'prism-bolt', 'cluster-gem', 'cluster-gold', 'hit-magic', 'hit-arrow', 'slash', 'hit-punch', 'hit-blade', 'hit-claw', 'ruin-slam', 'lab-pass', 'lab-run', 'lab-fail', 'talk', 'talk-open', 'talk-open-champ', 'teleport-out', 'teleport-in', 'champ-swap', 'loot-gem', 'loot-gold', 'stun', 'hurt', 'ward-launch', 'game-win', 'gold-appear', 'gold-taken', 'tribute-give', 'tribute-burst', 'willow-wisps', 'monster-attack', 'monster-death', 'monster-slam', 'monster-wake', 'shield-up', 'step-snow', 'heal', 'shield-pop', 'victory', 'rock-fall', 'cave-rumble', 'mine-pick',
   'cassi-blast', 'cassi-blue-blast', 'cassi-blue-hit', 'cassi-stun-wave', 'amb-meadow', 'amb-autumn', 'amb-snow', 'amb-barren', 'amb-slate', 'amb-coliseum', 'amb-museum', 'amb-cave', 'amb-fire', 'amb-hum', 'amb-hall', 'amb-night', 'amb-ether', 'music-meadow', 'music-autumn', 'music-snow', 'music-mesa', 'music-cave', 'music-rooms', 'sleep-arrow-hit', 'death', 'game-lose', 'body-fall', 'reveal', 'respawn', 'recall-end', 'recall-start']);

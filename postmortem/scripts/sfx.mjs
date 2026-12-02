@@ -1,5 +1,8 @@
-// Cuts the game's sounds out of the sound libraries collected outside the repo (SFX_SRC, by default D:/cambc-sfx)
-// into src/audio/sfx/, as Opus, so Vite hashes and serves them. Run: node scripts/sfx.mjs [PREFIX,PREFIX...]
+// Cuts the game's sounds out of the sound libraries collected outside the repo (SFX_SRC, by default D:/cambc-sfx),
+// as Opus: each event's pick (PICKS in src/audio/sound.ts) into src/audio/sfx/, so Vite hashes and serves it, and its
+// other candidates into sfx-candidates/, kept to audition again (in dev only) and never built or shipped.
+// Run: node scripts/sfx.mjs [PREFIX,PREFIX...]; `--sort` cuts nothing, only moves the files already cut between the two
+// folders to match PICKS (after a pick changes), so nothing is re-encoded.
 //
 // Each output is `<event>__<candidate>__<n>.ogg`: a game event (src/audio/sound.ts plays it), one candidate sound for
 // it (the dev audition panel, ?sfx=lab, switches between them) and its variations, one picked at random each play.
@@ -12,11 +15,18 @@
 // redistribution as sound effects: ship only the trimmed excerpts the game plays, never whole files or libraries.
 // The music is CC0: OpenGameArt's tracks, and Musopen's recordings of Chopin (on the Internet Archive).
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const SRC = process.env.SFX_SRC ?? 'D:/cambc-sfx';
 const OUT = resolve(import.meta.dirname, '../src/audio/sfx');
+/** The candidates not picked: outside src/, so the build never sees them; sound.ts reads them in dev for the lab. */
+const SPARE = resolve(import.meta.dirname, '../sfx-candidates');
+/** Each event's pick, read from sound.ts's PICKS ('off', or an event without one, keeps every candidate in SPARE). */
+const PICKS = (() => {
+  const ts = readFileSync(resolve(import.meta.dirname, '../src/audio/sound.ts'), 'utf8'), at = ts.indexOf('const PICKS');
+  return Object.fromEntries([...ts.slice(at, ts.indexOf('};', at)).matchAll(/'?([\w-]+)'?: '([\w-]+)'/g)].map(m => [m[1], m[2]]));
+})();
 const TMP = resolve(import.meta.dirname, '../.tmp/sfx');
 const only = process.argv.slice(2).find(a => !a.startsWith('--'))?.split(',');
 const wanted = name => !only || only.some(p => name.startsWith(p));
@@ -945,6 +955,17 @@ for (const [to, from] of Object.entries(BORROW)) for (const [event, cand] of fro
 // --json: the catalogue (event -> candidate -> sources) for SOUNDS.md, nothing cut.
 if (process.argv.includes('--json')) { console.log(JSON.stringify(SOUNDS)); process.exit(0); }
 
+// --sort: each file already cut into the folder its pick says, nothing cut.
+if (process.argv.includes('--sort')) {
+  let moved = 0;
+  for (const dir of [OUT, SPARE]) for (const f of existsSync(dir) ? readdirSync(dir) : []) {
+    const [event, cand] = f.slice(0, -'.ogg'.length).split('__'), to = PICKS[event] === cand ? OUT : SPARE;
+    if (to !== dir && wanted(f)) { mkdirSync(to, { recursive: true }); renameSync(join(dir, f), join(to, f)); moved++; }
+  }
+  console.log(`${moved} files moved`);
+  process.exit(0);
+}
+
 const run = args => execFileSync('ffmpeg', ['-hide_banner', '-nostats', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const stderr = args => spawnSync('ffmpeg', ['-hide_banner', '-nostats', ...args], { encoding: 'utf8' }).stderr;
 
@@ -1065,11 +1086,12 @@ function excerpt(t) {
 const TARGET = { oneShot: -14, bed: -26, music: -24, ceiling: -1 };
 
 mkdirSync(OUT, { recursive: true });
+mkdirSync(SPARE, { recursive: true });
 // Every source first, so a typo fails before anything is cut.
 const missing = Object.entries(SOUNDS).filter(([e]) => wanted(e)).flatMap(([, c]) => Object.values(c).flat().flatMap(t => t.layers ?? [t]))
   .map(t => t.file).filter(f => !existsSync(join(SRC, f)));
 if (missing.length) { console.error(['missing sources:', ...new Set(missing)].join('\n  ')); process.exit(1); }
-for (const f of readdirSync(OUT)) if (wanted(f)) rmSync(join(OUT, f));
+for (const dir of [OUT, SPARE]) for (const f of readdirSync(dir)) if (wanted(f)) rmSync(join(dir, f));
 let n = 0;
 for (const [event, candidates] of Object.entries(SOUNDS)) {
   if (!wanted(event)) continue;
@@ -1081,7 +1103,7 @@ for (const [event, candidates] of Object.entries(SOUNDS)) {
       const filters = cut(t.layers ? {} : t, ambience, ambience || t.layers ? undefined : fold(input, t));
       const { loudness, peak } = measure(input, filters, ambience);
       const gain = Math.min((music ? TARGET.music : ambience ? TARGET.bed : TARGET.oneShot) - loudness, TARGET.ceiling - peak);
-      const out = join(OUT, `${event}__${cand}__${i}.ogg`);
+      const out = join(PICKS[event] === cand ? OUT : SPARE, `${event}__${cand}__${i}.ogg`);
       run(['-y', '-i', input, '-af', [...filters, `volume=${gain.toFixed(2)}dB`, 'aresample=48000'].join(','),
         '-vn', '-c:a', 'libopus', '-b:a', music ? '56k' : ambience ? '64k' : '48k', '-vbr', 'on', '-map_metadata', '-1', out]);
       n++;
@@ -1089,4 +1111,4 @@ for (const [event, candidates] of Object.entries(SOUNDS)) {
     });
   }
 }
-console.log(`${n} files in ${OUT}`);
+console.log(`${n} files in ${OUT} and ${SPARE}`);
