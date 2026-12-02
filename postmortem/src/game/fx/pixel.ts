@@ -1,6 +1,7 @@
 import { Sprite, Texture } from 'pixi.js';
 import { B } from '../foliage';
 import { ART_RES } from '../landmask';
+import type { SpritePool } from './pool';
 
 /** World pixels per art pixel: the ground's and the cliffs' grid. */
 export const PX = B / ART_RES;
@@ -85,9 +86,9 @@ export function artSprite(texture: Texture, texelsPerArtPixel = 1): Sprite {
   return s;
 }
 
-/** A solid square of `n` art pixels. */
-export function dot(color: number, n = 1): Sprite {
-  const s = new Sprite(Texture.WHITE);
+/** A solid square of `n` art pixels; from `pool`, already in its layer, if given. */
+export function dot(color: number, n = 1, pool?: SpritePool): Sprite {
+  const s = pool ? pool.take(Texture.WHITE) : new Sprite(Texture.WHITE);
   s.tint = color;
   s.setSize(PX * n, PX * n);
   return s;

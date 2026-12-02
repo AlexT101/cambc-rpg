@@ -1,8 +1,9 @@
-import { Container, Sprite } from 'pixi.js';
+import { Container, type Sprite } from 'pixi.js';
 import { B, type Foliage } from '../foliage';
 import { mixColor } from '../noise';
 import type { FxFrame, FxHost, FxModule, MoveKind, Point } from './index';
 import { dot, snap, stepped } from './pixel';
+import { cut, SpritePool } from './pool';
 
 type Blade = Foliage['blades'][number];
 
@@ -26,6 +27,7 @@ export function rustle(host: FxHost): FxModule {
   const bits: Bit[] = [];
   const layer = new Container();
   host.layers.over.addChild(layer);
+  const pool = new SpritePool(layer);
 
   const tileOf = (p: Point) => ({ x: Math.floor(p.x / B), y: Math.floor(p.y / B - 0.22) });
 
@@ -42,8 +44,7 @@ export function rustle(host: FxHost): FxModule {
     const theme = world.islandAt(t.x + 0.5, t.y + 0.5).theme;
     const n = 1 + Math.floor(Math.random() * 2.5 * power);
     for (let i = 0; i < n; i++) {
-      const c = mixColor(theme.bushTintMin, theme.bushTintMax, Math.random()), s = dot(mixColor(c, theme.bushBase, 0.25), Math.random() < 0.3 ? 2 : 1);
-      layer.addChild(s);
+      const c = mixColor(theme.bushTintMin, theme.bushTintMax, Math.random()), s = dot(mixColor(c, theme.bushBase, 0.25), Math.random() < 0.3 ? 2 : 1, pool);
       const x = p.x + (Math.random() - 0.5) * B * 0.7, y = p.y - B * (0.2 + Math.random() * 0.4);
       bits.push({ s, x, y, vx: (Math.random() - 0.5) * B * 1.2, vy: -B * (1 + Math.random() * 1.2), age: 0, life: 0.7 + Math.random() * 0.5, floor: p.y + B * 0.1 });
     }
@@ -73,8 +74,9 @@ export function rustle(host: FxHost): FxModule {
         b.y = Math.min(b.y + b.vy * f.dt, b.floor);
         b.s.position.set(snap(b.x), snap(b.y));
         b.s.alpha = stepped((b.life - b.age) / 0.3, 3);
-        if (b.age >= b.life) { b.s.destroy(); bits.splice(i, 1); }
+        if (b.age >= b.life) { pool.give(b.s); cut(bits, i); }
       }
+      pool.tick(f.dt);
     },
   };
 }

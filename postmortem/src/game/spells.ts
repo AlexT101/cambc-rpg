@@ -279,14 +279,28 @@ class Strip {
   private readonly image: ImageData;
   private readonly texture: Texture;
   private readonly sprite: Sprite;
-  /** What the texture was last painted with: the clip, dissolve and reveal, then each segment's sight. */
-  private painted: number[] = [];
-  constructor(private ctx: EffectContext, private shape: Shape, private span: number, private threshold: boolean, private startFade = 0) {
-    this.canvas.width = shape.width;
-    this.canvas.height = shape.height;
-    this.source = new Uint8ClampedArray(shape.width * shape.height * 4);
+  /** Each segment's sight this draw, and each column's as last painted: shown (1) or not (0). */
+  private readonly seen = new Uint8Array(64);
+  private readonly cols: Uint8Array;
+  /** Each column's start fade, which never changes. */
+  private readonly fades: Float64Array;
+  /** The dissolve and reveal the shown columns were last painted with (only threshold strips read them). */
+  private dissolve = NaN;
+  private reveal = NaN;
+  constructor(private ctx: EffectContext, private shape: Shape, private span: number, private threshold: boolean, startFade = 0) {
+    const { width: w, height: h } = shape;
+    this.canvas.width = w;
+    this.canvas.height = h;
+    this.source = new Uint8ClampedArray(w * h * 4);
     shape.paint(this.source);
-    this.image = new ImageData(shape.width, shape.height);
+    this.image = new ImageData(w, h);
+    // The colours never change, only the alphas: copied once. A column not yet painted is clear on the canvas, as
+    // its alpha of 0 would put it.
+    const out = this.image.data, src = this.source;
+    for (let i = 0; i < out.length; i += 4) { out[i] = src[i]; out[i + 1] = src[i + 1]; out[i + 2] = src[i + 2]; }
+    this.cols = new Uint8Array(w);
+    this.fades = new Float64Array(w);
+    for (let x = 0; x < w; x++) this.fades[x] = startFade > 0 ? smoothstep(0, startFade, (x + 0.5) / w) : 1;
     this.texture = Texture.from(this.canvas);
     this.texture.source.scaleMode = 'nearest';
     this.sprite = new Sprite(this.texture);
@@ -304,34 +318,43 @@ class Strip {
     s.scale.set(d / this.span, ART);
     s.alpha = opacity;
     s.zIndex = (Math.max(from.y, to.y) + 0.75) * B;
-    const { width: w, height: h } = this.shape, src = this.source, out = this.image.data;
+    const { width: w, height: h } = this.shape, src = this.source, out = this.image.data, seen = this.seen, cols = this.cols;
     const segments = clamp(Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) * 4), 1, 64);
-    const seen = Array.from({ length: segments }, (_, i) => {
+    for (let i = 0; i < segments; i++) {
       const m = (i + 0.5) / segments;
-      return this.ctx.visible({ x: from.x + (to.x - from.x) * m, y: from.y + (to.y - from.y) * m });
-    });
-    // The texels depend on these alone (the opacity is the sprite's): unchanged, the texture stands.
-    const p = this.painted;
-    if (p.length === 3 + segments && p[0] === clip && p[1] === dissolve && p[2] === reveal && seen.every((v, i) => p[3 + i] === +v)) return;
-    p.length = 0;
-    p.push(clip, dissolve, reveal, ...seen.map(v => +v));
+      here.x = from.x + (to.x - from.x) * m;
+      here.y = from.y + (to.y - from.y) * m;
+      seen[i] = +this.ctx.visible(here);
+    }
+    // The texels depend on these alone (the opacity is the sprite's): a column shown or not as before, and if shown
+    // with the same dissolve and reveal, stands, and so does the texture if every column does.
+    const threshold = this.threshold, again = threshold && (dissolve !== this.dissolve || reveal !== this.reveal);
+    if (threshold) { this.dissolve = dissolve; this.reveal = reveal; }
+    let x0 = w, x1 = -1;
     for (let x = 0; x < w; x++) {
-      const u = (x + 0.5) / w, shown = u <= clip && seen[Math.min(segments - 1, Math.floor(u * segments))];
-      const fade = this.startFade > 0 ? smoothstep(0, this.startFade, u) : 1;
+      const u = (x + 0.5) / w, shown = u <= clip ? seen[Math.min(segments - 1, Math.floor(u * segments))] : 0;
+      if (shown === cols[x] && !(shown && again)) continue;
+      cols[x] = shown;
+      if (x < x0) x0 = x;
+      x1 = x;
+      const fade = this.fades[x];
       for (let y = 0; y < h; y++) {
         const i = (y * w + x) * 4, alpha = src[i + 3] / 255;
-        let keep = shown && alpha > 0;
-        if (keep) keep = this.threshold ? alpha > dissolve && alpha <= reveal : alpha >= 0.5;
-        out[i] = src[i]; out[i + 1] = src[i + 1]; out[i + 2] = src[i + 2];
-        out[i + 3] = keep ? Math.round(255 * (this.threshold ? fade : alpha)) : 0;
+        let keep = shown === 1 && alpha > 0;
+        if (keep) keep = threshold ? alpha > dissolve && alpha <= reveal : alpha >= 0.5;
+        out[i + 3] = keep ? Math.round(255 * (threshold ? fade : alpha)) : 0;
       }
     }
-    this.canvas.getContext('2d')!.putImageData(this.image, 0, 0);
+    if (x1 < 0) return;
+    this.canvas.getContext('2d')!.putImageData(this.image, 0, 0, x0, 0, x1 - x0 + 1, h);
     this.texture.source.update();
   }
 
   destroy() { this.sprite.destroy(); this.texture.destroy(true); }
 }
+
+/** The point a strip's sight is sampled at, reused. */
+const here: Point = { x: 0, y: 0 };
 
 function smoothstep(a: number, b: number, x: number) { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); }
 

@@ -1,12 +1,16 @@
-import { Container, Sprite, Texture } from 'pixi.js';
+import { Container, type Sprite, type Texture } from 'pixi.js';
 import { B } from '../foliage';
 import { valueNoise } from '../noise';
 import { AUTUMN, BARREN, LAVENDER, MEADOW, RIFT, SLATE, SNOW, type Theme } from '../themes';
 import type { FxFrame, FxHost, FxModule } from './index';
 import { pixelTexture, PX, setPixel, snap, stepped } from './pixel';
 import { packTextures } from '../sheet';
+import { cut, SpritePool } from './pool';
 
 type Kind = 'firefly' | 'pollen' | 'dust' | 'leaf' | 'snow' | 'petal' | 'drizzle';
+const KINDS: Kind[] = ['firefly', 'pollen', 'dust', 'leaf', 'snow', 'petal', 'drizzle'];
+/** How fast each falls, in tiles a second. */
+const FALL: Record<Kind, number> = { firefly: 0, pollen: 0, dust: 0, leaf: 0.5, petal: 0.4, snow: 0.7, drizzle: 9 };
 
 interface Spec {
   /** Spawns per tile of view per second. */
@@ -80,6 +84,9 @@ export function ambient(host: FxHost): FxModule {
     all.forEach((a, i) => { a.textures = t[i] as Texture[]; });
   }
   const motes: Mote[] = [];
+  // Every texture is on the one sheet, so a pool needs only its own layer and blend.
+  const pools = { lit: new SpritePool(layer, 'add'), low: new SpritePool(layer), weather: new SpritePool(weather) };
+  const poolOf = (spec: Spec) => (spec.weather ? pools.weather : spec.glow ? pools.lit : pools.low);
   const carry = new Map<Kind, number>();
 
   /** The grass's gust (see Foliage.update): 1 in calm air, up to 3.2 in a gust. */
@@ -96,21 +103,18 @@ export function ambient(host: FxHost): FxModule {
     const frames = kind === 'leaf' ? leafSets[Math.floor(Math.random() * leafSets.length)]
       : kind === 'petal' ? petalSets[Math.floor(Math.random() * petalSets.length)]
       : [spec.textures[Math.floor(Math.random() * spec.textures.length)]];
-    const s = new Sprite(frames[0]);
+    const s = poolOf(spec).take(frames[0]);
     s.anchor.set(0.5);
     s.scale.set(PX);
-    if (spec.glow) s.blendMode = 'add';
     s.alpha = 0;
-    (spec.weather ? weather : layer).addChild(s);
-    const [a, b] = spec.life;
-    const fall = { leaf: 0.5, petal: 0.4, snow: 0.7, drizzle: 9 }[kind as string] ?? 0;
-    motes.push({ kind, s, x, y, vx: kind === 'drizzle' ? -1.2 * B : 0, vy: fall * B, age: 0, life: a + Math.random() * (b - a), seed: Math.random() * 100, frames });
+    const a = spec.life[0], b = spec.life[1];
+    motes.push({ kind, s, x, y, vx: kind === 'drizzle' ? -1.2 * B : 0, vy: FALL[kind] * B, age: 0, life: a + Math.random() * (b - a), seed: Math.random() * 100, frames });
   };
 
   return {
     update(f: FxFrame) {
       const v = f.view, area = ((v.x1 - v.x0) * (v.y1 - v.y0)) / (B * B), t = f.time;
-      for (const kind of Object.keys(specs) as Kind[]) {
+      for (const kind of KINDS) {
         const want = specs[kind].rate * area * f.dt + (carry.get(kind) ?? 0);
         const n = Math.floor(want);
         carry.set(kind, want - n);
@@ -157,8 +161,11 @@ export function ambient(host: FxHost): FxModule {
         }
         m.s.position.set(snap(m.x), snap(m.y));
         m.s.alpha = stepped(alpha, 3);
-        if (m.age >= m.life || m.x < v.x0 - B * 3 || m.x > v.x1 + B * 3 || m.y > v.y1 + B * 3) { m.s.destroy(); motes.splice(i, 1); }
+        if (m.age >= m.life || m.x < v.x0 - B * 3 || m.x > v.x1 + B * 3 || m.y > v.y1 + B * 3) { poolOf(specs[m.kind]).give(m.s); cut(motes, i); }
       }
+      pools.lit.tick(f.dt);
+      pools.low.tick(f.dt);
+      pools.weather.tick(f.dt);
     },
   };
 }

@@ -1,9 +1,10 @@
-import { Sprite } from 'pixi.js';
+import type { Sprite } from 'pixi.js';
 import type { Frame } from '../atlas';
 import { B } from '../foliage';
 import { mixColor } from '../noise';
 import type { FxFrame, FxHost, FxModule, MoveKind, Point } from './index';
 import { snap, stepped } from './pixel';
+import { cut, SpritePool } from './pool';
 
 interface Puff { s: Sprite; x: number; y: number; vx: number; vy: number; age: number; life: number; grow: number; base: number }
 
@@ -16,6 +17,8 @@ export function dust(host: FxHost): FxModule {
   const smoke: Frame[] = [0, 1, 2, 3].map(r => atlases.sprite('effects', 'smoke', r));
   const layer = host.layers.sorted;
   const puffs: Puff[] = [];
+  // Out of the sorted layer while spent, as there its place among the sprites matters.
+  const pool = new SpritePool(layer, undefined, true);
 
   const tint = (x: number, y: number) => {
     const p = world.islandAt(x / B, y / B).theme.palette;
@@ -25,14 +28,13 @@ export function dust(host: FxHost): FxModule {
 
   const puff = (x: number, y: number, vx: number, vy: number, size: number) => {
     const f = smoke[Math.min(3, Math.floor(Math.random() * 2) + (size > 0.5 ? 1 : 0))];
-    const s = new Sprite(f.texture);
+    const s = pool.take(f.texture);
     s.anchor.set(0.5, 0.8);
     s.tint = tint(x, y);
     const base = (B / 40) * size;
     s.scale.set(base);
     // Just behind feet on the same row.
     s.zIndex = y - 1;
-    layer.addChild(s);
     puffs.push({ s, x, y, vx, vy, age: 0, life: 0.38 + Math.random() * 0.2, grow: 0.5 + Math.random() * 0.4, base });
   };
 
@@ -64,8 +66,9 @@ export function dust(host: FxHost): FxModule {
         p.s.position.set(snap(p.x), snap(p.y));
         p.s.scale.set(p.base * (1 + p.grow * n));
         p.s.alpha = 0.9 * stepped(1 - n, 3);
-        if (n >= 1) { p.s.destroy(); puffs.splice(i, 1); }
+        if (n >= 1) { pool.give(p.s); cut(puffs, i); }
       }
+      pool.tick(f.dt);
     },
   };
 }

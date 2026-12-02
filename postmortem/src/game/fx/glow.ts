@@ -2,6 +2,7 @@ import { Container, Sprite, type Texture } from 'pixi.js';
 import { B } from '../foliage';
 import type { FxFrame, FxHost, FxModule, Point } from './index';
 import { glowTexture, PX, snap, stepped } from './pixel';
+import { cut, SpritePool } from './pool';
 
 /**
  * Light per source: its colour, the pool's radii in tiles, its strength and how it pulses. A `lighten` pool adds the
@@ -42,19 +43,19 @@ export function glow(host: FxHost): FxModule {
     return { s, src, u, phase: i * 1.7 };
   });
   const flashes: { s: Sprite; age: number }[] = [];
+  // Each size of flash is a texture of its own, so a reused one rebuilds the layer as a new one did, but makes no garbage.
+  const flashPool = new SpritePool(layer, 'add');
 
   return {
     impact(tiles: Point[]) {
       if (!tiles.length) return;
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const t of tiles) { x0 = Math.min(x0, t.x); y0 = Math.min(y0, t.y); x1 = Math.max(x1, t.x); y1 = Math.max(y1, t.y); }
-      const s = new Sprite(tex((x1 - x0) / 2 + 1.6, (y1 - y0) / 2 + 1.1));
+      const s = flashPool.take(tex((x1 - x0) / 2 + 1.6, (y1 - y0) / 2 + 1.1));
       s.anchor.set(0.5);
       s.scale.set(PX);
       s.tint = 0xff7ad9;
-      s.blendMode = 'add';
       s.position.set(snap(((x0 + x1) / 2 + 0.5) * B), snap(((y0 + y1) / 2 + 0.55) * B));
-      layer.addChild(s);
       flashes.push({ s, age: 0 });
     },
     update(f: FxFrame) {
@@ -68,8 +69,9 @@ export function glow(host: FxHost): FxModule {
         const fl = flashes[i];
         fl.age += f.dt;
         fl.s.alpha = 0.55 * stepped(1 - fl.age / 0.5, 4);
-        if (fl.age >= 0.5) { fl.s.destroy(); flashes.splice(i, 1); }
+        if (fl.age >= 0.5) { flashPool.give(fl.s); cut(flashes, i); }
       }
+      flashPool.tick(f.dt);
     },
   };
 }

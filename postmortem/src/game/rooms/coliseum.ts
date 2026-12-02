@@ -13,6 +13,7 @@ import { fireTexture, FIRE_DEEP, FIRE_HOT, flicker, Night, type FireLight, type 
 import { banner, brazier, canopy, flameFrames, middle, pennantFrames, placeX, statue, tablet, torch } from './props';
 import { trophy } from './trophy';
 import { packTextures } from '../sheet';
+import { cut, SpritePool } from '../fx/pool';
 
 /**
  * The coliseum: a marble amphitheatre on its own island, entered from a small coliseum on the first island. Its
@@ -420,11 +421,12 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
   const puffs: Puff[] = [];
   // The visualiser's smoke puffs, small: a wisp, not a cloud.
   const smoke = [0, 2].map(r => atlases.sprite('effects', 'smoke', r).texture);
+  // Reused as they go: the puffs from the smoke's sheet, the embers and the gate's grit plain white.
+  const smokePool = new SpritePool(sparks), whitePool = new SpritePool(sparks);
   const puff = (f: Fire, ember: boolean) => {
     let s: Sprite;
-    if (ember) { s = new Sprite(Texture.WHITE); s.setSize(B / P, B / P); s.tint = 0xffb85a; }
-    else { s = new Sprite(smoke[Math.floor(Math.random() * 2)]); s.anchor.set(0.5); s.tint = SMOKE[0]; }
-    sparks.addChild(s);
+    if (ember) { s = whitePool.take(Texture.WHITE); s.setSize(B / P, B / P); s.tint = 0xffb85a; }
+    else { s = smokePool.take(smoke[Math.floor(Math.random() * 2)]); s.anchor.set(0.5); s.tint = SMOKE[0]; }
     const y = f.y - f.size * 9 * (B / P);
     puffs.push({
       s, x: f.x + (Math.random() - 0.5) * 3 * f.size, y, age: 0, phase: Math.random() * 6.3, ember, size: f.size,
@@ -569,7 +571,7 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
         const p = puffs[i];
         p.age += dt;
         const n = p.age / p.life;
-        if (n >= 1) { p.s.destroy(); puffs.splice(i, 1); continue; }
+        if (n >= 1) { (p.ember ? whitePool : smokePool).give(p.s); cut(puffs, i); continue; }
         p.vy *= Math.exp(-dt * (p.ember ? 1.6 : 0.35));
         p.x += (p.vx + (p.ember ? 0.25 : 0.12) * B * Math.sin(p.age * 2.2 + p.phase) * Math.min(1, n * 3) + 0.07 * B * n) * dt;
         p.y += p.vy * dt;
@@ -580,6 +582,8 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
           : 0.3 * Math.min(1, p.age / 0.4) * Math.min(1, (1 - n) / 0.65) * dark;
         if (!p.ember) p.s.tint = mixColor(SMOKE[0], SMOKE[1], Math.min(1, n * 1.6));
       }
+      smokePool.tick(dt);
+      whitePool.tick(dt);
       if (trophyAt >= 0 && time >= trophyAt && ctx.world.walkable(centre.x, centre.y) && !ctx.blocked(centre.x, centre.y)) {
         trophyAt = -1;
         // Its tile is taken from the start of the drop, so no one walks under it.
@@ -654,7 +658,7 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       g.vy += 9 * B * dt;
       g.y += g.vy * dt;
       g.s.position.set(g.x, Math.round(g.y / px) * px);
-      if (g.y >= g.until) { g.s.destroy(); grit.splice(i, 1); }
+      if (g.y >= g.until) { whitePool.give(g.s); cut(grit, i); }
     }
     if (gateAt < 0 && !gateOpen && prize.settledAt() >= 0) gateAt = prize.settledAt() + GATE.after;
     if (!gateOpen && (gateAt < 0 || time < gateAt)) return;
@@ -665,11 +669,10 @@ export function buildColiseum(ctx: RoomContext): RoomScene {
       spill.alpha = 0.22 * e;
       // Grit shaken loose from the arch as the bars grind up.
       if (t < 0.85 && Math.random() < dt * 22) {
-        const s = new Sprite(Texture.WHITE);
+        const s = whitePool.take(Texture.WHITE);
         s.setSize(px, px);
         s.tint = Math.random() < 0.5 ? STONE[3] : STONE[5];
         const x = (gateArt.x0 + 2 + Math.floor(Math.random() * (gateW - 4))) * px;
-        sparks.addChild(s);
         grit.push({ s, x, y: (gateArt.y0 + 1) * px, vy: 0, until: gateFoot.y + Math.random() * 3 * px });
       }
       if (time - dt < gateAt) { ctx.shake(0.05); scene.roar!(); }
