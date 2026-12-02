@@ -99,16 +99,16 @@ export function warRoomWorld(): World {
  * against the same draft without them; re-ranking changed the team on ~11% of maps); the draft's model as `why.ts`.
  */
 const TABLE_LINES = [
-  'Our draft is a model, not a fixed list. We fitted it to about a million games with all kinds of teams, and it scores every team we could pick from 92 features of the map.',
-  "It doesn't counter the other team's picks. We tried, and a counter-picking version won no more games than the same draft without it.",
-  'Pick a map from the rack, or design your own, and see how our draft changes.',
+  'We built a custom fitted model to choose which champions we draft, trained on 92 map features and measured across millions of simulated local games.',
+  "Notably, the model does not take the other team's picks into account. We tried fitting a model on counterpicks as well, but it didn't win more games.",
+  'Pick a map, or design your own, to see how our draft changes.',
 ];
 
 const STELLAR_LINES = [
-  'Build a map on the table and our bot will draft for it. The statues by the wall are its picks.',
-  "It's the same draft model our bot used in its matches, running here in your browser.",
-  'It reads things like how far apart the spawns are, where the gems and gold are, and how open the ground is.',
-  'Prism makes it into nine teams out of ten. Take the gems off the map and see what happens.',
+  'You can change the map on the table to see how our draft updates.',
+  'We used this draft model in all of our matches. In the finals, we ended up drafting every champion at least once.',
+  'Our model reads things like how far apart the spawns are, where the gems and gold are, and how open the ground is.',
+  'Prism makes it into nine teams out of ten.',
 ];
 
 // ---------------------------------------------------------------- small art

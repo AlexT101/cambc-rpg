@@ -28,11 +28,11 @@ import { packTextures } from '../sheet';
 export const FISH_PLAQUE = {
   label: 'Intercontinental Fish Monument',
   lines: [
-    'Intercontinental Fish: 3rd place at Cambridge Battlecode Autumn 2026.',
-    'On 6 November they were top of the ladder, rated 2722, with 2,406 wins and 732 losses.',
+    'Intercontinental Fish placed 3rd at Cambridge Battlecode Autumn 2026.',
+    'They were at the top of the ladder for most of the season and won the international qualifier, as well as all of the sprint tournaments.',
     'They played Cassi & Issac in 97% of the ranked games we sampled.',
-    'They fought as a group. Just before their first hit, an average of 1.65 of their champions were within four tiles of the target. Our bot at the time: 0.83.',
-    'We copied their turn order. Once an enemy is in reach, a champion takes the last turn of one round and the first of the next: two turns in a row. It won 52.9% of 40,960 games against our bot without it.',
+    'Their champions fought as a group. Just before their first hit, an average of 1.65 of their champions were within four tiles of the target. Our bot at the time: 0.83.',
+    'We copied their turn order. Once an enemy is in reach, a champion takes the last turn of one round and the first of the next to get two turns in a row. That change won 52.9% of 40,960 games against our bot without it.',
   ],
 };
 

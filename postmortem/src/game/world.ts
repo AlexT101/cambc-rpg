@@ -250,8 +250,8 @@ export function generateWorld(seed = 7, themes: Theme[] = [MEADOW, BARREN, SNOW,
   place('ward', w.start.x, w.start.y - 14, {
     label: 'Ward', marker: true, ward: { x: museum.x + WARD_SIGHT, y: museum.y - 1 + WARD_SIGHT },
     lines: [
-      'Wards see a 13x13 square around them, and they never expire.',
-      "This one has found the museum. It'll keep watch over it from here.",
+      'Champions can place wards around the map to keep watch over key locations from far away.',
+      "This one found the museum. You'll probably find some cool artifacts inside.",
     ],
   });
   // An islet off the heartland's south coast, east of the start's neck, a tile of void from the shore all round: no
@@ -262,9 +262,9 @@ export function generateWorld(seed = 7, themes: Theme[] = [MEADOW, BARREN, SNOW,
     label: 'Heart of Ruin', flip: true,
     lines: [
       'Good thing you have a champion that can dash!',
-      'Back in the day our bot only built paths out of walkable tiles. Dashes were just a shortcut along the way.',
-      'So a little island like this one? Totally unreachable, as far as it knew. Nobody ever came to visit.',
-      'Eventually we refactored the pathfinding to consider dash-only paths too. Now it hops gaps like this, no problem.',
+      'Back in the day, our bot only built paths out of walkable tiles. Dashes were only considered as a shortcut along those paths.',
+      'So an island like this one? Totally unreachable.',
+      'Eventually we refactored the pathfinding to consider dash-only paths too.',
     ],
   });
   // More camps strewn over every island, so there is more to farm on the way between places. Placed last, so
@@ -603,8 +603,9 @@ function heartland(w: World, r: Island, seed: number) {
   place('tavi', S.x - 2, isletTop - 2, {
     label: 'Tavi', marker: true,
     lines: [
-      'Welcome to the islands, champion. Every building here tells part of how team Pantheon won Cambridge Battlecode Autumn 2026.',
-      "There's gold and gems up ahead, and three of our toughest rivals waiting as bosses: Mite, Intercontinental Fish and BattleCats.",
+      'Welcome to the islands, champion.',
+      "As you explore this world, you'll learn more about team Pantheon and how we built our bot.",
+      "There's gold and gems up ahead, but plenty of monsters too, so be careful!",
     ],
   });
   // A signpost beside the spawn, naming the keys nothing else on screen does; across from it, the credits' tome on its altar.

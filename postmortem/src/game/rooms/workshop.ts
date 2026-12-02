@@ -57,7 +57,7 @@ const PLAQUES: { x: number; label: string; lines: string[] }[] = [
   {
     x: 8, label: 'A Ladder Map and a Look-Alike',
     lines: [
-      'Left of the easel is a real map from the ladder. On the right is one our generator painted to look like it. Both are 30 by 30, with rotational symmetry.',
+      'The map to the left of the easel is an official ladder map. The map to the right is our own generated map. Both are 30 by 30, with rotational symmetry.',
       'To check how close our maps were, we trained a classifier on 130 measurements of each map to tell them apart from the 168 published maps. On an earlier version of our generator, it scored 0.63, where 0.50 means it can\'t tell the two apart.',
       'One giveaway: 41% of ladder maps leave the two tiles along their edges open, but only 19% of ours did.',
       'The version in the Ladder book fixes that. On new maps, the classifier now scores 0.54 to 0.55, close to what it gets by chance (0.50, give or take 0.04).',
@@ -66,10 +66,10 @@ const PLAQUES: { x: number; label: string; lines: string[] }[] = [
   {
     x: 16, label: 'Why Paint Maps',
     lines: [
-      'The final tournament is played on new maps, made the same way as the ladder\'s. A change that only fits the ladder\'s own maps gains nothing there.',
-      'Four changes we tested gained on the 128 ladder maps: +1.34, +0.91, +0.47 and +0.37 points of win rate. On new maps the same changes scored +0.27, +0.15, −0.10 and −0.04, close to nothing. The chart shows ladder maps in blue and new maps in red.',
-      'So our generator painted new maps by the thousand, and from 9 November we judged changes on new maps alone. A gain that showed up only on the ladder\'s maps didn\'t count.',
-      'Some of our maps aren\'t meant to look like the ladder. The Paradigms book holds twelve layouts the ladder never uses, such as a ring road around a core you can\'t cross.',
+      'Even though ladder maps are often representative of tournament maps, the exact map layout isn\'t revealed ahead of time. A change that works on a ladder map might gain nothing, or even do worse, on a tournament map.',
+      'Early on, four changes we tested gained on the 128 ladder maps: +1.34, +0.91, +0.47 and +0.37 points of win rate. On new maps the same changes scored +0.27, +0.15, −0.10 and −0.04, close to nothing. The chart shows ladder maps in blue and new maps in red.',
+      'Hence, our later changes were almost entirely judged on custom maps. We generated thousands of maps for even a single small change.',
+      'Some of our maps aren\'t meant to look like the ladder. The Paradigms book holds twelve layouts the ladder never uses, such as a ring road around a core you can\'t cross, so our bot could handle unexpected tournament maps.',
       'The Designed book holds eleven scenarios that each test one thing, such as an island you can reach only by dash or crystal. Early on, our test maps mixed these in. Later we used both books only to check that our bot held up on strange maps, not to decide whether a change shipped.',
     ],
   },

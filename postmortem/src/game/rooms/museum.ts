@@ -75,7 +75,7 @@ const EXHIBITS: Exhibit[] = [
   {
     x: 7, y: 14, label: 'Gem Cluster', show: { kind: 'sprite', name: 'gem-cluster' },
     lines: [
-      'Prism gains 1.5 Focus for every gem she carries, and her spells scale with Focus. So we stopped having her tribute them.',
+      'Prism gains 1.5 Focus for every gem she carries, and her spells scale with Focus. Our main strategy revolved around having her build up Focus the entire game by not tributing.',
       'Allies leave their gem captures to her, and she carries the team\'s gems until there are enough to win outright. That one change won 56.8% of 40,960 games against our previous bot.',
       'In half our games she ends up holding the winning bag: a median of 542 gems, which takes about 57 turns to tribute.',
       'Every cap on her bag we tried lost or broke even. Losing it still hurts, though: we won 92.9% of games where she never died, and 60.4% where she did.',
@@ -85,7 +85,7 @@ const EXHIBITS: Exhibit[] = [
     x: 13, y: 14, label: 'Gold Cluster', show: { kind: 'sprite', name: 'gold-cluster' },
     lines: [
       'Early on, 16 of the top 18 teams were buying Treasure emblems. We weren\'t, and that\'s where almost all their extra gold came from.',
-      'So we built an emblem lab that plays our bot against itself with random emblem choices. Its second run played 800,000 games and changed 42% of our choices.',
+      'So we built a fitted emblem model that plays our bot against itself with random emblem choices to find the best emblem picks. Its second run played 800,000 games and changed 42% of our choices.',
       'Our Prism buys Health shards first. A Focus shard only gives her 8 Focus, about five gems\' worth, and she already has the gems.',
       'Greed never paid for itself. In our emblem lab, making it our seventh emblem cost 8.5 points of win rate.',
     ],
@@ -108,10 +108,10 @@ const EXHIBITS: Exhibit[] = [
   {
     x: 5, y: 14, label: 'Rules Manual', show: { kind: 'manual' },
     lines: [
-      'On the first day we wrote one file with every rule of the game and every engine behavior we could find.',
+      'On the first day, we wrote one file with every rule of the game and every engine behavior we could find.',
       'Whenever an AI agent wasn\'t sure how something worked, it tested the engine and wrote the answer into the file.',
-      'Some answers weren\'t in any doc. Ending a turn costs fuel too: end one with under 40 left and you lose your next turn as well.',
-      'Every agent read the file at the start of every session. It used 34% fewer tokens than the organizers\' rules for LLMs, and held 32% more.',
+      'Some answers weren\'t in any doc. For example, calling the API to end your turn also consumes fuel, so trying to end your turn with less than 40 fuel left can paradoxically be the action that runs out of fuel.',
+      'Every agent read the rules file at the start of every session. It used 34% fewer tokens than the organizers\' rules for LLMs, despite holding 32% more information.',
     ],
   },
   {
@@ -135,36 +135,36 @@ const EXHIBITS: Exhibit[] = [
   {
     x: 3, y: 10, label: 'Ghost', show: { kind: 'ghost' },
     lines: [
-      'Our first rule for staying alive: never step onto a tile we\'d have to run from right away. Deaths fell by about 29%.',
-      'A bush won\'t hide you if there\'s an enemy ward in it you can\'t see. In one version\'s ladder replays, 196 of our deaths were on bushes like that. Once we accounted for it, deaths right after stepping into a bush fell by 22% in our tests.',
-      'We now count a fight as lost if our champion falls before any of theirs. Deaths went from 5.41 a game to 4.93.',
+      'The key to winning fights is to avoid combat entirely when disadvantaged. Our bot has separate danger and retreat models, which meant it would often step onto a tile and then decide to retreat next turn.',
+      'By making our bot calculate if it would want to retreat before moving, we reduced deaths by 29%.',
+      'We further reduced deaths in other ways, such as by being more cautious around bushes.',
       'But most of the ways we tried to make our Prism more careful lost, because she spent less time farming.',
     ],
   },
   {
     x: 7, y: 10, label: 'Monolith', show: { kind: 'sprite', name: 'monolith', low: true },
     lines: [
-      '200 gems and 20,000 health. On maps with one, the top teams captured it in more than half their games. We managed 17%.',
-      'Then we started attacking a Monolith whenever the team could clear it within 20 rounds. Our captures went from 121 to 208.',
-      'If one is in reach of our spawn, we attack it from there and heal at the end of every turn. On one test map, we won in about 660 rounds instead of 1,400.',
+      'Monoliths have 200 gems and 20,000 health. On maps with one, the top teams captured it in more than half their games. At first, we only managed 17%.',
+      'Now, we attack a Monolith if our team can clear it within 20 rounds. That brought our Monolith captures up by 72%.',
+      'If one is in reach of our spawn, we attack it from there and heal at the end of every turn.',
     ],
   },
   {
     x: 5, y: 10, label: 'Sword and Axe', show: { kind: 'weapons' },
     lines: [
-      'Within a team, higher priority acts first, and the two teams take turns one champion at a time.',
-      'Before a fight, acting first only hands the enemy the reply. So our champions nearest an enemy took the latest turns.',
-      'That won 52.0% of 27,308 games. The reverse, nearest first, won 44.4%.',
-      'Once an enemy was in reach, we switched: take the last turn of one round, then raise priority for the first turn of the next. Two turns in a row, with no reply in between. We learned that from Intercontinental Fish.',
-      'It suited our Prism\'s heavy damage: two turns in a row let her hit twice before her target could move.',
+      'Champions can set a turn priority to choose when they act relative to other champions.',
+      'We initially thought that champions should set higher priorities in fights, so they act before the enemy.',
+      'However, acting first often means having to walk into the enemy champion\'s range before you\'re able to attack. We experimented with letting champions nearer to an enemy take later turns, which won 52.0% of 27,308 games. The opposite, nearest acting first, won 44.4%.',
+      'Once an enemy was in reach, we switched: take the last turn of one round, then raise priority for the first turn of the next.',
+      'Being able to take two turns in a row resulted in our champions doing much more damage than the enemy would expect. This suited our Prism\'s heavy damage output.',
     ],
   },
   {
     x: 15, y: 10, label: 'Recall', show: { kind: 'recall', name: 'ren' },
     lines: [
       'A recall takes 5 turn ends to bring a champion home, and any damage cancels it.',
-      'Our champions started a recall at the end of every turn. Next turn, if they still wanted to stay, they cancelled it and played on.',
-      'If they\'d changed their minds, they were already a turn closer to home.',
+      'Even if we don\'t want to leave, we start a recall at the end of every turn.',
+      'This recall can be freely canceled, so it can only ever save us a turn if we end up choosing to recall.',
       'Fish and Mite did the same.',
       'It fooled our own bot in self-play: enemies seemed to be recalling about 90% of the time. So we learned to believe a recall only once it\'s kept past the start of a turn.',
     ],
@@ -174,7 +174,7 @@ const EXHIBITS: Exhibit[] = [
     lines: [
       'On a test map with every altar walled off by holes, our champions once stood still from round 150 on. The game ended 0 to 0.',
       'Now, when no altar can be reached on foot, we buy a crystal first. That map now ends in a 1,000-gem win at round 1,506.',
-      'On one map walled into a ring, Mite hopped the wall with crystals 5 to 12 times a game. Our own crystal shortcuts never paid off overall.',
+      'On one map walled into a ring of monsters, Mite hopped them with crystals 5 to 12 times a game. Our own crystal shortcuts never paid off overall.',
     ],
   },
   {
@@ -182,19 +182,21 @@ const EXHIBITS: Exhibit[] = [
     lines: [
       'An altar lock costs 10 gold, and a champion can carry only one at a time. We buy one on every trip to the shop.',
       'In local tests, locks looked useless: never buying one scored 51%. On the live ladder, dropping our early locks cost about 2.7 points of win rate, and 6.6 on one-altar maps.',
-      'We timed locks to land just before an enemy\'s tribute finished. It happened 53 times live, and they broke the lock in a median of 13 rounds and finished their tribute anyway. So we dropped the timed lock.',
+      'We tried timing locks to land just before an enemy\'s tribute finished. In our live ladder games, it happened 53 times, but they broke the lock in a median of 13 rounds and finished their tribute anyway. So we dropped the timed lock.',
     ],
   },
   {
     x: 6, y: 5, label: 'Prism Statue', show: { kind: 'statue', name: 'prism' },
     lines: [
-      'Our draft picked her in 90% of three-pick teams, 94% of four-pick teams and 95% of five-pick teams.',    ],
+      'Our draft picked Prism in 90% of three-pick teams, 94% of four-pick teams and 95% of five-pick teams.',
+      'She was the core of our combat-centric strategy.',
+    ],
   },
   {
     x: 10, y: 5, label: 'Altar', show: { kind: 'altar' },
     lines: [
-      'Small bags aren\'t worth the walk. Making champions farm on until they held 25 gems grew our tributes from about 20 gems to about 40.',
-      'Our final bot works out each trip\'s floor instead: higher for a long walk or fast farming, lower while our carriers keep dying.',
+      'We found that tributing smaller bags isn\'t worth the walk. Initially, we set a hard floor of 25 gems before a champion would consider tributing.',
+      'Our final bot calculates the trip\'s floor instead: higher for a long walk or if we have fast farming opportunities, lower while our carriers keep dying.',
       'We copied a feint from Mite: next to an altar, start a tribute at the end of every turn, since it\'s free, and cancel it next turn if needed.',
       'When an enemy started a winning tribute, rushing in to stun it got 63% of our runners killed within 25 rounds. Now we wait and arrive just in time to stop it.',
     ],
@@ -211,10 +213,10 @@ const EXHIBITS: Exhibit[] = [
 ];
 
 const CURATOR_LINES = [
-  'Welcome to the museum! Each exhibit is something our bot learned this season. Almost every number on the plaques was measured, most of them in our own test games.',
-  'Later in the season we tested each change on 10,000 games or more. At a thousand, the noise is bigger than most gains.',
-  'To make that possible, we built our own game runner, much faster than the official one and with identical replays. It\'s on display in the garage.',
-  'We shipped over 500 changes this season. Here are a few of them.',
+  'Hey, you found the museum! You can walk through the exhibits to learn more about various features of our bot.',
+  'We tested almost every change on 10,000 games or more to reduce variance, all on custom-generated maps.',
+  'To make that possible, we built our own game runner to be faster than the official engine. It\'s on display in the garage.',
+  'In the end, we shipped over 500 changes this season.',
 ];
 
 /** Where the camp icons hang as paintings (atlas cells), west to east on the north wall, then the foyer's. */
