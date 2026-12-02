@@ -352,7 +352,7 @@ Not supported, by decision. A device with only a touch screen (`(hover: none) an
 
 ## HUD
 
-Code: `ui.ts`, `App.tsx`, `styles.css`. All DOM UI scales through `--px` (`UI_SCALE`, or `?ui=`); ability icons snap to whole 16 px cells, and the ability bar and champion menu shrink to fit the window. The title card is opt-in (`?fx=all,title`).
+Code: `ui.ts`, `App.tsx`, `styles.css`. All DOM UI scales through `--px` (`UI_SCALE`, or `?ui=`); ability icons snap to whole 16 px cells, and the ability bar and champion menu shrink to fit the window. The title card shows on a visitor's first visit only (`localStorage` remembers it was opened) and never under automation; `?fx=all,title` forces it, `?fx=-title` drops it.
 
 - **Ability bar** (`Abilities`, `Game.updateAbilityBar`): shown outdoors and in a boss's room; hidden in the other rooms, and on the start islet until the player first walks out past Tavi. Only the bar and the purse over it hide: the abilities still cast. The purse also hides in an arcade minigame, which keeps its own count (the Deep Mine's gems) or none.
 - **Minigames** (`minigame/hud.ts`, `hud.css`): the arcade games' strip, banner and overlays are in this HUD's style: its panel and gold, never a yellow of their own.
@@ -360,7 +360,7 @@ Code: `ui.ts`, `App.tsx`, `styles.css`. All DOM UI scales through `--px` (`UI_SC
 
 ## Effects
 
-Code: `fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and `?fx=` flag. A plain URL runs all but the opt-in `title`; `?fx=none` turns all off, `?fx=-grade` drops one, `?fx=glow,impact` picks some, `?fx=all,title` adds the title card.
+Code: `fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and `?fx=` flag. A plain URL runs them all (the title card only once per browser); `?fx=none` turns all off, `?fx=-grade` drops one, `?fx=glow,impact` picks some, `?fx=all,title` shows the title card even if it has been seen.
 
 | Flag | Effect |
 | --- | --- |

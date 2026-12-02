@@ -29,8 +29,20 @@ function irisPath(w: number, h: number, cx: number, cy: number, r: number, p: nu
   return `path(evenodd, "${d}")`;
 }
 
+/** The localStorage key set once the title card has been opened, so it isn't shown again. */
+const TITLE_SEEN = 'pantheon-postmortem:title-seen';
+
+/** Whether this browser has opened the title card before (false if storage is blocked, so it shows). */
+export function titleSeen(): boolean {
+  try { return localStorage.getItem(TITLE_SEEN) === '1'; } catch { return false; }
+}
+
+export function markTitleSeen(): void {
+  try { localStorage.setItem(TITLE_SEEN, '1'); } catch { /* storage blocked: it shows again next visit */ }
+}
+
 /**
- * The `?fx=title` opening card: the name over the void while the island loads, then any key or click opens an
+ * The opening card: the name over the void while the island loads, then any key or click opens an
  * iris onto it. `onOpen` fires as the iris starts, `onDone` once it has opened.
  */
 export function TitleCard({ status, onOpen, onDone }: { status: string | null; onOpen: () => void; onDone: () => void }) {

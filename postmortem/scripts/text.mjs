@@ -290,7 +290,7 @@ function render(d, scans) {
   // ------------------------------------------------ opening
   head(2, 'Opening');
   head(3, 'Title card');
-  say('*Shown only with `?fx=title`: the world waits behind it until a key is pressed.*', '');
+  say('*Shown on a first visit (or with `?fx=all,title`): the world waits behind it until a key is pressed.*', '');
   say(`- Kicker: ${keep(d.title.kicker)}`, `- Title: ${keep(d.title.name)}`, `- Under it: ${keep(d.title.tag)}`, `- Under the title, while loading, the loading status; then: ${keep(d.title.sub)}`);
   head(3, 'Loading');
   say('The loading line in the middle of the screen, in order (as seen this run):', '');

@@ -8,9 +8,9 @@ import type { LandTexture } from '../landsheet';
 import type { Entity, World } from '../world';
 
 /**
- * Effects layered over the visualiser's look, each its own module and `?fx=` flag. A plain URL runs them all but the
- * opt-in one (the title card); `?fx=-grade,-birds` drops some, `?fx=glow,impact` picks some,
- * `?fx=all,title` adds it, `?fx=none` turns them all off.
+ * Effects layered over the visualiser's look, each its own module and `?fx=` flag. A plain URL runs them all;
+ * `?fx=-grade,-birds` drops some, `?fx=glow,impact` picks some, `?fx=none` turns them all off. The title card, though
+ * on, shows only once per browser and never under automation, unless the URL names it (`fxNamed`).
  */
 export const FX_NAMES = [
   'debris', 'ambient', 'birds', 'dust', 'rustle', 'glow', 'glints', 'impact', 'idle', 'shafts',
@@ -19,15 +19,20 @@ export const FX_NAMES = [
   'title', 'frames',
 ] as const;
 export type FxName = (typeof FX_NAMES)[number];
-const OPT_IN = new Set<FxName>(['title']);
+function fxWords(search: string): string[] {
+  return (new URLSearchParams(search).get('fx') ?? 'all').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+}
 
 export function parseFx(search = location.search): Set<FxName> {
-  const raw = (new URLSearchParams(search).get('fx') ?? 'all').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  const raw = fxWords(search);
   if (raw.includes('none')) return new Set();
-  // `all` (or only removals) leaves out the opt-in ones unless named.
-  if (raw.includes('all') || raw.every(s => s.startsWith('-')))
-    return new Set(FX_NAMES.filter(n => !raw.includes(`-${n}`) && (!OPT_IN.has(n) || raw.includes(n))));
+  if (raw.includes('all') || raw.every(s => s.startsWith('-'))) return new Set(FX_NAMES.filter(n => !raw.includes(`-${n}`)));
   return new Set(FX_NAMES.filter(n => raw.includes(n)));
+}
+
+/** Whether the URL's `?fx=` names this effect itself, rather than only through `all` or the default. */
+export function fxNamed(name: FxName, search = location.search): boolean {
+  return fxWords(search).includes(name);
 }
 
 export interface Point { x: number; y: number }

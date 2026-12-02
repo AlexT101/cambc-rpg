@@ -1,11 +1,11 @@
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArenaPanelView } from './arena-ui';
-import { TitleCard } from './fx-ui';
+import { TitleCard, markTitleSeen, titleSeen } from './fx-ui';
 import { rng } from './game/noise';
 import { ABILITY_ATLAS, COOLDOWN_STEPS, type AbilityState } from './game/abilities';
 import { Game, type Death } from './game/Game';
 import { CHAMPIONS, type Champion } from './game/champions';
-import { parseFx } from './game/fx';
+import { fxNamed, parseFx } from './game/fx';
 import { TELEPORTS } from './game/teleport';
 import { succeeded, type Change } from './game/lab/changes';
 import type { Entity } from './game/world';
@@ -587,8 +587,11 @@ export default function App() {
     return () => clearTimeout(id);
   }, [banner]);
   const fx = useMemo(() => parseFx(), []);
-  /** The `?fx=title` card, up until its iris has opened. */
-  const [title, setTitle] = useState(() => fx.has('title') && !TOUCH_ONLY);
+  /**
+   * The title card, up until its iris has opened: once per browser, and not under automation (the scripts' fresh
+   * profiles would all stop at it), unless `?fx=` names it.
+   */
+  const [title, setTitle] = useState(() => fx.has('title') && !TOUCH_ONLY && (fxNamed('title') || (!navigator.webdriver && !titleSeen())));
 
   useEffect(() => {
     if (fx.has('frames')) document.body.classList.add('fx-frames');
@@ -708,7 +711,7 @@ export default function App() {
       {choosing && <ChampionMenu current={game.current?.character ?? 'Prism'} onPick={pick} onClose={closeMenu} />}
       {placing && <TeleportMenu onPick={place} onClose={closePlaces} />}
       {death && <DeathScreen death={death} onRetry={retry} />}
-      {title && <TitleCard status={status} onOpen={() => game.current?.setPaused(false, 'title')} onDone={() => setTitle(false)} />}
+      {title && <TitleCard status={status} onOpen={() => { markTitleSeen(); game.current?.setPaused(false, 'title'); }} onDone={() => setTitle(false)} />}
     </>
   );
 }
