@@ -2,7 +2,7 @@
 
 Pantheon finished 1st of 831 at Cambridge Battlecode Autumn 2026. Our postmortem is a small open-world retro RPG built on the game's own art (Pixi v8, React and Vite).
 
-**Release:** the site will be released through a Vercel deployment at some point. Until then the `postmortem` branch stays local: don't push it.
+**Release:** the site is hosted on Vercel at https://cambc.alext.app/, built from the private `cambc-rpg` remote (`rpg`) with `postmortem/` as the root directory; never push the `postmortem` branch to `origin`. `vercel.json` lets browsers cache `/assets/` and `/baked/` for good, since every name there changes with its content: Vite hashes what it builds and imports (the visualiser's art is in `src/visualiser/`, imported rather than served from `public/`, for this reason), and a bake's name is its key. So anything a page asks for by a fixed name belongs in `public/` outside those two folders, which keep the default caching.
 
 This file covers what the code can't tell you quickly: what the site is for, how to write for it, how to run and check it, where things live, and the rules that are decisions rather than accidents. How each piece looks and moves is described in the comment at the top of its file; read that before changing it.
 
@@ -85,7 +85,7 @@ Test: would a strong competitor who has never seen our repo understand every sen
 
 ```sh
 npm install
-npm run extract   # recopies the visualiser's art and shaders from the local cambc install into public/assets and public/vendor (both committed, so a build needs no cambc install; the splash art is art/*.webp)
+npm run extract   # refreshes the visualiser's art and ground baker in src/visualiser/ from the local cambc install (committed, so a build needs no cambc install; the splash art is art/*.webp)
 npm run dev       # http://localhost:5173
 npm run bake      # with dev running: pre-bakes every island's ground into public/baked/
 npm run og        # with dev running: remakes the link preview, public/og.png

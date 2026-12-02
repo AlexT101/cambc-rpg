@@ -1,4 +1,5 @@
 import { Assets, Rectangle, Texture } from 'pixi.js';
+import { ATLAS_DATA_URL, sheetUrl } from '../visualiser';
 
 interface Row { count: number; width: number; height: number; anchorX: number; anchorY: number }
 interface Descriptor { width: number; height: number; rows: Row[] }
@@ -20,9 +21,9 @@ export class Atlases {
   private constructor(readonly data: AtlasData, private images: Record<string, Texture>) {}
 
   static async load(): Promise<Atlases> {
-    const data: AtlasData = await (await fetch('/assets/atlas.json')).json();
+    const data: AtlasData = await (await fetch(ATLAS_DATA_URL)).json();
     const names = Object.keys(data.descriptors);
-    const textures = await Promise.all(names.map(n => Assets.load<Texture>(`/assets/${n}.png`)));
+    const textures = await Promise.all(names.map(n => Assets.load<Texture>(sheetUrl(n))));
     const images: Record<string, Texture> = {};
     names.forEach((n, i) => {
       textures[i].source.scaleMode = 'nearest';

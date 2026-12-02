@@ -48,6 +48,7 @@ import { DEV } from '../dev';
 import { fatal, onFatal, watchFrames } from '../fatal';
 import { keyName, keyOf, layoutReady } from '../keys';
 import { packBits, progress, savedFor, unpackBits } from './save';
+import { sheetUrl } from '../visualiser';
 
 const VOID_COLOR = 0x0d0e12;
 /** The showcase's view: tiles across the screen's shorter side, and its pan in tiles a second. */
@@ -454,7 +455,7 @@ export class Game {
     const islands = this.world.islands;
     // Every download starts at once, overlapping each other and the renderer's start-up.
     const atlases = Atlases.load();
-    const shrubs = fetch('/assets/shrubs.png').then(r => r.blob()).then(b => createImageBitmap(b));
+    const shrubs = fetch(sheetUrl('shrubs')).then(r => r.blob()).then(b => createImageBitmap(b));
     const keys = islands.map(i => groundKey(this.world, i, resolution));
     const baked = islands.map((i, n) => params.get('rebake') === null ? loadBakedGround(i, keys[n]) : Promise.resolve(null));
     for (const p of [atlases, shrubs, ...baked]) p.catch(() => {});

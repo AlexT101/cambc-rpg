@@ -417,7 +417,7 @@ kbd {
 /* The cluster's art scaled down to the ability icons' size, smoothly: its 42 px don't divide into them. */
 .purse-icon {
   width: var(--icon); height: var(--icon); margin-right: calc(10 * var(--px)); flex-shrink: 0;
-  background: url('/assets/characters-atlas.png') no-repeat; image-rendering: auto;
+  background: url('./visualiser/characters-atlas.png') no-repeat; image-rendering: auto;
   box-shadow: 0 0 0 var(--px) var(--glow);
 }
 

@@ -18,6 +18,7 @@ import {
 } from './pit';
 import { middle, placeX } from './props';
 import { packTextures } from '../sheet';
+import { sheetUrl } from '../../visualiser';
 
 /**
  * The fight pit under the mesa, where fights from our tournament games are staged for a crowd that bets on them: down a
@@ -441,7 +442,7 @@ export function buildArena(ctx: RoomContext): RoomScene {
       let frame;
       try { frame = atlases.sprite('characters', name, 0); } catch { continue; }
       const c = contentBounds(frame), r = frame.texture.frame;
-      sheet = `/assets/${atlases.data.sprites.characters[name].atlas}.png`;
+      sheet = sheetUrl(atlases.data.sprites.characters[name].atlas);
       size = [frame.texture.source.width, frame.texture.source.height];
       boxes[f.id] = [r.x + c.left, r.y + c.top, c.width, frame.anchorY - c.top];
     }

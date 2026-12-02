@@ -1,12 +1,13 @@
 import { STATS } from './champions';
 import { prismBarrage, type Effect, type EffectContext, type Origin, type Point } from './effects';
+import { sheetUrl } from '../visualiser';
 import {
   castSlash, cassiBlueBlast, cassiPurpleBlast, cassiStunWave, healMotes, prismBeam, prismBolt, resetFists, rythSkyBeams, shieldBubble,
   stellarBeam, stellarShower, stellarStars, taviArrow, taviSleepArrow, vesperFeather, willowWisps, type SelfEffect, type UnitEffect,
 } from './spells';
 
 /** The visualiser's ability icons: 16 px cells, a row per champion, columns passive, spell 1, spell 2. */
-export const ABILITY_ATLAS = { src: '/assets/ability-atlas.png', cell: 16, columns: 6, rows: 14 };
+export const ABILITY_ATLAS = { src: sheetUrl('ability-atlas'), cell: 16, columns: 6, rows: 14 };
 export interface IconCell { row: number; column: number }
 
 /** Cooldowns run down in the game's 8 rounds: a slot cast in round t is ready again in round t+8. */

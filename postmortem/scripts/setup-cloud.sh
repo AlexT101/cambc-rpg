@@ -1,6 +1,6 @@
 #!/bin/bash
 # Sets up a Linux machine (a Claude Code cloud session) to run and check the postmortem: its npm packages, cambc
-# 5.0.1 (whose install holds the visualiser's art), the art extracted into public/, and a Chrome that renders
+# 5.0.1 (whose install holds the visualiser's art), the art in src/visualiser/ (committed; re-extracted only if missing), and a Chrome that renders
 # WebGL without a GPU for the screenshot scripts. Safe to run again: each step is skipped once done.
 #   bash postmortem/scripts/setup-cloud.sh        (from anywhere inside the repo, or as an environment's setup script)
 set -u
@@ -49,9 +49,9 @@ fi
 VIS="$(visualiser)"
 [ -n "$VIS" ] && log "visualiser: $VIS" || log "the visualiser's art was not found under $DATA: ask the user"
 
-# ------------------------------------------------------------------ the art, into public/
+# ------------------------------------------------------------------ the art, into src/visualiser/ (committed)
 if [ -n "$PM" ] && [ -n "$VIS" ]; then
-  if [ -f "$PM/public/assets/atlas.json" ] && [ -n "$(ls -A "$PM/public/vendor" 2>/dev/null)" ]; then log "art: already extracted"
+  if [ -f "$PM/src/visualiser/atlas.json" ] && [ -f "$PM/src/visualiser/ground.worker.js" ]; then log "art: already extracted"
   else (cd "$PM" && CAMBC_ASSETS="$(dirname "$(dirname "$VIS")")" npm run extract) || log "npm run extract FAILED"; fi
 fi
 

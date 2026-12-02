@@ -11,6 +11,7 @@ import { buildCliffs, buildWalls, buildWallShadows } from '../terrain';
 import { MEADOW, THEMES, type Theme } from '../themes';
 import { Tile, World } from '../world';
 import type { Moment, Side } from './types';
+import { sheetUrl } from '../../visualiser';
 
 /**
  * A fight's set on the pit's floor: the map window it was fought in, built as the islands are (the visualiser's ground
@@ -99,7 +100,7 @@ let shrubs: Promise<ImageBitmap> | null = null;
 
 /** Builds a moment's set; the ground's bake runs in a worker, so it resolves a frame or two later. */
 export async function buildStage(moment: Moment, atlases: Atlases): Promise<StageSet> {
-  shrubs ??= fetch('/assets/shrubs.png').then(r => r.blob()).then(b => createImageBitmap(b));
+  shrubs ??= fetch(sheetUrl('shrubs')).then(r => r.blob()).then(b => createImageBitmap(b));
   const { x0, y0, w: mw, h: mh } = moment.window;
   const ww = STAGE.w + 2 * PAD, wh = STAGE.h + 2 * PAD;
   // A window smaller than the frame sits in its middle.

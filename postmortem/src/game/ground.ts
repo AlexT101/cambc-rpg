@@ -1,6 +1,7 @@
 import { ART_RES, CLIFF_ROWS, type LandMask } from './landmask';
 import { hash, rng } from './noise';
 import { Tile, type Island, type World } from './world';
+import { GROUND_WORKER_URL } from '../visualiser';
 
 export interface BakedGround {
   /** A pre-baked image is uploaded as decoded, with no copy through a 2D canvas. */
@@ -59,7 +60,7 @@ export function toCanvas(image: HTMLCanvasElement | ImageBitmap): HTMLCanvasElem
 }
 
 /**
- * Paints an island's ground with the official visualiser's own baker (public/vendor/ground.worker.js):
+ * Paints an island's ground with the official visualiser's own baker (src/visualiser/ground.worker.js):
  * noise-painted grass, flowers and dirt paths worn along the free space between walls, in the island's theme.
  */
 export async function bakeGround(world: World, land: LandMask, island: Island, resolution = 100): Promise<BakedGround> {
@@ -80,7 +81,7 @@ export async function bakeGround(world: World, land: LandMask, island: Island, r
   const terrain = { originX: x0 - world.origin.x - 0.5 - pad, originY: y0 - world.origin.y - 0.5 - pad, tilesX, tilesY, kind, cells };
   const palette = island.theme.palette;
 
-  const worker = new Worker('/vendor/ground.worker.js');
+  const worker = new Worker(GROUND_WORKER_URL);
   let result: { pixels: { width: number; height: number; data: Uint8Array }; texelsPerTile: number };
   try {
     result = await new Promise((resolve, reject) => {

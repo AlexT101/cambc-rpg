@@ -4,6 +4,7 @@ import { championSprite } from './game/arena/bout';
 import type { ArenaPanel, Fighter, Moment, PanelArt, Side, Tally } from './game/arena/types';
 import { UI_SCALE } from './ui';
 import { keyOf } from './keys';
+import { sheetUrl } from './visualiser';
 
 /**
  * The fight pit's panels over the game: the fight card (each side's fighters beside the pit, a bet under each), the
@@ -13,7 +14,7 @@ import { keyOf } from './keys';
 /** The emblems' families, in the game's order: their row in the items atlas is the family mod 7, their first column 0 or 6. */
 const FAMILIES = ['Monster', 'Power', 'Durability', 'Treasure', 'Jungle', 'Home', 'Bruiser', 'Tribute', 'Capture', 'Prospector', 'Hunter', 'Skirmish', 'Greed', 'Collectors'];
 const STATS = ['Strength', 'Health', 'Focus'];
-const ITEMS = { src: '/assets/items-atlas.png', w: 192, h: 128, cell: 16 };
+const ITEMS = { src: sheetUrl('items-atlas'), w: 192, h: 128, cell: 16 };
 /** Rounds a spell takes to come back: its cover drains over them. */
 const COOLDOWN = 8;
 const OURS = 'Pantheon', THEIRS = 'Rivals';

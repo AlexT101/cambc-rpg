@@ -1,5 +1,5 @@
 // Copies the official visualiser's sprites, atlas descriptors, ground palette and ground-bake worker
-// out of the local `cambc` install into public/. Run after `cambc` updates: `npm run extract`.
+// out of the local `cambc` install into src/visualiser/ (committed; imported, so the build hashes their names). Run after `cambc` updates: `npm run extract`.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -15,9 +15,8 @@ const files = fs.readdirSync(src);
 const bundle = fs.readFileSync(path.join(src, files.find(f => /^index-.*\.js$/.test(f))), 'utf8');
 console.log('visualiser:', src);
 
-const out = path.resolve('public');
-fs.mkdirSync(path.join(out, 'assets'), { recursive: true });
-fs.mkdirSync(path.join(out, 'vendor'), { recursive: true });
+const out = path.resolve('src/visualiser');
+fs.mkdirSync(out, { recursive: true });
 
 // The literal starting at `start` (an opening brace), skipping string contents.
 function literalAt(start) {
@@ -68,23 +67,23 @@ for (const k of ['BUSH_SHRUB_COUNT', 'BUSH_PADDING', 'BUSH_TINT_MIN', 'BUSH_TINT
   constants[k] = /^[\d.]+$/.test(m[1]) ? Number(m[1])
     : Number(new RegExp(`[,;\\s]${m[1].replace('$', '\\$')}=([\\d.e+-]+)[,;]`).exec(bundle)?.[1]);
 }
-fs.writeFileSync(path.join(out, 'assets', 'atlas.json'), JSON.stringify({ descriptors, sprites, palette, constants }, null, 1));
+fs.writeFileSync(path.join(out, 'atlas.json'), JSON.stringify({ descriptors, sprites, palette, constants }, null, 1));
 
 // Atlas images: hashed files on disk, except shrubs, which is inlined as a data URL.
 for (const name of Object.keys(wanted)) {
   if (name === 'shrubs') continue;
   const file = files.find(f => f.startsWith(name + '-') && f.endsWith('.png'));
-  fs.copyFileSync(path.join(src, file), path.join(out, 'assets', `${name}.png`));
+  fs.copyFileSync(path.join(src, file), path.join(out, `${name}.png`));
 }
 // Ability icons: a plain grid of 16 px cells, a row per champion and a column per slot, with no descriptor.
-fs.copyFileSync(path.join(src, files.find(f => /^ability-atlas-.*\.png$/.test(f))), path.join(out, 'assets', 'ability-atlas.png'));
+fs.copyFileSync(path.join(src, files.find(f => /^ability-atlas-.*\.png$/.test(f))), path.join(out, 'ability-atlas.png'));
 const shrubVar =/"\.\/foliage\/shrubs\.png":\s*([\w$]+)/.exec(bundle)[1];
 const shrubUrl = new RegExp(`[,;\\s]${shrubVar.replace('$', '\\$')}=\`(data:image/png;base64,[^\`]+)\``).exec(bundle)[1];
-fs.writeFileSync(path.join(out, 'assets', 'shrubs.png'), Buffer.from(shrubUrl.split(',')[1], 'base64'));
+fs.writeFileSync(path.join(out, 'shrubs.png'), Buffer.from(shrubUrl.split(',')[1], 'base64'));
 
 // (The champions' splash art is ours, art/*.webp, not the visualiser's PNGs.)
 
-fs.copyFileSync(path.join(src, files.find(f => /^ground\.worker-.*\.js$/.test(f))), path.join(out, 'vendor', 'ground.worker.js'));
+fs.copyFileSync(path.join(src, files.find(f => /^ground\.worker-.*\.js$/.test(f))), path.join(out, 'ground.worker.js'));
 console.log('descriptors:', Object.keys(descriptors).join(', '));
 console.log('sprite groups:', Object.keys(sprites).join(', '));
 console.log('palette:', palette);
