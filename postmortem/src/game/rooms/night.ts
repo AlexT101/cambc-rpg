@@ -1,4 +1,4 @@
-import { Container, defaultFilterVert, Filter, GlProgram, Mesh, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js';
+import { Container, defaultFilterVert, Filter, GlProgram, Mesh, RenderTexture, Sprite, Texture, type BLEND_MODES, type Renderer } from 'pixi.js';
 import type { Frame } from '../atlas';
 import { B } from '../foliage';
 import { bayer, FOOT_OFFSET, footSize, footTexture, glowTexture, pixelTexture, setPixel } from '../fx/pixel';
@@ -137,8 +137,14 @@ export class Night {
   /** What lights itself (the room's glass, the lamps' cores), over the shadows: nothing a body casts dims a light. */
   private readonly glass = new Container();
   private readonly cores = new Container();
-  /** The fighters lit at their feet (`lightFightersAtFeet`): the light map again, finer, their bodies over it. */
-  private fine: { rt: RenderTexture; scene: Container; bodies: Map<object, { patch: Container; part: Sprite | Mesh; frame: Frame; light?: number }> } | null = null;
+  /**
+   * The fighters lit at their feet (`lightFightersAtFeet`): the light map again, finer, their bodies over it, and
+   * whatever stands in front of a body (`erasers`, by the sprite or mesh each mirrors) cut out of its patch.
+   */
+  private fine: {
+    rt: RenderTexture; scene: Container; bodies: Map<object, { patch: Container; part: Sprite | Mesh; frame: Frame; light?: number }>;
+    erasers: Map<Sprite | Mesh, Sprite | Mesh>;
+  } | null = null;
   private silhouettes = new Map<Frame, Texture>();
   private readonly dynamic = new Container();
   private pool: Sprite[] = [];
@@ -230,10 +236,17 @@ export class Night {
   lightFightersAtFeet() {
     if (this.fine) return;
     const rt = RenderTexture.create({ width: this.w, height: this.h, resolution: FINE, scaleMode: 'nearest' });
+    // Drawn into a clear target by depth: each body's patch at its body's zIndex, then whatever stands in front of it
+    // in the room erasing it there (`erase`), so a body behind the garage's engine or the lab's table doesn't light
+    // them in its own outline. Last, the light map fills whatever no patch holds (`dst-over`, `registerDstOver`).
     const scene = new Container();
-    scene.addChild(new Sprite(this.rt));
+    scene.sortableChildren = true;
+    const base = new Sprite(this.rt);
+    base.blendMode = DST_OVER as BLEND_MODES;
+    base.zIndex = Infinity;
+    scene.addChild(base);
     this.overlay.texture = rt;
-    this.fine = { rt, scene, bodies: new Map() };
+    this.fine = { rt, scene, bodies: new Map(), erasers: new Map() };
   }
 
   /** A frame in white, its own size: a body's silhouette, on the body's own mesh. */
@@ -278,6 +291,7 @@ export class Night {
       patch.rotation = body.rotation;
       patch.visible = body.visible && b.alpha > 0;
       patch.alpha = b.alpha;
+      patch.zIndex = body.zIndex;
       // Feet off the lit floor (out through a door, over nothing the room paints) keep the last floor's light, or
       // the whole body would go as dark as the nothing under them.
       const l = this.lightAt(b.x, b.y), dark = ((l >> 16) & 255) + ((l >> 8) & 255) + (l & 255) < 12;
@@ -285,6 +299,62 @@ export class Night {
       copy.tint = p.light;
     }
     for (const [body, p] of fine.bodies) if (!live.has(body)) { p.patch.destroy({ children: true }); fine.bodies.delete(body); }
+    this.eraseInFront();
+  }
+
+  /**
+   * Mirrors, as erasers in the finer map, the sprites and meshes drawn in front of a lit body and over its bounds: each
+   * sibling of the body in its sorted layer with a higher zIndex, its pieces placed as they are relative to the layer.
+   */
+  private eraseInFront() {
+    const fine = this.fine!, used = new Set<Sprite | Mesh>();
+    for (const [body, p] of fine.bodies) {
+      const layer = (body as Container).parent;
+      if (!layer || !p.patch.visible) continue;
+      const bb = (body as Container).getBounds(), z = (body as Container).zIndex;
+      const toLayer = layer.worldTransform.clone().invert();
+      let z0 = 0;
+      const visit = (c: Container) => {
+        if (!c.visible || c.alpha <= 0 || !c.renderable) return;
+        if ((c instanceof Sprite || c instanceof Mesh) && c.blendMode !== 'add') {
+          const cb = c.getBounds();
+          if (cb.maxX <= bb.minX || cb.minX >= bb.maxX || cb.maxY <= bb.minY || cb.minY >= bb.maxY) return;
+          let e = fine.erasers.get(c);
+          if (!e || (c instanceof Mesh && (e as Mesh).geometry !== c.geometry)) {
+            e?.destroy();
+            e = c instanceof Mesh ? new Mesh({ geometry: c.geometry, texture: c.texture }) : new Sprite(c.texture);
+            e.blendMode = 'erase';
+            fine.scene.addChild(e);
+            fine.erasers.set(c, e);
+          }
+          if (e.texture !== c.texture) e.texture = c.texture;
+          if (e instanceof Sprite && c instanceof Sprite) e.anchor.copyFrom(c.anchor);
+          // The piece relative to the layer, in the finer map's units (the layer's pixels over `px`).
+          const m = toLayer.clone().append(c.worldTransform);
+          m.a /= this.px; m.b /= this.px; m.c /= this.px; m.d /= this.px; m.tx /= this.px; m.ty /= this.px;
+          e.setFromMatrix(m);
+          e.zIndex = z0;
+          let alpha = 1;
+          for (let q: Container | null = c; q && q !== layer; q = q.parent) alpha *= q.alpha;
+          e.alpha = alpha;
+          e.visible = true;
+          used.add(c);
+          return;
+        }
+        for (const k of c.children) visit(k);
+      };
+      for (const c of layer.children) {
+        if (c === body || fine.bodies.has(c) || c.zIndex <= z) continue;
+        const cb = c.getBounds();
+        if (cb.maxX <= bb.minX || cb.minX >= bb.maxX || cb.maxY <= bb.minY || cb.minY >= bb.maxY) continue;
+        z0 = c.zIndex;
+        visit(c);
+      }
+    }
+    for (const [c, e] of fine.erasers) {
+      if (c.destroyed) { e.destroy(); fine.erasers.delete(c); continue; }
+      if (!used.has(c)) e.visible = false;
+    }
   }
 
   /** A fire's pool (from `fireTexture`), and its flame's own shape lit over the dark: its owner places both. */
@@ -504,9 +574,22 @@ export class Night {
     this.renderer.render({ container: this.lights, target: this.rt, clear: true, clearColor: [1, 1, 1, 1] });
     if (this.fine) {
       this.lightBodies(bodies);
-      this.renderer.render({ container: this.fine.scene, target: this.fine.rt, clear: true, clearColor: [1, 1, 1, 1] });
+      registerDstOver(this.renderer);
+      this.renderer.render({ container: this.fine.scene, target: this.fine.rt, clear: true, clearColor: [0, 0, 0, 0] });
     }
   }
+}
+
+/**
+ * A blend that draws only where the target is still clear: what is drawn goes under what is there (source times one
+ * minus the target's alpha, plus the target). Pixi has none, but hands a mode it has no filter for straight to the GL
+ * state's table, which it builds again on a new context: so it is put there before each use.
+ */
+const DST_OVER = 'dst-over';
+function registerDstOver(renderer: Renderer) {
+  const state = (renderer as unknown as { state?: { blendModesMap?: Record<string, number[]> } }).state;
+  const gl = (renderer as unknown as { gl?: WebGLRenderingContext }).gl;
+  if (gl && state?.blendModesMap && !state.blendModesMap[DST_OVER]) state.blendModesMap[DST_OVER] = [gl.ONE_MINUS_DST_ALPHA, gl.ONE];
 }
 
 const ch = (c: number, s: number) => (c >> s) & 255;

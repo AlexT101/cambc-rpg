@@ -61,9 +61,9 @@ function actual(look: Look) {
 const BACKGROUNDS = [
   'background: #0d0e12',
   'background: rgba(14,15,20,0.92); box-shadow: inset 0 0 0 2px #7d6741',
-  'background: url(/baked/ground-16f005fa.webp) 30% 40% / 600px',
-  'background: url(/baked/ground-71c0826e.webp) 60% 50% / 600px',
-  'background: url(/baked/ground-ca8d98b8.webp) 50% 50% / 600px',
+  'background: url(/baked/ground-a7d6ce11.webp) 30% 40% / 600px',
+  'background: url(/baked/ground-59442cb1.webp) 60% 50% / 600px',
+  'background: url(/baked/ground-2082f3d3.webp) 50% 50% / 600px',
   'background: #c9a86a',
   'background: #ece6d6',
 ];
