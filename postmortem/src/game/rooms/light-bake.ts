@@ -19,7 +19,10 @@ export interface Placed { piece: Piece; x0: number; y0: number; gy: number; rise
 /** A room's surfaces, a value per canvas pixel: ground row (-1 for none), height, facing, share of the ambient, self-lit. */
 export interface Surfaces { w: number; h: number; gy: Int16Array; z: Int16Array; n: Float32Array; share: Float32Array; glass: Uint8Array }
 
-/** The surfaces with the pieces stood in it: `front` the sort row of the piece drawn at each pixel, -1 for the room itself. */
+/**
+ * The surfaces with the pieces stood in it: `front` the sort row of what is drawn at each pixel, a piece or a part of the
+ * room lifted out to sort with them (`Lifted`), -1 for the rest of the room.
+ */
 export interface Stood extends Surfaces { front: Float32Array }
 
 /** How a room's pieces take its light. */
@@ -62,25 +65,44 @@ export const normalOf = (p: Piece, x: number, y: number, k: number) => {
   return f === 1 ? [0, 0, 1] : f === 0 ? [0, 1, 0] : roundNormal(p, x, y);
 };
 
-/** The room's own surfaces with the pieces stood in it, the farther back first, so the one drawn on top is the one that counts. */
-export function surfaces(room: Surfaces, placed: Placed[], shading: Shading): Stood {
+/**
+ * A part of the room lifted out of its painting to sort with the pieces (a low south wall): its pixels, opaque where it
+ * draws, their top-left in the room, and its north edge, the ground row it sorts at as its sprite does (`north + 0.5`).
+ */
+export interface Lifted { canvas: HTMLCanvasElement; x0: number; y0: number; north: number }
+
+/**
+ * The room's own surfaces with the pieces stood in it, the farther back first, so the one drawn on top is the one that
+ * counts. The room's `lifted` parts draw in front of the pieces behind them, so where one covers a piece the room's own
+ * surface stays: a drum against the low south wall doesn't light the wall's top as its own foot.
+ */
+export function surfaces(room: Surfaces, placed: Placed[], shading: Shading, lifted: readonly Lifted[] = []): Stood {
   const { w, h } = room, gy = Int16Array.from(room.gy), z = Int16Array.from(room.z), n = Float32Array.from(room.n);
   const share = Float32Array.from(room.share), glass = Uint8Array.from(room.glass), front = new Float32Array(w * h).fill(-1);
+  for (const l of lifted) {
+    const lw = l.canvas.width, lh = l.canvas.height, d = l.canvas.getContext('2d')!.getImageData(0, 0, lw, lh).data;
+    for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) {
+      const sx = l.x0 + x, sy = l.y0 + y;
+      if (d[(y * lw + x) * 4 + 3] && sx >= 0 && sy >= 0 && sx < w && sy < h) front[sy * w + sx] = l.north + 0.5;
+    }
+  }
   for (const p of [...placed].sort((a, b) => (a.order ?? a.gy) - (b.order ?? b.gy))) {
-    const { r } = p.piece;
+    const { r } = p.piece, order = p.order ?? p.gy;
     for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
       const k = y * r.w + x, sx = p.x0 + x, sy = p.y0 + y;
       if (!r.alpha[k] || sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
       const i = sy * w + sx;
+      // Behind a part of the room drawn in front of it.
+      if (front[i] > order) continue;
       gy[i] = p.gy + p.piece.dy[k]; z[i] = p.rise + p.piece.z[k];
       n.set(normalOf(p.piece, x, y, k), i * 3);
       share[i] = shading.share(z[i]);
       glass[i] = 0;
-      front[i] = p.gy;
+      front[i] = order;
     }
     if (shading.pieceGlow) for (const g of p.piece.glow) {
       const sx = p.x0 + g.x, sy = p.y0 + g.y;
-      if (sx >= 0 && sy >= 0 && sx < w && sy < h) glass[sy * w + sx] = 1;
+      if (sx >= 0 && sy >= 0 && sx < w && sy < h && !(front[sy * w + sx] > order)) glass[sy * w + sx] = 1;
     }
   }
   return { w, h, gy, z, n, share, glass, front };

@@ -95,7 +95,7 @@ export type Surfaces = Stood;
 
 /** The room's surfaces with its pieces stood in it, each pixel's front the sort row of the piece drawn there. */
 export function surfaces(room: StudioArt, placed: Placed[]): Stood {
-  return stand(roomSurfaces(CW, CH, room), placed, STUDIO);
+  return stand(roomSurfaces(CW, CH, room), placed, STUDIO, room.occluders);
 }
 
 /** A room-sized layer mostly clear, cut to what it draws: its canvas, and its top-left in the room (art pixels). */

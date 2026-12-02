@@ -1295,7 +1295,7 @@ export class Game {
       saved: savedFor(name),
       light: spec => {
         if (level.night) throw new Error(`room ${name} asked for a second light`);
-        return (level.night = Night.lightRoom(this.app.renderer, this.atlases, over, () => ctx.fighters(), spec));
+        return (level.night = Night.lightRoom(this.app.renderer, this.atlases, over, level.sorted, () => ctx.fighters(), spec));
       },
     };
     const scene = (level.room = def.build(ctx)), night = level.night;

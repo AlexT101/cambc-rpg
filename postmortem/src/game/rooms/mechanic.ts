@@ -323,7 +323,7 @@ export function buildMechanic(ctx: RoomContext): RoomScene {
     // Night through the door: faint and cool on the floor before it.
     { x: 212, gy: CH + 6, z: 400, power: 0.38, half: 40, reach: 110, color: NIGHT_SKY },
   ];
-  const surf = surfaces(roomSurfaces(CW, CH, room), placed, SOLIDS), baked = bake(surf, lights, SOLIDS);
+  const surf = surfaces(roomSurfaces(CW, CH, room), placed, SOLIDS, room.occluders), baked = bake(surf, lights, SOLIDS);
   // The player's shadow runs from the lamps, as `update` leaves them each frame.
   const lampLight: FireLight[] = [], lightFrame = { fires: lampLight };
   // Lit at their feet: the player walks right up to the workbench, the desks and the cabinet, and is lit as the floor

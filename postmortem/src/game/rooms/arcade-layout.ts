@@ -251,7 +251,7 @@ export function paintArcade(ctx: RoomContext): ArcadeLook {
     // Night through the door: faint and cool inside it.
     { x: mid, gy: CH - 6, z: 300, power: 0.3, half: 34, reach: 90, color: NIGHT_SKY },
   ];
-  const surf = surfaces(hall.surfaces, placed, SOLIDS), baked = bake(surf, lights, SOLIDS);
+  const surf = surfaces(hall.surfaces, placed, SOLIDS, hall.occluders), baked = bake(surf, lights, SOLIDS);
   // Every light throws the fighters' shadows, as it lights the room: the sign (the first, its power following its hum),
   // the tubes, the board, the desk, the screens and marquees and the night through the door, not the sign alone.
   const shadowLights: FireLight[] = lights.map(l => ({ gx: l.x * PX, gy: l.gy * PX, power: l.power, flick: 1 }));
