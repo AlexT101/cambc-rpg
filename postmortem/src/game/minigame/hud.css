@@ -83,7 +83,7 @@ body:has(.mg-overlay) .mg-banner { visibility: hidden; }
 .mg-buttons { display: flex; gap: calc(14 * var(--px)); justify-content: center; margin-top: calc(8 * var(--px)); }
 /* Buttons boxed as the teleport menu's places. */
 .mg-btn {
-  position: relative; margin: 0; cursor: pointer; white-space: nowrap;
+  position: relative; margin: 0; cursor: var(--cursor-pointer, pointer); white-space: nowrap;
   padding: calc(9 * var(--px)) calc(18 * var(--px)) calc(8 * var(--px)); line-height: 1; background: var(--panel);
   border: calc(2 * var(--px)) solid var(--gold-dim);
   box-shadow: 0 0 0 calc(4 * var(--px)) rgba(0, 0, 0, 0.6), inset 0 0 0 var(--px) rgba(201, 168, 106, 0.25);
@@ -91,7 +91,7 @@ body:has(.mg-overlay) .mg-banner { visibility: hidden; }
   transition: transform 0.12s ease-out;
 }
 .mg-btn:focus { outline: none; }
-.mg-btn.disabled { opacity: 0.35; cursor: default; }
+.mg-btn.disabled { opacity: 0.35; cursor: var(--cursor-default, default); }
 /* Hard-edged rings, as a focused place's. */
 .mg-btn.focused {
   border-color: var(--gold); color: var(--ink); transform: translateY(calc(-2 * var(--px)));
@@ -101,7 +101,7 @@ body:has(.mg-overlay) .mg-banner { visibility: hidden; }
 
 /* A card's close button: a square boxed as the buttons are, an X in gold, in the panel's top right corner. */
 .mg-close {
-  position: absolute; top: calc(10 * var(--px)); right: calc(10 * var(--px)); margin: 0; padding: 0; cursor: pointer;
+  position: absolute; top: calc(10 * var(--px)); right: calc(10 * var(--px)); margin: 0; padding: 0; cursor: var(--cursor-pointer, pointer);
   display: flex; align-items: center; justify-content: center; width: calc(30 * var(--px)); height: calc(30 * var(--px));
   background: var(--panel); border: calc(2 * var(--px)) solid var(--gold-dim); color: var(--gold);
   box-shadow: inset 0 0 0 var(--px) rgba(201, 168, 106, 0.25);
@@ -123,12 +123,12 @@ body:has(.mg-overlay) .mg-banner { visibility: hidden; }
 }
 .mg-option {
   position: relative; display: flex; align-items: center; gap: calc(8 * var(--px));
-  margin: 0; padding: calc(7 * var(--px)) calc(14 * var(--px)) calc(6 * var(--px)) calc(22 * var(--px)); cursor: pointer;
+  margin: 0; padding: calc(7 * var(--px)) calc(14 * var(--px)) calc(6 * var(--px)) calc(22 * var(--px)); cursor: var(--cursor-pointer, pointer);
   background: none; border: 0; text-align: left; white-space: nowrap;
   font-family: var(--pixel); font-size: calc(12 * var(--px)); letter-spacing: 0.08em; color: var(--gold); text-transform: uppercase;
 }
 .mg-option:focus { outline: none; }
-.mg-option.disabled { color: var(--gold-dim); cursor: default; }
+.mg-option.disabled { color: var(--gold-dim); cursor: var(--cursor-default, default); }
 /* A locked level's padlock, before its name in the place the focus arrow takes on an open one. */
 .mg-lock { position: absolute; left: calc(7 * var(--px)); width: calc(7 * var(--px)); height: calc(8 * var(--px)); }
 .mg-option.focused { color: var(--ink); background: rgba(201, 168, 106, 0.14); }

@@ -352,6 +352,8 @@ export class Game {
   private stuns = new Map<Unit, { orbit: StunOrbit; until: number }>();
   /** The pointer's last place on screen, which keyed casts aim at. */
   private pointer: { x: number; y: number } | null = null;
+  /** The sword cursor is up (cursor.ts; `.stage.attack` in styles.css): a click now would attack. */
+  private attackCursor = false;
   /** The `?fx=` effects: all but the opt-in ones unless the URL says otherwise. */
   private fxNames = parseFx();
   private fx: FxModule[] = [];
@@ -614,6 +616,7 @@ export class Game {
 
   destroy() {
     this.destroyed = true;
+    this.host.classList.remove('attack');
     resetDepths();
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
@@ -990,6 +993,20 @@ export class Game {
     return { x: u.x + (c.left + c.width / 2 - f.anchorX) * k, y: u.y - (f.anchorY - c.top) * Math.abs(k) };
   }
 
+  /**
+   * The sword cursor while a click would attack a monster or a boss: the camp the click would pick (`targetAt`, so in
+   * range and in sight) is one. Not over gem and gold clusters, which are camps but no enemy.
+   */
+  private updateCursor() {
+    const attack = abilitiesFor(this.sprite).find(a => a.kind === 'attack');
+    const live = !!this.pointer && !!attack && !this.engaged && !this.paused && !this.busy && (!this.minigame || this.minigame.combat);
+    const target = live ? this.targetAt(attack!.range, this.tileAt(this.pointer!), this.worldAt(this.pointer!)) : null;
+    const on = !!target && (!!target.foe || target.entity!.sprite in MONSTER_STATS);
+    if (on === this.attackCursor) return;
+    this.attackCursor = on;
+    this.host.classList.toggle('attack', on);
+  }
+
   private updateMarkers() {
     for (const [e, m] of this.markers)
       if (!m.update(this.time)) { m.view.destroy(); this.markers.delete(e); }
@@ -1152,6 +1169,7 @@ export class Game {
     this.updateAbilityHud();
     this.updateAbilityBar();
     this.updateMarkers();
+    this.updateCursor();
     const view = this.viewRect(), outdoors = this.level === this.outdoor;
     if (outdoors) {
       this.foliage.update(this.time, dt, { x: this.player.x, y: this.player.y }, view);

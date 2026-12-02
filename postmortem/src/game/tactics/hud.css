@@ -55,7 +55,7 @@
 .tt-act, .tt-btn {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: calc(4 * var(--px)); min-width: calc(72 * var(--px)); padding: calc(6 * var(--px)) calc(8 * var(--px));
-  font: inherit; font-size: calc(11 * var(--px)); letter-spacing: 0.06em; color: var(--mg-text); text-transform: uppercase; cursor: pointer;
+  font: inherit; font-size: calc(11 * var(--px)); letter-spacing: 0.06em; color: var(--mg-text); text-transform: uppercase; cursor: var(--cursor-pointer, pointer);
   background: var(--panel); border: calc(2 * var(--px)) solid var(--gold-dim);
   box-shadow: inset 0 0 0 var(--px) rgba(201, 168, 106, 0.2);
 }
@@ -65,7 +65,7 @@
   border-color: var(--gold);
   box-shadow: 0 0 0 calc(2 * var(--px)) #1a1710, 0 0 0 calc(4 * var(--px)) var(--gold);
 }
-.tt-act.tt-off, .tt-btn.tt-off { opacity: 0.35; cursor: default; }
+.tt-act.tt-off, .tt-btn.tt-off { opacity: 0.35; cursor: var(--cursor-default, default); }
 .tt-act.tt-used .tt-icon { filter: grayscale(1) brightness(0.6); }
 .tt-icon { width: calc(32 * var(--px)); height: calc(32 * var(--px)); image-rendering: pixelated; background-repeat: no-repeat; }
 .tt-key {

@@ -353,6 +353,16 @@ Code: `ui.ts` (`TOUCH_ONLY`), `App.tsx` (`AwayScreen`), `Game.ts` (`startShowcas
 
 Not supported, by decision. A device with only a touch screen (`(hover: none) and (pointer: coarse)`; a tablet with a trackpad plays) gets the islands without fog, paused, the camera panning slowly around the heartland's landmarks, under one panel asking the player to visit on a computer, with a button that shares the link. No HUD, menus or title card.
 
+## Cursors
+
+Code: `cursor.ts`, `styles.css` (`--cursor-default`, `--cursor-pointer`, `.stage.attack`), `Game.ts` (`updateCursor`); `/cursors.html` on the dev server (`cursors-gallery.ts`) shows each cursor zoomed with its hotspot, at true size over the grounds, and its checks.
+
+Three pixel cursors in the UI's gold: a dart everywhere, a hand over buttons, and a sword over a monster or a boss body that a left click would attack (the camp `targetAt` picks, so in range and in sight; not over gem or gold clusters, nor while play is held or in an arcade game without combat). `?cursor=none` keeps the system's.
+
+- **Painted for the screen:** each sprite is rows of characters, painted at a whole number of device pixels per art pixel (about 2 CSS pixels) and given in an `image-set()` at exactly `devicePixelRatio`, so the browser shows it unscaled; repainted when the ratio changes. A fixed 2x image would blur at 125% and 150%.
+- **At most 13 art pixels a side:** Chrome and Firefox drop a cursor over 32 CSS pixels wherever it crosses the window's edge; 13 keeps 3 device pixels per art pixel at 125%.
+- **Checked:** the gallery's audit (mirror, gaps in the outline, doubled lines, strays, specks) should read 0 for every cursor, but for one speck on the sword: the shaded corner of its pommel, kept on purpose. The dart and sword are mirrored across the diagonal, so nothing leans.
+
 ## HUD
 
 Code: `ui.ts`, `App.tsx`, `styles.css`. All DOM UI scales through `--px` (`UI_SCALE`, or `?ui=`); ability icons snap to whole 16 px cells, and the ability bar and champion menu shrink to fit the window. The title card shows on a visitor's first visit only (`localStorage` remembers it was opened) and never under automation; `?fx=all,title` forces it, `?fx=-title` drops it.
