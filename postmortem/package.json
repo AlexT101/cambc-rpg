@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "bake": "node scripts/bake.mjs"
+    "bake": "node scripts/bake.mjs",
+    "og": "node scripts/og.mjs"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.3.0",
