@@ -1,6 +1,6 @@
 // Checks src/game/arena/moments.json against the pit's format and, where the replay cache is at hand, against the
 // extractor's raw events and per-round state.
-//   node scripts/arena/check.mjs [--repo DIR] [--shallow]
+//   node scripts/arena/check.mjs [--replays DIR] [--shallow]
 import fs from 'node:fs';
 import path from 'node:path';
 import { OUT_DIR, ourGames, loadGame, stateAt } from './lib.mjs';

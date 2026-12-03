@@ -6,8 +6,10 @@ fx-shots/
 .shots/
 # Scratch files (README "Development notes")
 .tmp/
-# Our tournament replays and the extractor's cache, for scripts/arena/ (README "Rooms", the Combat Arena)
-replays/
+# The full local replays the competition repo fetched; what the arena's scripts read is in references/replays/
+/replays/
+# Sound candidates not picked, cut by scripts/sfx.mjs to audition in dev (docs/SOUNDS.md); never committed or built
+sfx-candidates/
 # Claude Code agent worktrees
 .claude/worktrees/
 .vscode/

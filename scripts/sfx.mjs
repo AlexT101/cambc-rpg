@@ -1,6 +1,6 @@
 // Cuts the game's sounds out of the sound libraries collected outside the repo (SFX_SRC, by default D:/cambc-sfx),
 // as Opus: each event's pick (PICKS in src/audio/sound.ts) into src/audio/sfx/, so Vite hashes and serves it, and its
-// other candidates into sfx-candidates/, kept to audition again (in dev only) and never built or shipped.
+// other candidates into sfx-candidates/ (gitignored), to audition (in dev only) and never built, shipped or committed.
 // Run: node scripts/sfx.mjs [PREFIX,PREFIX...]; `--sort` cuts nothing, only moves the files already cut between the two
 // folders to match PICKS (after a pick changes), so nothing is re-encoded.
 //

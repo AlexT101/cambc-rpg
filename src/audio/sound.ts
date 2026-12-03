@@ -26,7 +26,7 @@
 import { DEV } from '../dev';
 
 // Each a file of its own (`no-inline`): Vite would otherwise inline every one under 4 KB into the main bundle. `sfx/`
-// holds only the picks; the other candidates are in `sfx-candidates/`, outside src/, read in dev for the audition panel
+// holds only the picks; the other candidates are in `sfx-candidates/` (gitignored; cut by sfx.mjs), outside src/, read in dev for the audition panel
 // and never in a build (`import.meta.env.DEV` is false there, so the bundler drops the glob and its files).
 const FILES = {
   ...import.meta.glob<string>('./sfx/*.ogg', { query: '?url&no-inline', import: 'default', eager: true }),
@@ -54,7 +54,7 @@ if (import.meta.env.DEV) for (const [event, entries] of Object.entries(LAB_LEVEL
 
 /**
  * Events whose pick is settled (by ear): the audition panel doesn't list them, and a pick kept from an earlier audition
- * doesn't override theirs. Their other candidates stay in scripts/sfx.mjs and sfx-candidates/, to audition again in dev.
+ * doesn't override theirs. Their other candidates stay in scripts/sfx.mjs, to cut into sfx-candidates/ and audition again in dev.
  */
 const SETTLED = new Set(['menu-open', 'menu-close', 'dash', 'step-grass', 'step-leaves', 'step-bush', 'step-stone', 'engine-run', 'door', 'bow-shot', 'attack-reset', 'vesper-feather', 'stellar-beam', 'stellar-stars', 'prism-barrage-hit', 'prism-barrage-cast', 'prism-beam', 'prism-beam-hit', 'sky-beams', 'step-floor', 'stellar-shower-hit', 'stellar-shower', 'prism-bolt', 'cluster-gem', 'cluster-gold', 'hit-magic', 'hit-arrow', 'slash', 'hit-punch', 'hit-blade', 'hit-claw', 'ruin-slam', 'lab-pass', 'lab-run', 'lab-fail', 'talk', 'talk-open', 'talk-open-champ', 'teleport-out', 'teleport-in', 'champ-swap', 'loot-gem', 'loot-gold', 'stun', 'hurt', 'ward-launch', 'game-win', 'gold-appear', 'gold-taken', 'tribute-give', 'tribute-burst', 'willow-wisps', 'monster-attack', 'monster-death', 'monster-slam', 'monster-wake', 'shield-up', 'step-snow', 'heal', 'shield-pop', 'victory', 'rock-fall', 'cave-rumble', 'mine-pick',
   'cassi-blast', 'cassi-blue-blast', 'cassi-blue-hit', 'cassi-stun-wave', 'amb-meadow', 'amb-autumn', 'amb-snow', 'amb-barren', 'amb-slate', 'amb-coliseum', 'amb-museum', 'amb-cave', 'amb-fire', 'amb-hum', 'amb-hall', 'amb-night', 'amb-ether', 'music-meadow', 'music-autumn', 'music-snow', 'music-mesa', 'music-cave', 'music-rooms', 'sleep-arrow-hit', 'death', 'game-lose', 'body-fall', 'reveal', 'respawn', 'recall-end', 'recall-start']);

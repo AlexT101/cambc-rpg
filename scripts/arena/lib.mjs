@@ -3,26 +3,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const OUT_DIR = path.join(ROOT, 'src', 'game', 'arena');
 
-/** The checkout holding replays/ (gitignored, so only the main checkout has them), or --repo DIR (any folder holding replays/). */
-export function mainCheckout() {
-  const i = process.argv.indexOf('--repo');
-  if (i > 0) return path.resolve(process.argv[i + 1]);
-  if (fs.existsSync(path.join(ROOT, 'replays', 'finals'))) return ROOT;
-  const common = execFileSync('git', ['-C', ROOT, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim();
-  return path.resolve(ROOT, common, '..');
+/**
+ * The replays: references/replays/, or --replays DIR. It holds what these scripts read of our tournament replays as the
+ * competition repo's extractor (tools/replay/extract.mjs, in commit f6f5e91) left them: its cache's index, enums and
+ * maps, every game's meta.json and our games' events and rounds in .analysis/, and each tournament's tournament.json.
+ */
+export function replaysDir() {
+  const i = process.argv.indexOf('--replays');
+  return i > 0 ? path.resolve(process.argv[i + 1]) : path.join(ROOT, 'references', 'replays');
 }
 
 export const OUR_TEAM = '547efb5b-57e5-4355-8501-3b331f506d62';   // named "newer team" in the qualifiers
 
 /**
- * The tournaments we source fights from, each a directory under replays/ holding tournament.json and a folder per
- * match (the competition repo's tools/fetch_tournament.py, in commit f6f5e91): its public name, id prefix and bracket code -> [stage, id] (a code not listed
+ * The tournaments we source fights from, each a directory of the replays holding tournament.json (fetched with each
+ * match's replays by the competition repo's tools/fetch_tournament.py, in commit f6f5e91): its public name, id prefix and bracket code -> [stage, id] (a code not listed
  * gets "Upper/Lower bracket round N").
  */
 const TOURNAMENTS = {
@@ -46,12 +46,12 @@ const SLUGS = { 'Intercontinental Fish': 'fish', 'Claudus Maximus': 'claudus', V
 export function gz(p) { return zlib.gunzipSync(fs.readFileSync(p)); }
 
 /** Our games: one row per replay of ours in each tournament's directory, with the match's stage. */
-export function ourGames(main = mainCheckout()) {
-  const ana = path.join(main, 'replays', '.analysis');
+export function ourGames(replays = replaysDir()) {
+  const ana = path.join(replays, '.analysis');
   const index = JSON.parse(fs.readFileSync(path.join(ana, 'index.json'), 'utf8'));
   const brackets = new Map();
   for (const dir of Object.keys(TOURNAMENTS)) {
-    const p = path.join(main, 'replays', dir, 'tournament.json');
+    const p = path.join(replays, dir, 'tournament.json');
     if (fs.existsSync(p)) brackets.set(dir, new Map(JSON.parse(fs.readFileSync(p, 'utf8')).bracket.map(m => [m.groupId, m])));
   }
   const rows = [];

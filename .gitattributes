@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# The replay extractor's output, stored and checked out byte for byte
+references/replays/** -text

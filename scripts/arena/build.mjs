@@ -1,10 +1,10 @@
 // Finds the fight pit's moments in our tournament replays and writes src/game/arena/moments.json and MOMENTS.md.
-//   node scripts/arena/build.mjs [--repo DIR] [--count N] [--min-score S] [--list]
-// --repo: a folder holding replays/ (default: this checkout, else the main checkout of this worktree).
+//   node scripts/arena/build.mjs [--replays DIR] [--count N] [--min-score S] [--list]
+// --replays: the replays (default references/replays/; lib.mjs's replaysDir says what it holds).
 // --list: print every candidate with its score instead of writing.
-// Sources: replays/finals and replays/qualifiers, gitignored, with the extractor's cache in replays/.analysis/. They
-// were fetched by tools/fetch_tournament.py and extracted by tools/replay/extract.mjs, both in commit f6f5e91 (the
-// competition repo): `git worktree add .claude/worktrees/autumn f6f5e91` to run them again.
+// Sources: our Finals and International qualifiers replays, fetched by tools/fetch_tournament.py and extracted by
+// tools/replay/extract.mjs, both in commit f6f5e91 (the competition repo): `git worktree add .claude/worktrees/autumn
+// f6f5e91` to run them again.
 import fs from 'node:fs';
 import path from 'node:path';
 import { ourGames, loadGame, stateAt, itemsOf, campTracker, themes, cheb, OUT_DIR } from './lib.mjs';
