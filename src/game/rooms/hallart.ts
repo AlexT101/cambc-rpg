@@ -89,6 +89,12 @@ export interface HallArt {
    * stands just north of it is drawn behind its top, and their shadow doesn't run down its outer face.
    */
   occluders: Lifted[];
+  /**
+   * The side walls and their piers, in bands of a few ground rows, white where each band's surfaces are seen: each
+   * stands in front of a body north of it, its top drawn far up the screen from its foot, so the body's shadow mustn't
+   * fall across it (`Night.shadowSolid`). The base draws them; these only cut the shadows.
+   */
+  standing: Lifted[];
 }
 
 /** The hall painted. `flat`: no light, for the audit's symmetry checks. */
@@ -309,7 +315,26 @@ export function paintHall(flat = false): HallArt {
     }
     occluders.push({ canvas: o.canvas(), x0: 0, y0, north: south.y0 });
   }
-  return { base: out.canvas(), ambient, groundY, z: zOf, top: topOf, occluders };
+  // ------------------------------------------------ the side walls and piers, banded, for the shadows' cuts
+  const BAND = 5, bands = Math.ceil((south.y1 - PLAN.north.y1) / BAND);
+  const bandOf = new Int16Array(N).fill(-1), box = Array.from({ length: bands }, () => ({ x0: CW, y0: CH, x1: -1, y1: -1 }));
+  for (let j = 0; j < N; j++) {
+    const gy = groundY[j], x = j % CW;
+    if (gy < PLAN.north.y1 || gy >= south.y1) continue;
+    const p = parts[gy * CW + x];
+    if (!(p === Part.Pier || (p === Part.Wall && mx.fold(x) < side[1]))) continue;
+    const k = Math.floor((gy - PLAN.north.y1) / BAND), b = box[k], y = Math.floor(j / CW);
+    bandOf[j] = k;
+    b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x); b.y0 = Math.min(b.y0, y); b.y1 = Math.max(b.y1, y);
+  }
+  const standing: Lifted[] = [];
+  box.forEach((b, k) => {
+    if (b.x1 < 0) return;
+    const r = new Raster(b.x1 - b.x0 + 1, b.y1 - b.y0 + 1);
+    for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) if (bandOf[y * CW + x] === k) r.set(x - b.x0, y - b.y0, 0xffffff);
+    standing.push({ canvas: r.canvas(), x0: b.x0, y0: b.y0, north: PLAN.north.y1 + k * BAND });
+  });
+  return { base: out.canvas(), ambient, groundY, z: zOf, top: topOf, occluders, standing };
 }
 
 /** Steps darker on whichever ramp the colour is from. */

@@ -332,6 +332,8 @@ export function buildHall(ctx: RoomContext): RoomScene {
     fighters: 'map',
     frame: () => lightFrame,
   });
+  // The side walls and piers stand in front of whoever is north of them: their shadows don't fall across their tops.
+  for (const s of art.standing) night.shadowSolid(canvasTexture(s.canvas), s.x0, s.y0, (s.north + 0.5) * PX);
   const poolTex = { torch: fireTexture(Math.round(POOL.torch.rx * P), Math.round(POOL.torch.ry * P)), brazier: fireTexture(Math.round(POOL.brazier.rx * P), Math.round(POOL.brazier.ry * P)) };
   for (const f of fires) {
     f.lamp = night.lamp(f.pool === POOL.brazier ? poolTex.brazier : poolTex.torch, f.frames[0]);

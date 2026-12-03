@@ -436,6 +436,20 @@ export class Night {
   }
 
   /**
+   * A solid the room paints into its ground that stands in front of a body behind it (a tall side wall's top, drawn
+   * rows north of its foot): `texture` opaque where it covers, placed at light-map texel (x, y), sorting at `depth` (world
+   * pixels, as the bodies' zIndex). It takes the shadows of the bodies behind it away, as the sorted layer's pieces do
+   * (`cutShadows`), and draws nothing.
+   */
+  shadowSolid(texture: Texture, x: number, y: number, depth: number) {
+    const e = new Sprite(texture);
+    e.blendMode = 'erase';
+    e.position.set(x, y);
+    e.zIndex = depth;
+    this.shadowScene.addChild(e);
+  }
+
+  /**
    * The room's glass, lit by itself: `canvas` one pixel per texel, opaque white where there is glass, clear elsewhere.
    * Drawn over the shadows, so a body's shadow never dims a tube or a screen.
    */
