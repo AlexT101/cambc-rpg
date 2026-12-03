@@ -74,13 +74,34 @@ export function labWorld(): World {
   return w;
 }
 
-/** The frames a prop stands for in the light map: its pixels on the ground row it stands on, faces turned south. */
-function standUp(art: LabArt, r: Raster, x0: number, y0: number, gy: number) {
+/**
+ * The ground row each pixel's lifted solid sorts at (`north + 0.5`, as its sprite), -1 where none draws: a prop behind
+ * one is hidden there, so it mustn't stand up its surface over the solid's.
+ */
+function occluderFront(art: LabArt): Float32Array {
+  const front = new Float32Array(CW * CH).fill(-1);
+  for (const o of art.occluders) {
+    const w = o.canvas.width, h = o.canvas.height, d = o.canvas.getContext('2d')!.getImageData(0, 0, w, h).data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const sx = o.x0 + x, sy = o.y0 + y;
+      if (d[(y * w + x) * 4 + 3] && sx >= 0 && sy >= 0 && sx < CW && sy < CH) front[sy * CW + sx] = Math.max(front[sy * CW + sx], o.north + 0.5);
+    }
+  }
+  return front;
+}
+
+/**
+ * The frames a prop stands for in the light map: its pixels on the ground row it stands on, faces turned south. Not
+ * where a lifted solid in front of it covers it (`front`): a crate against the low south wall doesn't light the wall's
+ * top as its own face.
+ */
+function standUp(art: LabArt, front: Float32Array, r: Raster, x0: number, y0: number, gy: number) {
   for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
     if (r.get(x, y) < 0) continue;
     const sx = x0 + x, sy = y0 + y;
     if (sx < 0 || sy < 0 || sx >= CW || sy >= CH) continue;
     const i = sy * CW + sx;
+    if (front[i] > gy) continue;
     art.groundY[i] = gy; art.z[i] = Math.max(0, gy - sy); art.normal.set([0, 0.8, 0.6], i * 3); art.share[i] = 0.75;
   }
 }
@@ -169,7 +190,7 @@ class Painted {
 export function buildLab(ctx: RoomContext): RoomScene {
   const { atlases, ground, sorted, shadows, over } = ctx;
   const t0 = performance.now();
-  const room = paintLab();
+  const room = paintLab(), front = occluderFront(room);
   ground.addChild(art(canvasTexture(room.base), 0, 0, 0, 0));
   for (const o of room.occluders) {
     const s = art(canvasTexture(o.canvas), 0, 0, o.x0, o.y0);
@@ -191,7 +212,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
     const s = art(r.texture(), middle(r.w), r.h - 1, placeX(x, r.w), foot);
     s.zIndex = foot * PX;
     sorted.addChild(s);
-    standUp(room, r, placeX(x, r.w) - middle(r.w), foot - r.h + 1, foot);
+    standUp(room, front, r, placeX(x, r.w) - middle(r.w), foot - r.h + 1, foot);
     return s;
   };
 
@@ -201,7 +222,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
     const s = art(r.texture(), middle(r.w), r.h - 1, placeX(x, r.w), foot - lift);
     s.zIndex = foot * PX + 0.01;
     sorted.addChild(s);
-    standUp(room, r, placeX(x, r.w) - middle(r.w), foot - lift - r.h + 1, foot);
+    standUp(room, front, r, placeX(x, r.w) - middle(r.w), foot - lift - r.h + 1, foot);
   };
   const vessel = (g: Glowing, x: number, foot: number, light: number[]) => {
     stand(g.r, x, foot);
@@ -228,7 +249,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
   const body = art(m.body.texture(), 0, 0, MX0, MY0);
   body.zIndex = FOOT * PX;
   sorted.addChild(body);
-  standUp(room, m.body, MX0, MY0, FOOT);
+  standUp(room, front, m.body, MX0, MY0, FOOT);
   shade(CW / 2, FOOT - 2, 64, 9, 0.6);
   /** A part of the machine at its body's pixel (x, y), anchored at texel (ax, ay), drawn over the body by `over` steps. */
   const part = (t: Texture, ax: number, ay: number, x: number, y: number, z: number) => {
@@ -250,7 +271,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
     // Lit as the body it stands on, where it overhangs the boiler too (else the wall's light falls on it there).
     const reach = new Raster(g.d, g.d);
     for (const r of rasters) for (let y = 0; y < g.d; y++) for (let x = 0; x < g.d; x++) if (r.get(x, y) >= 0) reach.set(x, y, 0);
-    standUp(room, reach, MX0 + g.x - c, MY0 + g.y - c, FOOT);
+    standUp(room, front, reach, MX0 + g.x - c, MY0 + g.y - c, FOOT);
     const frames = packTextures(rasters.map(r => r.texture()));
     return { s: part(frames[0], c, c, g.x, g.y, 4), frames };
   });
