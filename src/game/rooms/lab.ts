@@ -75,10 +75,13 @@ export function labWorld(): World {
 }
 
 /**
- * The ground row each pixel's lifted solid sorts at (`north + 0.5`, as its sprite), -1 where none draws: a prop behind
- * one is hidden there, so it mustn't stand up its surface over the solid's.
+ * What is drawn in front at each pixel, as ground rows it sorts at (-1 for nothing): `front` the room's lifted solids
+ * (`north + 0.5`, as their sprites), `cover` the props stood in the light map (their foot).
  */
-function occluderFront(art: LabArt): Float32Array {
+interface Depth { front: Float32Array; cover: Float32Array }
+
+/** The lifted solids' depth, before any prop stands (`Depth`). */
+function depthOf(art: LabArt): Depth {
   const front = new Float32Array(CW * CH).fill(-1);
   for (const o of art.occluders) {
     const w = o.canvas.width, h = o.canvas.height, d = o.canvas.getContext('2d')!.getImageData(0, 0, w, h).data;
@@ -87,22 +90,23 @@ function occluderFront(art: LabArt): Float32Array {
       if (d[(y * w + x) * 4 + 3] && sx >= 0 && sy >= 0 && sx < CW && sy < CH) front[sy * CW + sx] = Math.max(front[sy * CW + sx], o.north + 0.5);
     }
   }
-  return front;
+  return { front, cover: new Float32Array(CW * CH).fill(-1) };
 }
 
 /**
  * The frames a prop stands for in the light map: its pixels on the ground row it stands on, faces turned south. Not
- * where a lifted solid in front of it covers it (`front`): a crate against the low south wall doesn't light the wall's
- * top as its own face.
+ * where a lifted solid in front of it covers it (`depth.front`): a crate against the low south wall doesn't light the
+ * wall's top as its own face. Where it stands, it covers what glows behind it (`depth.cover`, `bakeWash`).
  */
-function standUp(art: LabArt, front: Float32Array, r: Raster, x0: number, y0: number, gy: number) {
+function standUp(art: LabArt, depth: Depth, r: Raster, x0: number, y0: number, gy: number) {
   for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
     if (r.get(x, y) < 0) continue;
     const sx = x0 + x, sy = y0 + y;
     if (sx < 0 || sy < 0 || sx >= CW || sy >= CH) continue;
     const i = sy * CW + sx;
-    if (front[i] > gy) continue;
+    if (depth.front[i] > gy) continue;
     art.groundY[i] = gy; art.z[i] = Math.max(0, gy - sy); art.normal.set([0, 0.8, 0.6], i * 3); art.share[i] = 0.75;
+    depth.cover[i] = Math.max(depth.cover[i], gy);
   }
 }
 
@@ -110,7 +114,7 @@ const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const easeOut = (t: number) => 1 - (1 - clamp(t, 0, 1)) ** 3;
 
 /** The fixed lights baked over the art, each pixel by its distance from the light and how far it turns toward it. */
-function bakeWash(art: LabArt, lights: Light[]): HTMLCanvasElement {
+function bakeWash(art: LabArt, depth: Depth, lights: Light[]): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = CW; c.height = CH;
   const ctx = c.getContext('2d')!, img = ctx.createImageData(CW, CH), d = img.data, steps = 22;
@@ -138,8 +142,13 @@ function bakeWash(art: LabArt, lights: Light[]): HTMLCanvasElement {
     const q = Math.max(0, Math.floor(Math.min(1, m) * steps + bayer(px, sy) - 0.5)) / steps, k = q / m;
     d[j] = Math.round(255 * r * k); d[j + 1] = Math.round(255 * g * k); d[j + 2] = Math.round(255 * b * k);
   }
-  // What glows lights itself in full.
-  for (const p of art.glow) { const j = (p.y * CW + p.x) * 4; d[j] = d[j + 1] = d[j + 2] = 255; }
+  // What glows lights itself in full, where it shows: not behind a prop drawn in front of it (the amber cylinder on the
+  // bench behind the machine's boiler). Painted glass sorts with the solid it stands on, or under everything.
+  for (const p of art.glow) {
+    const i = p.y * CW + p.x, j = i * 4;
+    if (depth.cover[i] > (p.order ?? depth.front[i])) continue;
+    d[j] = d[j + 1] = d[j + 2] = 255;
+  }
   ctx.putImageData(img, 0, 0);
   return c;
 }
@@ -190,7 +199,7 @@ class Painted {
 export function buildLab(ctx: RoomContext): RoomScene {
   const { atlases, ground, sorted, shadows, over } = ctx;
   const t0 = performance.now();
-  const room = paintLab(), front = occluderFront(room);
+  const room = paintLab(), depth = depthOf(room);
   ground.addChild(art(canvasTexture(room.base), 0, 0, 0, 0));
   for (const o of room.occluders) {
     const s = art(canvasTexture(o.canvas), 0, 0, o.x0, o.y0);
@@ -212,7 +221,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
     const s = art(r.texture(), middle(r.w), r.h - 1, placeX(x, r.w), foot);
     s.zIndex = foot * PX;
     sorted.addChild(s);
-    standUp(room, front, r, placeX(x, r.w) - middle(r.w), foot - r.h + 1, foot);
+    standUp(room, depth, r, placeX(x, r.w) - middle(r.w), foot - r.h + 1, foot);
     return s;
   };
 
@@ -222,11 +231,11 @@ export function buildLab(ctx: RoomContext): RoomScene {
     const s = art(r.texture(), middle(r.w), r.h - 1, placeX(x, r.w), foot - lift);
     s.zIndex = foot * PX + 0.01;
     sorted.addChild(s);
-    standUp(room, front, r, placeX(x, r.w) - middle(r.w), foot - lift - r.h + 1, foot);
+    standUp(room, depth, r, placeX(x, r.w) - middle(r.w), foot - lift - r.h + 1, foot);
   };
   const vessel = (g: Glowing, x: number, foot: number, light: number[]) => {
     stand(g.r, x, foot);
-    for (const [u, y] of g.glow) room.glow.push({ x: placeX(x, g.r.w) - middle(g.r.w) + u, y: foot - g.r.h + 1 + y });
+    for (const [u, y] of g.glow) room.glow.push({ x: placeX(x, g.r.w) - middle(g.r.w) + u, y: foot - g.r.h + 1 + y, order: foot });
     room.vials.push({ x, gy: foot - 2, z: 10, color: light });
   };
   // North-east, beside the coil: two crates and a barrel against the east wall.
@@ -249,7 +258,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
   const body = art(m.body.texture(), 0, 0, MX0, MY0);
   body.zIndex = FOOT * PX;
   sorted.addChild(body);
-  standUp(room, front, m.body, MX0, MY0, FOOT);
+  standUp(room, depth, m.body, MX0, MY0, FOOT);
   shade(CW / 2, FOOT - 2, 64, 9, 0.6);
   /** A part of the machine at its body's pixel (x, y), anchored at texel (ax, ay), drawn over the body by `over` steps. */
   const part = (t: Texture, ax: number, ay: number, x: number, y: number, z: number) => {
@@ -271,7 +280,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
     // Lit as the body it stands on, where it overhangs the boiler too (else the wall's light falls on it there).
     const reach = new Raster(g.d, g.d);
     for (const r of rasters) for (let y = 0; y < g.d; y++) for (let x = 0; x < g.d; x++) if (r.get(x, y) >= 0) reach.set(x, y, 0);
-    standUp(room, front, reach, MX0 + g.x - c, MY0 + g.y - c, FOOT);
+    standUp(room, depth, reach, MX0 + g.x - c, MY0 + g.y - c, FOOT);
     const frames = packTextures(rasters.map(r => r.texture()));
     return { s: part(frames[0], c, c, g.x, g.y, 4), frames };
   });
@@ -313,7 +322,7 @@ export function buildLab(ctx: RoomContext): RoomScene {
   lights.push({ x: COIL.x, gy: COIL.foot, z: 52, power: 0.3, half: 26, reach: 90, color: SPARK });
   lights.push({ x: CW / 2, gy: CH + 8, z: 400, power: 0.7, half: 40, reach: 110, color: DAY });
   for (const v of room.vials) lights.push({ x: v.x, gy: v.gy + 3, z: v.z, power: 0.3, half: 9, reach: 30, color: v.color });
-  const wash = bakeWash(room, lights);
+  const wash = bakeWash(room, depth, lights);
   // Lit at their feet: the player walks right up to the machine, the benches and the shelves, and is lit as the floor
   // it stands on, not as their faces behind it. The fighters' shadows run from the lamps.
   const night = ctx.light({

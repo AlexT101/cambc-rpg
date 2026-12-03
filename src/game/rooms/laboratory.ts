@@ -70,8 +70,9 @@ export interface LabArt {
   normal: Float32Array;
   /** Each pixel's share of the ambient, 0 to 1. */
   share: Float32Array;
-  /** Pixels that glow: liquids in glass, lit from inside. Their colour is their light. */
-  glow: { x: number; y: number }[];
+  /** Pixels that glow: liquids in glass, lit from inside. Their colour is their light. `order`: the ground row a prop's
+   * glass sorts at, which a painted glass takes from the solid it stands on (`lab.ts`). */
+  glow: { x: number; y: number; order?: number }[];
   /** Small lights the glow gives off, for the wash: where, and in what colour. */
   vials: { x: number; gy: number; z: number; color: number[] }[];
 }
@@ -234,7 +235,7 @@ export function paintLab(flat = false): LabArt {
     if (!painted) out.set(x, sy, DARK[4]);
   }
 
-  const glow: { x: number; y: number }[] = [], vials: LabArt['vials'] = [];
+  const glow: LabArt['glow'] = [], vials: LabArt['vials'] = [];
   /** A prop painted into the art with its foot's middle at (x, foot) on the screen, standing on ground row `gy` at height `z0`. */
   const stamp = (g: Glowing | Raster, x: number, foot: number, gy: number, z0: number, part: Part, light?: number[]) => {
     const r = g instanceof Raster ? g : g.r, x0 = x - Math.floor(r.w / 2), y0 = foot - r.h + 1;

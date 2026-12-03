@@ -2,6 +2,7 @@ import { bayer } from '../fx/pixel';
 import { hash, mixColor } from '../noise';
 import { Mirror, Raster } from '../pixelart';
 import { BLUE, BRONZE, DARK, GOLD, MARBLE, SLATE, STONE, TERRA } from './amphitheatre';
+import type { Lifted } from './light-bake';
 
 /**
  * The hall of banners painted as pixel art at the ground's 25 art pixels a tile, as solids drawn from the front in
@@ -83,6 +84,11 @@ export interface HallArt {
   groundY: Int32Array;
   z: Int16Array;
   top: Uint8Array;
+  /**
+   * The low south wall, lifted out of `base` (which keeps it too) to sort with the sprites at its north edge: whoever
+   * stands just north of it is drawn behind its top, and their shadow doesn't run down its outer face.
+   */
+  occluders: Lifted[];
 }
 
 /** The hall painted. `flat`: no light, for the audit's symmetry checks. */
@@ -293,7 +299,17 @@ export function paintHall(flat = false): HallArt {
     }
     ctx.putImageData(img, 0, 0);
   }
-  return { base: out.canvas(), ambient, groundY, z: zOf, top: topOf };
+  // ------------------------------------------------ the low south wall, lifted to sort with the sprites
+  const occluders: Lifted[] = [];
+  {
+    const y0 = south.y0 - LOW_H - 2, h = south.y1 - y0, o = new Raster(CW, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < CW; x++) {
+      const i = (y0 + y) * CW + x, gy = groundY[i];
+      if (gy >= south.y0 && gy < south.y1 && parts[gy * CW + x] === Part.Low) o.set(x, y, out.rgb[i]);
+    }
+    occluders.push({ canvas: o.canvas(), x0: 0, y0, north: south.y0 });
+  }
+  return { base: out.canvas(), ambient, groundY, z: zOf, top: topOf, occluders };
 }
 
 /** Steps darker on whichever ramp the colour is from. */

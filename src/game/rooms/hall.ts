@@ -247,6 +247,14 @@ export function buildHall(ctx: RoomContext): RoomScene {
   const base = new Sprite(canvasTexture(art.base));
   base.scale.set(PX);
   ground.addChild(base);
+  for (const o of art.occluders) {
+    const s = new Sprite(canvasTexture(o.canvas));
+    s.scale.set(PX);
+    s.position.set(o.x0 * PX, o.y0 * PX);
+    // Sorted by the solid's north edge: whoever stands behind it is hidden by it, and their shadow is cut there.
+    s.zIndex = (o.north + 0.5) * PX;
+    sorted.addChild(s);
+  }
 
   /** A raster standing with its foot's middle at art pixel (x, foot), sorted at its foot's depth. */
   const stand = (r: Raster | Texture, x: number, foot: number, z = foot * PX, parent: Container = sorted) => {
