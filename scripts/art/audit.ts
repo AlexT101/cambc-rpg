@@ -53,7 +53,7 @@ import { generateWorld } from '../../src/game/world';
 import { paintPond, pondPieces } from '../../src/game/rooms/pond-art';
 
 /**
- * The art we paint in code, rendered and checked against the rules in `pixelart.ts`: `scripts/art.mjs` runs it in
+ * The art we paint in code, rendered and checked against the rules in `pixelart.ts`: `scripts/art/art.mjs` runs it in
  * the dev server, writes each piece out and prints the checks. Every count should be 0 but `orphans`, which counts
  * single pixels: a few are details (a star's tip, a crack's end), many mean noise.
  */

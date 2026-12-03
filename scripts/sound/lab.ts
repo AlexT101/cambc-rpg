@@ -1,7 +1,7 @@
 /**
  * The sound audition panel, dev only (`?sfx=lab`): every event `sound.ts` plays, a dropdown of its candidates (or
  * off), and a button to hear the pick. A pick takes effect in play at once and is kept across reloads in this
- * browser; "Copy Picks" copies them all as JSON, to settle `PICKS` in sound.ts and drop the rest from scripts/sfx.mjs.
+ * browser; "Copy Picks" copies them all as JSON, to settle `PICKS` in sound.ts and drop the rest from scripts/sound/sfx.mjs.
  * "Solo" silences the game, so a candidate is heard alone. Settled events (`SETTLED` in sound.ts) aren't listed, and
  * with none left to audition the panel isn't shown at all: take an event out of `SETTLED` to audition it again.
  */

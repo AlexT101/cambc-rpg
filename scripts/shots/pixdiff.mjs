@@ -1,4 +1,4 @@
-// node scripts/pixdiff.mjs DIR_A DIR_B [OUT_DIR]: compares same-named PNGs (8-bit RGB/RGBA screenshots); prints the
+// node scripts/shots/pixdiff.mjs DIR_A DIR_B [OUT_DIR]: compares same-named PNGs (8-bit RGB/RGBA screenshots); prints the
 // differing pixel count, max channel delta and bounding box; with OUT_DIR, writes the difference x16 for each pair that differs.
 import fs from 'node:fs';
 import path from 'node:path';

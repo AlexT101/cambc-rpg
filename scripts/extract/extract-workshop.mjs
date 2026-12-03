@@ -1,13 +1,13 @@
 // Decodes the workshop's hung maps (.map26a) into src/game/workshop/exhibits.json through the engine's own map
 // builder (scripts/engine/wasm.mjs): a ladder map and a generated look-alike from the ladder-v4 suite of the same size
 // and symmetry.
-//   node scripts/extract-workshop.mjs
+//   node scripts/extract/extract-workshop.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { stored } from './extract-maps.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), REFS = path.join(ROOT, 'references');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), REFS = path.join(ROOT, 'references');
 const { createEngine } = await import(pathToFileURL(path.join(ROOT, 'scripts', 'engine', 'wasm.mjs')).href);
 
 // Each file is under references/.

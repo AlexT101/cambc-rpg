@@ -1,6 +1,6 @@
 # Sounds
 
-Every sound event in the postmortem: where it plays, the candidate it plays (its pick), where that comes from and under what licence. The code is `src/audio/sound.ts` and `scripts/sfx.mjs`; the README's [Sound](README.md#sound) section says how it fits together.
+Every sound event in the postmortem: where it plays, the candidate it plays (its pick), where that comes from and under what licence. The code is `src/audio/sound.ts` and `scripts/sound/sfx.mjs`; the README's [Sound](README.md#sound) section says how it fits together.
 
 **Every pick was chosen by ear** in the sound lab and is settled: fixed in `PICKS` and listed in `SETTLED` in `sound.ts`, which also overrides any pick a browser kept from auditioning. Only the picks are in `src/audio/sfx/` and the build. The other candidates keep their sources and cuts in `sfx.mjs`, which cuts them into `sfx-candidates/` (gitignored), named `<event>__<candidate>__<n>.ogg` as the picks are. That folder is outside `src/`, so it's never built or deployed, and the dev server reads it so the lab can audition them again.
 
@@ -17,11 +17,11 @@ Every sound event in the postmortem: where it plays, the candidate it plays (its
 **The steps:**
 
 1. **Find sources** (below) and put each download in its own new folder under the library. Downloads are untrusted data: never run anything that comes with them, and read them with `python -I`.
-2. **Add candidates** to `SOUNDS` in `scripts/sfx.mjs`: an event named `<group>-<what>` (`amb-cave`, `hit-claw`), its candidates best first. One sound for several champions is one event pitched per champion (`VOICES`, `MONSTER_PITCH`), not copies. `BORROW` lends one event's candidates to another; `takes(file, spans)` cuts a file holding several takes.
-3. **Cut them:** `node scripts/sfx.mjs EVENT[,EVENT...]` rebuilds the events with those prefixes: the pick's files into `src/audio/sfx/`, the other candidates' (all of a new event's, with no pick yet) into `sfx-candidates/` (gitignored: the candidates are cut again from the library whenever they're needed, never committed). Rerunning re-encodes every file of those events, and an Ogg file's bytes differ on each encoding (a random stream serial), so `git restore` the unchanged ones before committing and only new or recut files are committed.
+2. **Add candidates** to `SOUNDS` in `scripts/sound/sfx.mjs`: an event named `<group>-<what>` (`amb-cave`, `hit-claw`), its candidates best first. One sound for several champions is one event pitched per champion (`VOICES`, `MONSTER_PITCH`), not copies. `BORROW` lends one event's candidates to another; `takes(file, spans)` cuts a file holding several takes.
+3. **Cut them:** `node scripts/sound/sfx.mjs EVENT[,EVENT...]` rebuilds the events with those prefixes: the pick's files into `src/audio/sfx/`, the other candidates' (all of a new event's, with no pick yet) into `sfx-candidates/` (gitignored: the candidates are cut again from the library whenever they're needed, never committed). Rerunning re-encodes every file of those events, and an Ogg file's bytes differ on each encoding (a random stream serial), so `git restore` the unchanged ones before committing and only new or recut files are committed.
 4. **Hear them:** take the event out of `SETTLED` in `sound.ts`, run `npm run dev`, open http://localhost:5173/?sfx=lab and press a key (browsers start audio only after the page is touched). The panel lists every unsettled event (it isn't shown when there are none). Picking a candidate plays it and keeps it in the browser; playing another cuts off the one before; **Solo** silences the game, beds and music too, so only the lab's sound is heard. Play with the panel open to hear a sound in context: Barrage on the wolves at `?at=98,86` tests the biggest impact and its ducking.
-5. **Settle it:** **Copy Picks** gives the JSON of every pick; set the event's in `PICKS`, put it back in `SETTLED`, and set its level in `MIX` (below). Then `node scripts/sfx.mjs --sort` moves the new pick's files into `src/audio/sfx/` and the old pick's out to `sfx-candidates/` (renamed, not re-encoded); a build without it would have no files for the new pick. `--sort` needs the new pick's files in `sfx-candidates/`: in a fresh checkout, cut the event first (step 3).
-6. **Check and document:** `npx tsc -b`; in headless Chrome with `?sfx=on` (dev), confirm the event fires and its pick decodes (wrap `window.sound.play` to log calls; `window.game` and `window.sound` are exposed in dev); then `node scripts/sounds-md.mjs` rewrites this file's tables, and a new event needs its row in that script's `GROUPS`.
+5. **Settle it:** **Copy Picks** gives the JSON of every pick; set the event's in `PICKS`, put it back in `SETTLED`, and set its level in `MIX` (below). Then `node scripts/sound/sfx.mjs --sort` moves the new pick's files into `src/audio/sfx/` and the old pick's out to `sfx-candidates/` (renamed, not re-encoded); a build without it would have no files for the new pick. `--sort` needs the new pick's files in `sfx-candidates/`: in a fresh checkout, cut the event first (step 3).
+6. **Check and document:** `npx tsc -b`; in headless Chrome with `?sfx=on` (dev), confirm the event fires and its pick decodes (wrap `window.sound.play` to log calls; `window.game` and `window.sound` are exposed in dev); then `node scripts/sound/sounds-md.mjs` rewrites this file's tables, and a new event needs its row in that script's `GROUPS`.
 
 **Cuts** (`sfx.mjs`):
 
@@ -62,7 +62,7 @@ All in `src/audio/sound.ts` unless noted.
 
 ## The events
 
-Grouped as the game uses them; `node scripts/sounds-md.mjs` writes these tables. "(layered)" means the pick is mixed from several sources by `sfx.mjs`. Events that come often (footsteps, hits, loot) have several variations, one played at random each time. "Others" counts the candidates not picked, still in `sfx.mjs` to audition.
+Grouped as the game uses them; `node scripts/sound/sounds-md.mjs` writes these tables. "(layered)" means the pick is mixed from several sources by `sfx.mjs`. Events that come often (footsteps, hits, loot) have several variations, one played at random each time. "Others" counts the candidates not picked, still in `sfx.mjs` to audition.
 
 <!-- events -->
 
@@ -243,7 +243,7 @@ The browser fetches less than the build holds:
   - **Fallback:** a second set in AAC (`.m4a`), chosen with `canPlayType`. That roughly doubles the folder.
 
   Either way, check on a real iPhone and a Mac.
-- Sound doesn't affect the game's frames: with sound on, `scripts/prof.mjs` shows the same median frame time as with it off, and `sound.ts` takes about 1% of the main thread at 4× CPU throttle, mostly one-off decoding. With sound off, `scripts/detshot.mjs` shots match the build before sound pixel for pixel.
+- Sound doesn't affect the game's frames: with sound on, `scripts/perf/prof.mjs` shows the same median frame time as with it off, and `sound.ts` takes about 1% of the main thread at 4× CPU throttle, mostly one-off decoding. With sound off, `scripts/shots/detshot.mjs` shots match the build before sound pixel for pixel.
 
 ## Not done
 

@@ -658,7 +658,7 @@ export class Game {
       }
       grounds.push(ground);
     }
-    // For scripts/bake.mjs. Chrome writes WebP losslessly at quality 1, keeping the ground's flat palette exact.
+    // For scripts/bake/bake.mjs. Chrome writes WebP losslessly at quality 1, keeping the ground's flat palette exact.
     this.exportGround = () => grounds.map((g, n) => ({ key: keys[n], url: toCanvas(g.image).toDataURL('image/webp', 1) }));
     if (this.destroyed) return;
 

@@ -1,10 +1,10 @@
 // docs/SOUNDS.md's tables of events, from sfx.mjs's catalogue and sound.ts's PICKS, written between SOUNDS.md's
-// `<!-- events -->` and `<!-- /events -->` markers. Run from the repo root: node scripts/sounds-md.mjs
+// `<!-- events -->` and `<!-- /events -->` markers. Run from the repo root: node scripts/sound/sounds-md.mjs
 // An event in sfx.mjs but in no group below is reported, so a new event gets its row.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const SOUNDS = JSON.parse(spawnSync(process.execPath, ['scripts/sfx.mjs', '--json'], { encoding: 'utf8', maxBuffer: 1 << 26 }).stdout);
+const SOUNDS = JSON.parse(spawnSync(process.execPath, ['scripts/sound/sfx.mjs', '--json'], { encoding: 'utf8', maxBuffer: 1 << 26 }).stdout);
 const ts = readFileSync('src/audio/sound.ts', 'utf8');
 const picksSrc = ts.slice(ts.indexOf('const PICKS'), ts.indexOf('};', ts.indexOf('const PICKS')));
 const PICKS = Object.fromEntries([...picksSrc.matchAll(/'?([\w-]+)'?: '([\w-]+)'/g)].map(m => [m[1], m[2]]));

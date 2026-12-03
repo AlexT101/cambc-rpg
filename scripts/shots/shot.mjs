@@ -1,4 +1,4 @@
-// Headless screenshots for checking the renderer: node scripts/shot.mjs [query] [out-prefix] [keys...]
+// Headless screenshots for checking the renderer: node scripts/shots/shot.mjs [query] [out-prefix] [keys...]
 // Each key arg holds that key for ~0.6 s before the next screenshot (e.g. "d" "w+d"). Other steps: "press:KEY",
 // "eval:JS", "click:X,Y" and "rclick:X,Y" (screen pixels), "wait:MS" and "shot" (a screenshot now).
 import { chromium } from 'playwright-core';

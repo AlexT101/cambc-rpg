@@ -1,5 +1,5 @@
 // Pre-bakes each island's ground (the slow part of loading) into public/baked/ground-KEY.webp.
-// Needs `npm run dev` running. Usage: node scripts/bake.mjs [--force] [query, e.g. "?seed=7"]
+// Needs `npm run dev` running. Usage: node scripts/bake/bake.mjs [--force] [query, e.g. "?seed=7"]
 // Only islands with no image yet are written: a GPU paints a bake's colours a little differently from another's, so
 // rebaking elsewhere would rewrite unchanged islands under their old names. --force rewrites every island's.
 import fs from 'node:fs';
@@ -16,7 +16,7 @@ const query = process.argv.slice(2).find(a => a !== '--force') ?? '';
 const world = await islands(), changed = changedSinceBake(world);
 if (changed.length) {
   console.log(`changed since the bakes, at the same BAKE_VERSION: ${changed.join(', ')}.`);
-  console.log('bump BAKE_VERSION in src/game/ground.ts, or, if nothing it draws changed, run node scripts/bakecheck.mjs --record');
+  console.log('bump BAKE_VERSION in src/game/ground.ts, or, if nothing it draws changed, run node scripts/bake/bakecheck.mjs --record');
   process.exit(1);
 }
 
@@ -49,7 +49,7 @@ const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 page.on('pageerror', e => console.log('[pageerror]', e.message));
 // ground.ts draws an island it can't paint as plain grass, so the game plays; that is no bake. It says so in these words.
-if (!fs.readFileSync(new URL('../src/game/ground.ts', import.meta.url), 'utf8').includes('so it is plain ground')) throw new Error('ground.ts no longer warns "so it is plain ground": update bake.mjs to match');
+if (!fs.readFileSync(new URL('../../src/game/ground.ts', import.meta.url), 'utf8').includes('so it is plain ground')) throw new Error('ground.ts no longer warns "so it is plain ground": update bake.mjs to match');
 const plain = [];
 page.on('console', m => { if (m.text().includes('plain ground')) plain.push(m.text()); });
 // Without --force, the islands already baked load as the game loads them, and only the rest are painted.

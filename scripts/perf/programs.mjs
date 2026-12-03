@@ -1,5 +1,5 @@
 // Records the shader programs Pixi links while the game loads, for `src/game/prewarm.ts` to link ahead of it:
-// node scripts/programs.mjs (PORT=N for the dev server, 5173 by default). Loads the plain game (every default effect
+// node scripts/perf/programs.mjs (PORT=N for the dev server, 5173 by default). Loads the plain game (every default effect
 // on) in installed Chrome under WebGL2, keeps each distinct vertex and fragment source pair linked until a few seconds
 // after it is ready, and the batch programs linked on then entering the lab (a dark room), with the attributes Pixi
 // bound before linking it again, and writes them with Pixi's version to src/game/programs.json. Rerun it after
@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), port = process.env.PORT ?? 5173;
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), port = process.env.PORT ?? 5173;
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on('pageerror', e => console.log('[pageerror]', e.message));

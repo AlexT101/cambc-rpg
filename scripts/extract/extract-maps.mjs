@@ -1,11 +1,11 @@
 // Decodes the map table's presets (.map26a) into src/game/table/presets.json through the engine's own map builder
 // (scripts/engine/wasm.mjs), with each map's theme read from the file.
-//   node scripts/extract-maps.mjs
+//   node scripts/extract/extract-maps.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), REFS = path.join(ROOT, 'references');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), REFS = path.join(ROOT, 'references');
 const { createEngine } = await import(pathToFileURL(path.join(ROOT, 'scripts', 'engine', 'wasm.mjs')).href);
 
 /**

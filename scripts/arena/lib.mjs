@@ -156,7 +156,7 @@ export function checkCamps(g, campsAt) {
 /** Map name in a replay ("06crystal_cave") to its file under references/maps/ ("06crystal-cave.map26a"). */
 export function mapFile(name) { return path.join(ROOT, 'references', 'maps', `${name.replace(/_/g, '-')}.map26a`); }
 
-/** Each map's theme, by the grass colour its file paints, as scripts/extract-maps.mjs reads it. */
+/** Each map's theme, by the grass colour its file paints, as scripts/extract/extract-maps.mjs reads it. */
 export async function themes(names) {
   const { createEngine } = await import(pathToFileURL(path.join(ROOT, 'scripts', 'engine', 'wasm.mjs')).href);
   const src = fs.readFileSync(path.join(ROOT, 'src', 'game', 'themes.ts'), 'utf8'), byGrass = new Map();

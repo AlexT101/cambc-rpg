@@ -7,7 +7,7 @@ import { swayProgram } from './sway';
 /**
  * Shader programs linked ahead of Pixi. On a first visit, Chrome on Windows (ANGLE over D3D11) took about half a
  * second of the load to link the islands' programs, Pixi waiting on each in turn as it first drew with it. Issued
- * here as soon as Pixi's WebGL2 context exists, from the sources `scripts/programs.mjs` recorded Pixi linking at load,
+ * here as soon as Pixi's WebGL2 context exists, from the sources `scripts/perf/programs.mjs` recorded Pixi linking at load,
  * they link side by side in the GPU process while the islands are painted. Once one has finished and been asked how it
  * went (`settle`), the GPU process keeps the result, and Pixi's own link of the same sources takes it from there.
  * Pixi links a program whose source isn't GLSL ES 3.0 twice, the second time with its attributes bound in order, so

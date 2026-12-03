@@ -1,11 +1,11 @@
-// The link preview: node scripts/og.mjs [OUT] (default public/og.png; PORT=N for another dev port), with dev running.
+// The link preview: node scripts/shots/og.mjs [OUT] (default public/og.png; PORT=N for another dev port), with dev running.
 // Shoots the coliseum's island at 1200x630 with the HUD hidden, then lays the title card's name, POSTMORTEM and rule
 // over it, centred, under a veil of the void's color, in installed Chrome with the game's own Silkscreen.
 import { chromium } from 'playwright-core';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+const root = fileURLToPath(new URL('../..', import.meta.url));
 const out = process.argv[2] ?? `${root}public/og.png`;
 const W = 1200, H = 630;
 /** The scene: the coliseum's door, fog off (a dev feature, so the dev server), zoomed out to its ring of chasm. */

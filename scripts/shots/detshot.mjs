@@ -1,11 +1,11 @@
-// Deterministic screenshots for pixel-diffing an optimisation: node scripts/detshot.mjs OUTDIR SCENE... (PORT=N, VIEW=WxH,
+// Deterministic screenshots for pixel-diffing an optimisation: node scripts/shots/detshot.mjs OUTDIR SCENE... (PORT=N, VIEW=WxH,
 // DPR=2 for a high-density screen, CHROME_ARGS="--disable-webgl2" for the WebGL1 fallback or other Chrome flags)
 // A scene is "name|query|steps", or "@FILE" for a list of them, one a line. Steps (';'-separated): KEYS:MS holds keys
 // (d:600, w+d:400) for MS of game time; run:MS waits; eval:JS runs JS (printing a result); click:X,Y, rclick:X,Y and
 // hover:X,Y act at viewport pixels (no time passes); shot[:label] screenshots.
 // A last shot ('end') is always taken. Math.random is seeded, timers and Date run on Playwright's fake clock, and
 // Pixi's ticker is stepped by hand at exactly 1/60 s, so two runs of one build match pixel for pixel. Compare two
-// builds' shots with scripts/pixdiff.mjs; scripts/perf-scenes.txt covers the islands, a fight and every room.
+// builds' shots with scripts/shots/pixdiff.mjs; scripts/perf/perf-scenes.txt covers the islands, a fight and every room.
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 

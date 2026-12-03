@@ -86,7 +86,7 @@ export async function bakeGround(world: World, land: LandMask, island: Island, r
   try {
     return await paintGround(world, land, island, resolution);
   } catch (e) {
-    // scripts/bake.mjs refuses to save a bake on the words "plain ground", and checks they are still here.
+    // scripts/bake/bake.mjs refuses to save a bake on the words "plain ground", and checks they are still here.
     console.warn(`painting the ground of island ${island.name} failed, so it is plain ground`, e);
     const { grass } = island.theme.palette, cut = groundCut(world, land, island);
     const flat = new Float32Array(cut.AW * cut.AH * 3);
@@ -98,7 +98,7 @@ export async function bakeGround(world: World, land: LandMask, island: Island, r
 /**
  * The board the visualiser's baker paints. The baker wants two tiles of padding around the board, origin at the padded
  * corner's tile edge. Its noise is in world coordinates (from `World.origin`), so islands baked apart don't repeat
- * each other. Exported, with `groundCut`, for scripts/bakecheck.mjs: both read land the key doesn't hash.
+ * each other. Exported, with `groundCut`, for scripts/bake/bakecheck.mjs: both read land the key doesn't hash.
  */
 export function bakerTerrain(world: World, land: LandMask, island: Island) {
   const pad = 2, { x0, y0 } = island;

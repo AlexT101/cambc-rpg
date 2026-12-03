@@ -1,4 +1,4 @@
-# Scenes for scripts/detshot.mjs (pixel diffs) and scripts/prof.mjs / glcount.mjs (profiles): name|query|steps.
+# Scenes for scripts/shots/detshot.mjs (pixel diffs) and scripts/perf/prof.mjs / glcount.mjs (profiles): name|query|steps.
 # Outdoors: dense bush, coasts and fog opening as the player walks, every theme, a dash (dust) and spells.
 grove|?at=70,54|d:500;shot;w:400;shot;a:600;shot;s:500
 spawn|?at=90,115|w:800;shot;w+d:700;shot;Space:300

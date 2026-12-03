@@ -1,5 +1,5 @@
 /**
- * Runs inside the game's page (dev server), driven by `scripts/text.mjs`: gathers every piece of text the game can
+ * Runs inside the game's page (dev server), driven by `scripts/text/text.mjs`: gathers every piece of text the game can
  * show, from the live game (`window.game`, private fields included) and the modules it is built from, and renders
  * the React UI's panels once each to read their words off the DOM. Returns plain data; `text.mjs` writes the markdown.
  */

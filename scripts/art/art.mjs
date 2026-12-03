@@ -1,5 +1,5 @@
 // Renders the art we paint in code and audits it against the pixel-art rules (scripts/art/audit.ts), with the
-// dev server running: node scripts/art.mjs [OUT] [NAME:PIECE,X,Y,W,H,ZOOM ...] (PIECE as written, e.g. room or
+// dev server running: node scripts/art/art.mjs [OUT] [NAME:PIECE,X,Y,W,H,ZOOM ...] (PIECE as written, e.g. room or
 // room-orphans)
 // Writes OUT/PIECE.png at one texel a pixel (small pieces zoomed 8x too), PIECE-orphans.png marking its orphans,
 // and any crops asked for, and prints each piece's checks. PORT=N for another dev port.

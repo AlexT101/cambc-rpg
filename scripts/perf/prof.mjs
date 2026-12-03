@@ -1,5 +1,5 @@
-// Where the frame time goes: node scripts/prof.mjs OUTDIR SCENE... (PORT=N, THROTTLE=4 CPU slowdown, SECS=8 sampled)
-// A scene is "name|query|steps", or "@FILE" (as scripts/detshot.mjs); steps (';'-separated) are KEYS:MS, wait:MS,
+// Where the frame time goes: node scripts/perf/prof.mjs OUTDIR SCENE... (PORT=N, THROTTLE=4 CPU slowdown, SECS=8 sampled)
+// A scene is "name|query|steps", or "@FILE" (as scripts/shots/detshot.mjs); steps (';'-separated) are KEYS:MS, wait:MS,
 // press:KEY and eval:JS, looped until SECS (detshot's run:MS waits, its shot steps are skipped); "pre:STEP" runs once
 // before sampling, as does PRE=JS (a runtime patch to try). Prints rAF frame times, the share of idle, and the top
 // functions by self time; writes OUTDIR/NAME.cpuprofile (open in DevTools' Performance panel).

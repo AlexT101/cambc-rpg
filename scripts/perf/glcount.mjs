@@ -1,5 +1,5 @@
-// GPU work a frame: node scripts/glcount.mjs SCENE... (PORT=N): WebGL calls per frame (draws, texture binds and
-// uploads, framebuffer switches) over 5 s of each scene's steps, as scripts/prof.mjs takes them, unthrottled.
+// GPU work a frame: node scripts/perf/glcount.mjs SCENE... (PORT=N): WebGL calls per frame (draws, texture binds and
+// uploads, framebuffer switches) over 5 s of each scene's steps, as scripts/perf/prof.mjs takes them, unthrottled.
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 // Scene lists: an argument '@FILE' reads scenes from FILE, one per line ('#' comments).

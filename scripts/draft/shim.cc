@@ -1,5 +1,5 @@
 // Our bot's draft for the browser: the bot's own map_features.cc and draft_model.h, built to WASM with the bot's
-// toolchain and flags by scripts/build-draft.mjs. The caller fills draft_input() as
+// toolchain and flags by scripts/draft/build-draft.mjs. The caller fills draft_input() as
 //   int32 W, H, sym, sx, sy, sw, sh, picks, camps; W*H tile bytes; camps x int32 (type, x, y), both teams' camps,
 // then draft_run() returns the pick count and leaves the team and every champion's terms behind the other exports; -2 where the
 // bot's measure throws (unconnected spawns: the bot would fall back to its tables), -1 on input out of range.

@@ -2,7 +2,7 @@ import { allCamps, mirror, spawnTeam, SYMMETRIES, T, type TableMap } from './map
 
 /**
  * Our bot's draft, run in the browser: draft.wasm is the bot's own feature measurement and fitted model
- * (bots' draft/map_features.cc and draft_model.h, scripts/build-draft.mjs), so the team is the one it drafts on the
+ * (bots' draft/map_features.cc and draft_model.h, scripts/draft/build-draft.mjs), so the team is the one it drafts on the
  * map. Its model has no counter terms, so the opponent's picks never change it, and the features are measured from
  * team A's side of a symmetric map, so both sides draft the same team.
  */

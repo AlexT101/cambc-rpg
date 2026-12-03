@@ -1,7 +1,7 @@
 // Cuts the game's sounds out of the sound libraries collected outside the repo (SFX_SRC, by default D:/cambc-sfx),
 // as Opus: each event's pick (PICKS in src/audio/sound.ts) into src/audio/sfx/, so Vite hashes and serves it, and its
 // other candidates into sfx-candidates/ (gitignored), to audition (in dev only) and never built, shipped or committed.
-// Run: node scripts/sfx.mjs [PREFIX,PREFIX...]; `--sort` cuts nothing, only moves the files already cut between the two
+// Run: node scripts/sound/sfx.mjs [PREFIX,PREFIX...]; `--sort` cuts nothing, only moves the files already cut between the two
 // folders to match PICKS (after a pick changes), so nothing is re-encoded.
 //
 // Each output is `<event>__<candidate>__<n>.ogg`: a game event (src/audio/sound.ts plays it), one candidate sound for
@@ -19,15 +19,15 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } 
 import { join, resolve } from 'node:path';
 
 const SRC = process.env.SFX_SRC ?? 'D:/cambc-sfx';
-const OUT = resolve(import.meta.dirname, '../src/audio/sfx');
+const OUT = resolve(import.meta.dirname, '../../src/audio/sfx');
 /** The candidates not picked: outside src/, so the build never sees them; sound.ts reads them in dev for the lab. */
-const SPARE = resolve(import.meta.dirname, '../sfx-candidates');
+const SPARE = resolve(import.meta.dirname, '../../sfx-candidates');
 /** Each event's pick, read from sound.ts's PICKS ('off', or an event without one, keeps every candidate in SPARE). */
 const PICKS = (() => {
-  const ts = readFileSync(resolve(import.meta.dirname, '../src/audio/sound.ts'), 'utf8'), at = ts.indexOf('const PICKS');
+  const ts = readFileSync(resolve(import.meta.dirname, '../../src/audio/sound.ts'), 'utf8'), at = ts.indexOf('const PICKS');
   return Object.fromEntries([...ts.slice(at, ts.indexOf('};', at)).matchAll(/'?([\w-]+)'?: '([\w-]+)'/g)].map(m => [m[1], m[2]]));
 })();
-const TMP = resolve(import.meta.dirname, '../.tmp/sfx');
+const TMP = resolve(import.meta.dirname, '../../.tmp/sfx');
 const only = process.argv.slice(2).find(a => !a.startsWith('--'))?.split(',');
 const wanted = name => !only || only.some(p => name.startsWith(p));
 

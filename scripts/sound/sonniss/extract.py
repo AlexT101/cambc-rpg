@@ -1,5 +1,5 @@
 # Extract the members whose path matches a regex (case-blind) from the Sonniss zips, into
-# SFX/sonniss-<year>/<Supplier - Library>/<file>, where scripts/sfx.mjs's S(year, library, file) finds them.
+# SFX/sonniss-<year>/<Supplier - Library>/<file>, where scripts/sound/sfx.mjs's S(year, library, file) finds them.
 # Reads the zips in place and never deletes them; skips files already extracted.
 # python -I scripts/sonniss/extract.py ZIP_FOLDER SFX_FOLDER REGEX INDEX.tsv   (INDEX from index.py, for that folder)
 import sys, zipfile, os, re
