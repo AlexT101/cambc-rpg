@@ -2,13 +2,11 @@
 
 ![Prism under Ryth's Sky Beams in the coliseum, in the bracket reset against Mite](docs/screenshots/hero.png)
 
-Our team finished 1st of 831 at **Cambridge Battlecode Autumn 2026**. Instead of writing a traditional postmortem, I opted to make a small open-world retro RPG built using the game's own art.
+Our team placed 1st out of 831 teams at **Cambridge Battlecode Autumn 2026**. Instead of writing a traditional postmortem, I opted to make a small open-world retro RPG built using the game's own art. You'll learn more about our team, our development workflow, and the strategies we used as you explore the world and play minigames, battle our rivals in boss fights, and interact with exhibits / NPCs.
 
 **Play it at [cambc.alext.app](https://cambc.alext.app/)** *(keyboard and mouse required)*.
 
-You play Prism, the champion at the core of our winning strategy, and walk her across floating islands over a dark void. You'll learn more about our team as you explore the world and play minigames, battle our rivals in boss fights, and interact with exhibits and NPCs.
-
-You can also check out our competition repo to see our bot code: [AlexT101/cambc-autumn](https://github.com/AlexT101/cambc-autumn).
+You can also find our bot code here: [AlexT101/cambc-autumn](https://github.com/AlexT101/cambc-autumn).
 
 ## The islands
 
@@ -36,8 +34,8 @@ Five islands surround a small start islet, each in one of the game's themes: a m
 <td><img src="docs/screenshots/teleport.png" alt="Prism beaming out by the start islet's signpost"></td>
 </tr>
 <tr>
-<td>Three cats sleep around BattleCats' cave on the mesa. You can pet them.</td>
-<td>T opens a teleport menu. The champion beams out in a column of light.</td>
+<td>Three cats sleep around BattleCats' cave on the mesa.</td>
+<td>T opens a teleport menu for quickly visiting key locations.</td>
 </tr>
 </table>
 
@@ -51,7 +49,7 @@ Each building opens into a room about one part of how we won.
 <td width="50%"><img src="docs/screenshots/workshop.png" alt="A finished map on the workshop's easel"></td>
 </tr>
 <tr>
-<td><b>The war room.</b> Paint a map on the table and our bot's own draft code, compiled to WebAssembly, picks a team for it. Bronze statues of the picks stand on the dais, and hovering one says why it was picked.</td>
+<td><b>The war room.</b> Paint a map on the table and our bot's own draft code, compiled to WebAssembly, picks a team for it. Bronze statues of the picks stand on the dias.</td>
 <td><b>The painter's workshop.</b> Our map generator, as it was at the end of the competition, paints maps live on an easel, stage by stage, and the sign says why it kept or threw out each one.</td>
 </tr>
 <tr>
@@ -67,7 +65,7 @@ Each building opens into a room about one part of how we won.
 <td><img src="docs/screenshots/museum.png" alt="The museum's dais"></td>
 </tr>
 <tr>
-<td><b>The hall of banners.</b> The finals' sixteen teams, each banner with the team's placing, seed and series against us. It opens only once Mite is beaten.</td>
+<td><b>The hall of banners.</b> The finals' sixteen teams, each banner with the team's placing, seed and series against us.</td>
 <td><b>The museum.</b> Exhibits from the game and from our season, each with a plaque.</td>
 </tr>
 <tr>
@@ -144,7 +142,7 @@ Three teams from the finals wait as bosses. Each is scripted from what our repla
 
 ## Mechanics
 
-The sprites, attacks and abilities match the game, while the rules bend wherever playing it exactly would feel wrong: no turn-by-turn stepping or real damage numbers.
+The sprites, attacks and abilities match the game, with some differences where playing it exactly would feel wrong (i.e. no turn-by-turn stepping, tweaked damage numbers for balance).
 
 <table>
 <tr>
@@ -152,7 +150,7 @@ The sprites, attacks and abilities match the game, while the rules bend wherever
 <td width="50%"><img src="docs/screenshots/fog-mesa.png" alt="Fog of war on the mesa"></td>
 </tr>
 <tr>
-<td colspan="2"><b>Fog of war.</b> The islands start hidden and open up around you as you explore. What you've seen stays open, across visits too.</td>
+<td colspan="2"><b>Fog of war.</b> The islands start hidden and open up around you as you explore.</td>
 </tr>
 </table>
 
@@ -165,7 +163,7 @@ The sprites, attacks and abilities match the game, while the rules bend wherever
 </tr>
 <tr>
 <td>Prism's Barrage lands with a shockwave.</td>
-<td>Prism Beam. Every gem Prism carries makes her spells hit harder, as her passive does in the game.</td>
+<td>Prism Beam. Every gem Prism carries makes her spells hit harder.</td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/ability-star-shower.png" alt="Stellar's Star Shower"></td>
@@ -248,4 +246,4 @@ npm run dev     # http://localhost:5173
 npm run build   # release build into dist/
 ```
 
-It's built with [PixiJS](https://pixijs.com/) v8, React and Vite. Thank you to the organizers of [Cambridge Battlecode](https://2026a.battlecode.co.uk/) for the design assets and inspiration.
+This game is built with [PixiJS](https://pixijs.com/) v8, React and Vite. Thank you to the organizers of [Cambridge Battlecode](https://2026a.battlecode.co.uk/) for the design assets and inspiration.
