@@ -1,4 +1,0 @@
-// An enemy worth chasing down.
-namespace prism::states::chase {
-inline bool run(aph::Turn& t) { return aph::steps::chase(t); }
-} // namespace prism::states::chase

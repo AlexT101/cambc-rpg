@@ -1,8 +1,0 @@
-# constexpr and consteval stay in the header itself, in order, so constants can use them
-src/headers/a.h ~ { return v * v * v; }
-src/headers/a.h ~ { return cube(2) + LATER_EXTRA; }
-src/headers/a.h ~ constexpr int cells() const { return w * h; }
-src/headers/a.h ~ static consteval int max_side() { return 16; }
-src/a.inl !~ cube
-src/a.inl !~ cells
-src/a.inl !~ max_side

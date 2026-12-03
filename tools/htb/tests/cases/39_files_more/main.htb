@@ -1,3 +1,0 @@
-#include <cstdio>
-#include "headers/Foo.h"
-int main() { std::printf("%d %d %d %d %d %d\n", tool(), dotted(), second(), foo_value(), user_foo(), Unguarded{}.v); }

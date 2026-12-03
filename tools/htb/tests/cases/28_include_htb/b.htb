@@ -1,1 +1,0 @@
-int b_val() { return 1; }

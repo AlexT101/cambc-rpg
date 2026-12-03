@@ -1,1 +1,0 @@
-int hash_value() { return 3; }

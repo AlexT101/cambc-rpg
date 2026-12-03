@@ -1,3 +1,0 @@
-#define LIMIT 10
-
-int b_limit() { return LIMIT; }

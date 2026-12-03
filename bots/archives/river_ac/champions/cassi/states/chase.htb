@@ -1,4 +1,0 @@
-// An enemy worth chasing down.
-namespace cassi::states::chase {
-inline bool run(aph::Turn& t) { return aph::steps::chase(t); }
-} // namespace cassi::states::chase

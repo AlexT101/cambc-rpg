@@ -1,4 +1,0 @@
-// An enemy bag that would win the game: stop it.
-namespace cassi::states::ender {
-inline bool run(aph::Turn& t) { return aph::steps::ender(t); }
-} // namespace cassi::states::ender

@@ -1,3 +1,0 @@
-total 12
-twice 24
-area 9 perimeter 12

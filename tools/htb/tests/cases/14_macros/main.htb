@@ -1,3 +1,0 @@
-int main() {
-    std::printf("%d %d %d %d %d %d\n", alpha(), beta(), temp_macro_user(), uses_temp(), guarded(), SQUARE(3));
-}
