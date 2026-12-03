@@ -1,6 +1,7 @@
 // Builds our bot's draft model for the map table (src/game/table/draft.wasm): scripts/draft/shim.cc around the
-// bot's own map_features.cc and draft_model.h, with the bot's WASI SDK and flags (cmake/CMakeLists.txt).
-//   node scripts/build-draft.mjs [--bot DIR]     (default ../bots/charybdis; WASI_SDK overrides the SDK's path)
+// bot's own map_features.cc and draft_model.h, with the bot's WASI SDK and flags (the competition repo's cmake/CMakeLists.txt, in commit f6f5e91).
+//   node scripts/build-draft.mjs [--bot DIR]     (default references/finals, our final submission, whose draft code
+//   is our main bot charybdis's, byte for byte; WASI_SDK overrides the SDK's path)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, '..');
 const args = process.argv.slice(2);
-const bot = path.resolve(ROOT, args.includes('--bot') ? args[args.indexOf('--bot') + 1] : '../bots/charybdis');
+const bot = path.resolve(ROOT, args.includes('--bot') ? args[args.indexOf('--bot') + 1] : 'references/finals');
 const src = path.join(bot, 'src', 'draft');
 const sdk = process.env.WASI_SDK ?? (() => {
   const base = path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), '.local', 'share'), 'cambc');
@@ -28,4 +29,4 @@ const flags = [
 ];
 const r = spawnSync(clang, flags, { encoding: 'utf8' });
 if (r.status !== 0) { console.error(r.stderr || r.error); process.exit(1); }
-console.log(`${path.relative(ROOT, out)}: ${fs.statSync(out).size} bytes from ${path.relative(path.resolve(ROOT, '..'), src)}`);
+console.log(`${path.relative(ROOT, out)}: ${fs.statSync(out).size} bytes from ${path.relative(ROOT, src)}`);

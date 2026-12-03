@@ -1,12 +1,12 @@
 // Decodes the map table's presets (.map26a) into src/game/table/presets.json through the engine's own map builder
-// (tools/mapgen/wasm.mjs), with each map's theme read from the file.
+// (scripts/engine/wasm.mjs), with each map's theme read from the file.
 //   node scripts/extract-maps.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), REPO = path.resolve(ROOT, '..');
-const { createEngine } = await import(pathToFileURL(path.join(REPO, 'tools', 'mapgen', 'wasm.mjs')).href);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), REFS = path.join(ROOT, 'references');
+const { createEngine } = await import(pathToFileURL(path.join(ROOT, 'scripts', 'engine', 'wasm.mjs')).href);
 
 /**
  * Grand-finals maps (maps/06*), chosen for the range of teams our bot drafts on them, small enough to read on the
@@ -62,7 +62,7 @@ export async function decodeMaps(files) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const engine = await createEngine();
   const maps = PRESETS.map(p => {
-    const bytes = fs.readFileSync(path.join(REPO, 'maps', `${p.map}.map26a`)), m = stored(engine.decode(bytes), p.name);
+    const bytes = fs.readFileSync(path.join(REFS, 'maps', `${p.map}.map26a`)), m = stored(engine.decode(bytes), p.name);
     if (p.gold) m.camps = m.camps.map(([type, x, y]) => [type === 'gem_cluster' ? 'gold_cluster' : type, x, y]);
     return { ...m, theme: themeOf(engine, bytes), source: p.map.slice(2), ...(p.gold && { gold: true }) };
   });

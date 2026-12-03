@@ -6,24 +6,23 @@ import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');   // postmortem/
-export const REPO = path.resolve(ROOT, '..');
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const OUT_DIR = path.join(ROOT, 'src', 'game', 'arena');
 
-/** The checkout holding replays/ (gitignored, so only the main checkout has them), or --repo DIR. */
+/** The checkout holding replays/ (gitignored, so only the main checkout has them), or --repo DIR (any folder holding replays/). */
 export function mainCheckout() {
   const i = process.argv.indexOf('--repo');
   if (i > 0) return path.resolve(process.argv[i + 1]);
-  if (fs.existsSync(path.join(REPO, 'replays', 'finals'))) return REPO;
-  const common = execFileSync('git', ['-C', REPO, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim();
-  return path.resolve(REPO, common, '..');
+  if (fs.existsSync(path.join(ROOT, 'replays', 'finals'))) return ROOT;
+  const common = execFileSync('git', ['-C', ROOT, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim();
+  return path.resolve(ROOT, common, '..');
 }
 
 export const OUR_TEAM = '547efb5b-57e5-4355-8501-3b331f506d62';   // named "newer team" in the qualifiers
 
 /**
  * The tournaments we source fights from, each a directory under replays/ holding tournament.json and a folder per
- * match (tools/fetch_tournament.py): its public name, id prefix and bracket code -> [stage, id] (a code not listed
+ * match (the competition repo's tools/fetch_tournament.py, in commit f6f5e91): its public name, id prefix and bracket code -> [stage, id] (a code not listed
  * gets "Upper/Lower bracket round N").
  */
 const TOURNAMENTS = {
@@ -154,12 +153,12 @@ export function checkCamps(g, campsAt) {
   return worst;
 }
 
-/** Map name in a replay ("06crystal_cave") to its file under maps/ ("06crystal-cave.map26a"). */
-export function mapFile(name) { return path.join(REPO, 'maps', `${name.replace(/_/g, '-')}.map26a`); }
+/** Map name in a replay ("06crystal_cave") to its file under references/maps/ ("06crystal-cave.map26a"). */
+export function mapFile(name) { return path.join(ROOT, 'references', 'maps', `${name.replace(/_/g, '-')}.map26a`); }
 
 /** Each map's theme, by the grass colour its file paints, as scripts/extract-maps.mjs reads it. */
 export async function themes(names) {
-  const { createEngine } = await import(pathToFileURL(path.join(REPO, 'tools', 'mapgen', 'wasm.mjs')).href);
+  const { createEngine } = await import(pathToFileURL(path.join(ROOT, 'scripts', 'engine', 'wasm.mjs')).href);
   const src = fs.readFileSync(path.join(ROOT, 'src', 'game', 'themes.ts'), 'utf8'), byGrass = new Map();
   for (const m of src.matchAll(/export const (\w+): Theme = \{\s*palette: \{\s*grass: (0x[0-9a-f]+)/g)) byGrass.set(parseInt(m[2], 16), m[1].toLowerCase());
   const engine = await createEngine(), out = new Map();

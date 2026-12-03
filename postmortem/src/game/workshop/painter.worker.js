@@ -1,7 +1,7 @@
-// The workshop's painter: runs the real map generator (tools/mapgen/generate.mjs) on a commission and sends back, for
+// The workshop's painter: runs the real map generator (mapgen/, our generator's code as it was at the competition's end) on a commission and sends back, for
 // each attempt, the grid as each stage left it, through generate()'s `trace`, which only reads and changes nothing
 // generated. Plain JavaScript, as the generator is: the messages' types are in `commission.ts`.
-import { GenFail, generate, spawnFields } from '../../../../tools/mapgen/generate.mjs';
+import { GenFail, generate, spawnFields } from './mapgen/generate.mjs';
 
 /** Stages sent even when they change nothing on the grid: they are beats of their own. */
 const KEEP = new Set(['spec', 'mirror', 'evaluate']);

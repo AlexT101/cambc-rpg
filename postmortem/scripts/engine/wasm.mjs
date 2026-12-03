@@ -1,7 +1,15 @@
+// The engine's own map builder, for the scripts that decode .map26a files (extract-maps, extract-workshop, the
+// arena's themes). v3_0_0.wasm is the last ladder engine (cambc 5.0.0's viewer asset v3_0_0-DBS2ESWO.wasm,
+// sha256 a994b10dc50b79e0421cde5a172c309b47bf8707646f8759778554eeb524e046).
 import fs from 'node:fs';
-import { wasmPath, engineImports } from '../replay/engine.mjs';
 
+const emitWarning = process.emitWarning;
+process.emitWarning = (w, ...a) => { if (!/WASI is an experimental/.test(String(w?.message ?? w))) emitWarning.call(process, w, ...a); };
 const { WASI } = await import('node:wasi');
+
+const wasmPath = () => new URL('./v3_0_0.wasm', import.meta.url);
+// Some engine builds import an assertion hook.
+const engineImports = wasi => ({ ...wasi.getImportObject(), deep_wasm: { on_assert_fail_impl: () => { console.error('engine assertion failed'); return 1; } } });
 
 export const SYMMETRIES = ['horizontal', 'vertical', 'rotational'];
 export const CAMP_TYPES = ['wolf', 'elk', 'gem_cluster', 'gold_cluster', 'monolith', 'golem'];
