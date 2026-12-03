@@ -1,6 +1,6 @@
 import { type CSSProperties, Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArenaPanelView } from './arena-ui';
-import { TitleCard, markTitleSeen, titleSeen } from './fx-ui';
+import { ArenaPanelView } from './ui/arena-ui';
+import { TitleCard, markTitleSeen, titleSeen } from './ui/fx-ui';
 import { rng } from './game/noise';
 import { ABILITY_ATLAS, COOLDOWN_STEPS, type AbilityState } from './game/abilities';
 import { Game, type Death } from './game/Game';

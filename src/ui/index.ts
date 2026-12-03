@@ -1,5 +1,5 @@
 import { isWebGLSupported } from 'pixi.js';
-import { ABILITY_ATLAS } from './game/abilities';
+import { ABILITY_ATLAS } from '../game/abilities';
 
 const override = Number(new URLSearchParams(location.search).get('ui'));
 /** Scales the whole DOM UI together; `?ui=1.5` overrides it for checking. CSS reads it as `--ui`. */

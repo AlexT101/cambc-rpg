@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { rng } from './game/noise';
+import { rng } from '../game/noise';
 
 /** The iris: how long it takes to open, and its pixel as a share of the screen's height (the game's art pixel). */
 const IRIS_SECONDS = 0.9, IRIS_PIXEL = 1 / 275;

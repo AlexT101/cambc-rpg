@@ -1,4 +1,4 @@
-// Renders the art we paint in code and audits it against the pixel-art rules (src/game/artaudit.ts), with the
+// Renders the art we paint in code and audits it against the pixel-art rules (scripts/art/audit.ts), with the
 // dev server running: node scripts/art.mjs [OUT] [NAME:PIECE,X,Y,W,H,ZOOM ...] (PIECE as written, e.g. room or
 // room-orphans)
 // Writes OUT/PIECE.png at one texel a pixel (small pieces zoomed 8x too), PIECE-orphans.png marking its orphans,
@@ -15,7 +15,7 @@ page.on('pageerror', e => console.log('[pageerror]', e.message));
 await page.goto(`http://localhost:${process.env.PORT ?? 5173}/?fx=none`);
 await page.waitForFunction(() => window.game?.atlases, null, { timeout: 90000 });
 const pieces = await page.evaluate(async crops => {
-  const { auditArt } = await import('/src/game/artaudit.ts');
+  const { auditArt } = await import('/scripts/art/audit.ts');
   const found = auditArt(window.game.atlases), files = {}, images = {};
   const png = (img, x = 0, y = 0, w = img.width, h = img.height, z = 1) => {
     const c = document.createElement('canvas');

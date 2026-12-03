@@ -35,7 +35,7 @@ The site is a game you explore, not an article. You walk Prism, the champion at 
 - Symmetric shapes painted on one half and mirrored (`Mirror`, `Raster.mirrorX`), or folded for a pattern with a handedness; counts around a ring a multiple of 4 (`ringCount`), so every axis meets a mark the same way.
 - Odd-width props anchor on their middle pixel, even ones between their middle two (`placeX`, `middle`); sprites on whole art pixels.
 - Whole ramp steps for tone, shading rounded separately so a pattern's steps don't jitter; no detail smaller than it can be drawn (merge specks with `despeckle`, drop details from narrow bays).
-- `node scripts/art.mjs [OUT] [NAME:PIECE,X,Y,W,H,ZOOM ...]` (`PORT=N`) renders every painted piece through `artaudit.ts`, with its orphan pixels marked and zoomed crops, and prints the checks: asymmetry, doubled lines and gaps should be 0; orphans few.
+- `node scripts/art.mjs [OUT] [NAME:PIECE,X,Y,W,H,ZOOM ...]` (`PORT=N`) renders every painted piece through `scripts/art/audit.ts`, with its orphan pixels marked and zoomed crops, and prints the checks: asymmetry, doubled lines and gaps should be 0; orphans few.
 
 **Fluid motion.** Shapes may be pixel-stepped; timing may not, as stepped timing reads as lag. Move sprites smoothly, and ease fades and swells rather than counting through a few frames.
 
@@ -106,7 +106,7 @@ npm run og        # with dev running: remakes the link preview, public/og.png
 npm run build     # release build (dev features off) into dist/
 ```
 
-Code paths below are under `src/game/`, except `App.tsx`, `ui.ts`, `arena-ui.tsx`, `fx-ui.tsx`, `dev.ts` and the CSS, which are in `src/`.
+Code paths below are under `src/game/`, except `App.tsx`, `main.tsx`, `cursor.ts`, `dev.ts`, `fatal.ts`, `keys.ts`, `styles.css`, `audio/` and `ui/` (`index.ts`, `arena-ui.tsx`, `fx-ui.tsx`, `fx.css`), which are in `src/`.
 
 | URL option | Effect |
 | --- | --- |
@@ -251,9 +251,9 @@ Each room's file names the files that paint it; its header comment describes it.
 
 **The Combat Arena** (`rooms/arena.ts`; `rooms/pit.ts` paints it; the fights in `arena/`): real fights from our tournament games, replayed on a model of their map for a crowd that bets on them. Entered by a hatch in the east mesa.
 
-- **The book:** Vendetta's first E greets the player; after that E opens the fight card (`arena-ui.tsx`): each side's fighters with their stats and a bet on each side. The fight plays, then the result: bet won or lost, the winner, a one-sentence summary, the stage, opponent and map, and the bets won so far. Walking away mid-fight calls it off and refunds the bet; once the fight has played out, its result stands.
+- **The book:** Vendetta's first E greets the player; after that E opens the fight card (`ui/arena-ui.tsx`): each side's fighters with their stats and a bet on each side. The fight plays, then the result: bet won or lost, the winner, a one-sentence summary, the stage, opponent and map, and the bets won so far. Walking away mid-fight calls it off and refunds the bet; once the fight has played out, its result stands.
 - **Playback** (`arena/bout.ts`): a round every 0.6 s (0.28 s when nothing happens), each fighter's recorded actions in turn, with the champions' own effects; no damage numbers.
-- **Fights:** `arena/moments.json`, extracted from our International qualifiers and Finals replays by `node scripts/arena/build.mjs` (see `arena/MOMENTS.md`). A fight is a run of skirmishes no more than 10 rounds apart (up to 75 rounds, ending before anyone respawns) that ends with one side wiped out. Every fighter starts on the 16×12-tile set and spends 90% of its rounds on it. The deck favors many fighters, kills on both sides and winners pressed hard or outnumbered; stomps, lulls of more than 5 rounds and time off the set count against a fight. Summaries come from `scripts/arena/summary.mjs`, overridden per fight by `scripts/arena/summaries.json`.
+- **Fights:** `arena/moments.json`, extracted from our International qualifiers and Finals replays by `node scripts/arena/build.mjs` (see [MOMENTS.md](MOMENTS.md)). A fight is a run of skirmishes no more than 10 rounds apart (up to 75 rounds, ending before anyone respawns) that ends with one side wiped out. Every fighter starts on the 16×12-tile set and spends 90% of its rounds on it. The deck favors many fighters, kills on both sides and winners pressed hard or outnumbered; stomps, lulls of more than 5 rounds and time off the set count against a fight. Summaries come from `scripts/arena/summary.mjs`, overridden per fight by `scripts/arena/summaries.json`.
 
 **The painter's workshop** (`rooms/workshop.ts`; `rooms/studio*.ts` paint it; the painter in `workshop/`): our map generator painting maps live on an easel.
 
@@ -371,19 +371,19 @@ A boss is a rival team's champions, scripted: its bodies (`Foe`s) are drawn and 
 
 ## Touch devices
 
-Code: `ui.ts` (`TOUCH_ONLY`), `App.tsx` (`AwayScreen`), `Game.ts` (`startShowcase`), `tour.ts`.
+Code: `ui/index.ts` (`TOUCH_ONLY`), `App.tsx` (`AwayScreen`), `Game.ts` (`startShowcase`), `tour.ts`.
 
 Not supported, by decision. A device with only a touch screen (`(hover: none) and (pointer: coarse)`; a tablet with a trackpad plays) gets the islands without fog, paused, the camera panning slowly around the heartland's landmarks, under one panel asking the player to visit on a computer, with a button that shares the link. No HUD, menus or title card.
 
 ## Without WebGL
 
-Code: `ui.ts` (`NO_WEBGL`), `App.tsx` (`NoWebGL`), `main.tsx`.
+Code: `ui/index.ts` (`NO_WEBGL`), `App.tsx` (`NoWebGL`), `main.tsx`.
 
 The game needs WebGL: the fog, the grass's sway, the land sheet, the outdoor runs and the night lift are WebGL shaders and Pixi internals. Where the browser can't give it WebGL (turned off, or a GPU it blocks), Pixi would fall back to WebGPU, which skips those shaders and draws the world without fog or its lights, or to its canvas renderer, which fails to start. So the page checks first, with Pixi's own `isWebGLSupported` (whose result Pixi's init reuses), and shows one panel in the touch screen's style instead, naming WebGL and hardware acceleration. WebGL1 still plays (see [Development notes](#development-notes)).
 
 ## Cursors
 
-Code: `cursor.ts`, `styles.css` (`--cursor-default`, `--cursor-pointer`, `.stage.attack`), `Game.ts` (`updateCursor`); `/docs/cursors.html` on the dev server (`cursors-gallery.ts`) shows each cursor zoomed with its hotspot, at true size over the grounds, and its checks.
+Code: `cursor.ts`, `styles.css` (`--cursor-default`, `--cursor-pointer`, `.stage.attack`), `Game.ts` (`updateCursor`); `/scripts/cursors/` on the dev server (`scripts/cursors/gallery.ts`) shows each cursor zoomed with its hotspot, at true size over the grounds, and its checks.
 
 Three pixel cursors in the UI's gold: a dart everywhere, a hand over buttons, and a sword over a monster or a boss body that a left click would attack (the camp `targetAt` picks, so in range and in sight; not over gem or gold clusters, nor while play is held or in an arcade game without combat). `?cursor=none` keeps the system's.
 
@@ -393,7 +393,7 @@ Three pixel cursors in the UI's gold: a dart everywhere, a hand over buttons, an
 
 ## HUD
 
-Code: `ui.ts`, `App.tsx`, `styles.css`. All DOM UI scales through `--px` (`UI_SCALE`, or `?ui=`); ability icons snap to whole 16 px cells, and the ability bar and champion menu shrink to fit the window. The title card shows on a visitor's first visit only (`localStorage` remembers it was opened) and never under automation; `?fx=all,title` forces it, `?fx=-title` drops it.
+Code: `ui/index.ts`, `App.tsx`, `styles.css`. All DOM UI scales through `--px` (`UI_SCALE`, or `?ui=`); ability icons snap to whole 16 px cells, and the ability bar and champion menu shrink to fit the window. The title card shows on a visitor's first visit only (`localStorage` remembers it was opened) and never under automation; `?fx=all,title` forces it, `?fx=-title` drops it.
 
 - **Ability bar** (`Abilities`, `Game.updateAbilityBar`): shown outdoors and in a boss's room; hidden in the other rooms, and on the start islet until the player first walks out past Tavi. Only the bar and the purse over it hide: the abilities still cast. The purse also hides in an arcade minigame, which keeps its own count (the Deep Mine's gems) or none.
 - **Minigames** (`minigame/hud.ts`, `hud.css`): the arcade games' strip, banner and overlays are in this HUD's style: its panel and gold, never a yellow of their own.
@@ -422,7 +422,7 @@ It stops the world (`Game.halt`, the ticker stopped) under the menu's backdrop, 
 
 ## Effects
 
-Code: `fx/`, `fx-ui.tsx`, `fx.css`. Each effect is its own module and `?fx=` flag. A plain URL runs them all (the title card only once per browser); `?fx=none` turns all off, `?fx=-grade` drops one, `?fx=glow,impact` picks some, `?fx=all,title` shows the title card even if it has been seen.
+Code: `fx/`, `ui/fx-ui.tsx`, `ui/fx.css`. Each effect is its own module and `?fx=` flag. A plain URL runs them all (the title card only once per browser); `?fx=none` turns all off, `?fx=-grade` drops one, `?fx=glow,impact` picks some, `?fx=all,title` shows the title card even if it has been seen.
 
 | Flag | Effect |
 | --- | --- |

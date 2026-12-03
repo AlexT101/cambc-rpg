@@ -1,11 +1,11 @@
-// The Tactics Table's difficulty dial: `node scripts/tactics-sweep.ts [level | puzzle.json] '{"0":[200,250,300]}'`
+// The Tactics Table's difficulty dial: `node scripts/minigames/tactics-sweep.ts [level | puzzle.json] '{"0":[200,250,300]}'`
 // re-solves a puzzle with each combination of health values, given by unit index (as listed in the puzzle, from 0),
 // and prints for each whether it can be won, its winning first moves and first two turns, and how the obvious lines
 // fare. Lowering our health until it's only just winnable is the usual way to tune a level.
 import { readFileSync } from 'node:fs';
 import { analyze } from './tactics-solve.ts';
-import { PUZZLES } from '../src/game/tactics/puzzle.ts';
-import type { Puzzle } from '../src/game/tactics/rules.ts';
+import { PUZZLES } from '../../src/game/tactics/puzzle.ts';
+import type { Puzzle } from '../../src/game/tactics/rules.ts';
 
 const arg = process.argv[2];
 const base: Puzzle = /^\d+$/.test(arg) ? PUZZLES[+arg] : JSON.parse(readFileSync(arg, 'utf8'));

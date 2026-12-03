@@ -1,7 +1,7 @@
 import type { Puzzle } from './rules';
 
 /**
- * The Tactics Table's puzzles, one a level, each checked with `node scripts/tactics-solve.ts [level]`. Rows from the
+ * The Tactics Table's puzzles, one a level, each checked with `node scripts/minigames/tactics-solve.ts [level]`. Rows from the
  * top: `.` floor, `#` wall, `O` hole. Ours are team 0; within a team, champions act in the order listed.
  */
 export const PUZZLES: Puzzle[] = [

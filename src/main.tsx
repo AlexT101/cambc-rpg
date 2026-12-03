@@ -11,7 +11,7 @@ import '@fontsource/silkscreen/400.css';
 import '@fontsource/cormorant-garamond/500.css';
 import '@fontsource/cormorant-garamond/600.css';
 import './styles.css';
-import './fx.css';
+import './ui/fx.css';
 
 installCursor();
 // The sound audition panel, in dev only, and only while some event is unsettled.

@@ -1,6 +1,6 @@
 /**
  * The Tactics Table's rules: a pure engine (no Pixi, no imports) for a tabletop skirmish under the game's own rules
- * (`cambc-rules.yaml`), with a deterministic enemy AI. `scripts/tactics-solve.ts` runs it in Node to check a puzzle.
+ * (`cambc-rules.yaml`), with a deterministic enemy AI. `scripts/minigames/tactics-solve.ts` runs it in Node to check a puzzle.
  *
  * - Chebyshev distance; a walk is one king step. Melee walks and attacks independently; for ranged, a walk or a basic
  *   attack spends both. Melee range 1, ranged 3, abilities 4.

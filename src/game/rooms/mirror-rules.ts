@@ -1,5 +1,5 @@
 /**
- * The Mirror Hall's rules, pure, for the room and its solver (`scripts/mirror-solve.ts`) alike. A level is rows of:
+ * The Mirror Hall's rules, pure, for the room and its solver (`scripts/minigames/mirror-solve.ts`) alike. A level is rows of:
  * `#` wall, `.` floor, `O` hole, `a`/`b` where Cassi/Issac start, `A`/`B` their pads. Cassi steps (dx, dy) and Issac
  * (-dx, dy) at once; walls stop each body on its own (a blocked diagonal slides along the wall, as outdoors, trying
  * across first); two bodies that would share a tile or swap both stay; a body on a hole kills both.

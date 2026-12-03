@@ -21,7 +21,7 @@ const rel = p => path.relative(ROOT, p).replaceAll('\\', '/');
 // ---------------------------------------------------------------- source scan
 
 /** Files whose strings are never shown to a player. */
-const SKIP_FILES = new Set(['src/dev.ts', 'src/main.tsx', 'src/game/artaudit.ts']);
+const SKIP_FILES = new Set(['src/dev.ts', 'src/main.tsx']);
 /** Object keys whose string values are names in code, not words on screen. */
 const SKIP_KEYS = new Set(['className', 'fontFamily', 'src', 'sprite', 'id', 'kind', 'type', 'key', 'family', 'splash', 'theme', 'source',
   'coat', 'blendMode', 'scaleMode', 'channel', 'format', 'lang', 'door', 'level', 'cursor', 'mode', 'role', 'href', 'target', 'rel',
@@ -422,7 +422,7 @@ function render(d, scans) {
     for (const r of u.results.filter(r => r.won)) {
       say(`- **${keep(r.winner)}** · ${keep(r.meta)}`, `  > ${keep(r.summary)}`);
     }
-    say(SLOT(['src/game/rooms/arena.ts', 'src/arena-ui.tsx', 'src/game/arena/bout.ts', 'src/game/arena/stage.ts'], 'Other Combat Arena text'));
+    say(SLOT(['src/game/rooms/arena.ts', 'src/ui/arena-ui.tsx', 'src/game/arena/bout.ts', 'src/game/arena/stage.ts'], 'Other Combat Arena text'));
   }
 
   // ------------------------------------------------ bosses

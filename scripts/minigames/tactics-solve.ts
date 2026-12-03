@@ -1,9 +1,9 @@
-// The Tactics Table's solver: `node scripts/tactics-solve.ts [level | puzzle.json]` checks a level's puzzle (from 0;
+// The Tactics Table's solver: `node scripts/minigames/tactics-solve.ts [level | puzzle.json]` checks a level's puzzle (from 0;
 // the first by default) or one in a file: whether it can be won, in how few rounds, how many first moves and first rounds win, one winning line, and
 // how the natural lines (hit the nearest, hit the weakest, play our side with the enemy's AI) fare.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { actor, aiTurn, dist, endTurn, key, makeBoard, runEnemies, spec, start, turns, worth, SPECS, ABILITY_RANGE, type Action, type Board, type Puzzle, type State } from '../src/game/tactics/rules.ts';
-import { PUZZLES } from '../src/game/tactics/puzzle.ts';
+import { actor, aiTurn, dist, endTurn, key, makeBoard, runEnemies, spec, start, turns, worth, SPECS, ABILITY_RANGE, type Action, type Board, type Puzzle, type State } from '../../src/game/tactics/rules.ts';
+import { PUZZLES } from '../../src/game/tactics/puzzle.ts';
 
 const arg = process.argv[2];
 const P: Puzzle = arg === undefined ? PUZZLES[0] : /^\d+$/.test(arg) ? PUZZLES[+arg] : JSON.parse(readFileSync(arg, 'utf8'));
@@ -68,7 +68,7 @@ function solver(b: Board) {
   return win;
 }
 
-const name = (b: Board, s: State, i: number) => SPECS[s.units[i].k].name;
+const name = (_b: Board, s: State, i: number) => SPECS[s.units[i].k].name;
 function describe(b: Board, s: State, acts: Action[]): string {
   const me = actor(b, s);
   if (!acts.length) return `${name(b, s, me)}: pass`;
@@ -106,7 +106,7 @@ const hitting = (b: Board, pick: (s: State, me: number) => number) => (s: State)
   }
   return best!;
 };
-const foes = (s: State) => s.units.map((u, i) => i).filter(i => s.units[i].team === 1 && !s.units[i].dead);
+const foes = (s: State) => s.units.map((_, i) => i).filter(i => s.units[i].team === 1 && !s.units[i].dead);
 const nearest = (s: State, me: number) => foes(s).sort((a, c) => dist(s.units[me], s.units[a]) - dist(s.units[me], s.units[c]) || s.units[a].hp - s.units[c].hp)[0];
 const weakest = (s: State, me: number) => foes(s).sort((a, c) => s.units[a].hp + s.units[a].sh - s.units[c].hp - s.units[c].sh || dist(s.units[me], s.units[a]) - dist(s.units[me], s.units[c]))[0];
 void ABILITY_RANGE;

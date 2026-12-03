@@ -1,5 +1,5 @@
 /**
- * The Mirror Hall's levels (`mirror-rules.ts` reads them), each checked with `scripts/mirror-solve.ts`: rows of `#`
+ * The Mirror Hall's levels (`mirror-rules.ts` reads them), each checked with `scripts/minigames/mirror-solve.ts`: rows of `#`
  * wall, `.` floor, `O` hole, `a`/`b` where Cassi/Issac start and `A`/`B` their pads. The room is as large as the
  * largest level; all are 14 by 10 now. Levels 2 to 5 were drawn for an idea each; holes ring levels 3 and 4, so their
  * outer walls are out of reach and only the pillars inside can stop a body.

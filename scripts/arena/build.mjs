@@ -1,4 +1,4 @@
-// Finds the fight pit's moments in our tournament replays and writes src/game/arena/moments.json and MOMENTS.md.
+// Finds the fight pit's moments in our tournament replays and writes src/game/arena/moments.json and docs/MOMENTS.md.
 //   node scripts/arena/build.mjs [--replays DIR] [--count N] [--min-score S] [--list]
 // --replays: the replays (default references/replays/; lib.mjs's replaysDir says what it holds).
 // --list: print every candidate with its score instead of writing.
@@ -7,7 +7,7 @@
 // f6f5e91` to run them again.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ourGames, loadGame, stateAt, itemsOf, campTracker, themes, cheb, OUT_DIR } from './lib.mjs';
+import { ourGames, loadGame, stateAt, itemsOf, campTracker, themes, cheb, OUT_DIR, ROOT } from './lib.mjs';
 import { blows, cluster, fights, judge, windowFor, MIN_SHOWN } from './fights.mjs';
 import { summarise } from './summary.mjs';
 
@@ -347,7 +347,7 @@ chosen.sort((a, b) => order(a).localeCompare(order(b)));
 fs.mkdirSync(OUT_DIR, { recursive: true });
 const moments = chosen.map(c => c.m);
 fs.writeFileSync(path.join(OUT_DIR, 'moments.json'), JSON.stringify(moments) + '\n');
-fs.writeFileSync(path.join(OUT_DIR, 'MOMENTS.md'), markdown(chosen, found));
+fs.writeFileSync(path.join(ROOT, 'docs', 'MOMENTS.md'), markdown(chosen, found));
 const red = moments.filter(m => m.winner === 'red').length;
 console.log(`${found} fights, ${cands.length} clear-cut and fitting, ${moments.length} kept (${moments.length - red} blue, ${red} red)${failed.length ? `; failed: ${failed.join(', ')}` : ''}`);
 

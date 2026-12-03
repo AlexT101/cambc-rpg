@@ -1,11 +1,11 @@
-// The Mirror Hall's solver. `node scripts/mirror-solve.ts [N]` checks the room's levels (or level N, from 1): fewest
+// The Mirror Hall's solver. `node scripts/minigames/mirror-solve.ts [N]` checks the room's levels (or level N, from 1): fewest
 // steps, the keys for them and the wall-bumps along them, fewest wall-bumps over any win, how many fewest-step wins
-// there are, and what a careless walk does. `node scripts/mirror-solve.ts file PATH` checks a layout in a text file
-// (rows as in `mirror-level.ts`), for designing one. `node scripts/mirror-solve.ts climb N SEED [LEVEL]` climbs from a
+// there are, and what a careless walk does. `node scripts/minigames/mirror-solve.ts file PATH` checks a layout in a text file
+// (rows as in `mirror-level.ts`), for designing one. `node scripts/minigames/mirror-solve.ts climb N SEED [LEVEL]` climbs from a
 // level, a tile at a time, toward the shape the score below asks for.
 import { readFileSync } from 'node:fs';
-import { DIRS, isHole, mirrorStep, offset, parseLevel, solid, solve, won, type MirrorLevel, type Pt } from '../src/game/rooms/mirror-rules.ts';
-import { MIRROR_LEVELS } from '../src/game/rooms/mirror-level.ts';
+import { DIRS, isHole, mirrorStep, offset, parseLevel, solid, solve, won, type MirrorLevel, type Pt } from '../../src/game/rooms/mirror-rules.ts';
+import { MIRROR_LEVELS } from '../../src/game/rooms/mirror-level.ts';
 
 type Move = [number, number];
 const keys = ([dx, dy]: Move) => [dy < 0 ? 'w' : dy > 0 ? 's' : '', dx < 0 ? 'a' : dx > 0 ? 'd' : ''].filter(Boolean).join('+');

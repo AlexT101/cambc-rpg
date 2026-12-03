@@ -5,7 +5,7 @@
 // this fails when the code no longer matches the record at the same version. The key doesn't see all of an island's
 // land either (the coast is smoothed over tiles past its rectangle, and `World.islandAt` weighs every island's area),
 // so each bake's board and cut are recorded too, by key, and checked the same way. It also fails on an island with no
-// bake, a bake no island has (stale, to delete) and an image named in src/ that isn't a current bake.
+// bake, a bake no island has (stale, to delete) and an image named in src/ or scripts/cursors/ (the cursor gallery) that isn't a current bake.
 // Usage: node scripts/bakecheck.mjs            check (no browser or dev server needed; a few seconds)
 //        node scripts/bakecheck.mjs --record   record the drawing code as it is, for a change that draws nothing new
 import crypto from 'node:crypto';
@@ -126,7 +126,7 @@ async function check() {
   for (const { name, key } of keys) if (!files.has(`ground-${key}.webp`)) problems.push(`island ${name} has no bake (ground-${key}.webp): run npm run bake`);
   for (const f of files) if (!current.has(f)) problems.push(`public/baked/${f} is no island's: delete it`);
   const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
-  for (const file of [...walk(path.join(ROOT, 'src')), path.join(ROOT, 'index.html')].filter(f => /\.(ts|tsx|css|html)$/.test(f))) {
+  for (const file of [...walk(path.join(ROOT, 'src')), ...walk(path.join(ROOT, 'scripts', 'cursors')), path.join(ROOT, 'index.html')].filter(f => /\.(ts|tsx|css|html)$/.test(f))) {
     for (const [name] of fs.readFileSync(file, 'utf8').matchAll(/ground-[0-9a-f]{8}\.webp/g))
       if (!current.has(name)) problems.push(`${path.relative(ROOT, file).replace(/\\/g, '/')} names ${name}, which is ${files.has(name) ? 'stale' : 'missing'}: name a current bake`);
   }

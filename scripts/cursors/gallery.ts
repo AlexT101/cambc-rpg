@@ -1,6 +1,6 @@
-// The cursor gallery (/docs/cursors.html, dev server only): each cursor zoomed with its pixel grid and hotspot, at true
+// The cursor gallery (/scripts/cursors/, dev server only): each cursor zoomed with its pixel grid and hotspot, at true
 // size over the game's grounds and panels, and its checks; the page uses the cursors, so hovering tries them.
-import { CURSORS, audit, deviceScale, installCursor, onRatio, paint, spriteSize, type Look } from './cursor';
+import { CURSORS, audit, deviceScale, installCursor, onRatio, paint, spriteSize, type Look } from '../../src/cursor';
 
 installCursor();
 

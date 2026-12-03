@@ -1,6 +1,6 @@
 // Replays the Tactics Table solver's lines on the board, clicking it and its HUD as a player would, with the dev
 // server running:
-//   LINE=.tmp/line.json node scripts/tactics-solve.ts [level] && PORT=5185 node scripts/tactics-replay.mjs .tmp/line.json [level]
+//   LINE=.tmp/line.json node scripts/minigames/tactics-solve.ts [level] && PORT=5185 node scripts/minigames/tactics-replay.mjs .tmp/line.json [level]
 // Prints each of our turns' health and each line's result; screenshots go to .shots/replay-<line>*.png.
 import { chromium } from 'playwright-core';
 import { readFileSync } from 'node:fs';

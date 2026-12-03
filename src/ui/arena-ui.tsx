@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ABILITY_ATLAS, ROW } from './game/abilities';
-import { championSprite } from './game/arena/bout';
-import type { ArenaPanel, Fighter, Moment, PanelArt, Side, Tally } from './game/arena/types';
-import { UI_SCALE } from './ui';
-import { keyOf } from './keys';
-import { sheetUrl } from './visualiser';
+import { ABILITY_ATLAS, ROW } from '../game/abilities';
+import { championSprite } from '../game/arena/bout';
+import type { ArenaPanel, Fighter, Moment, PanelArt, Side, Tally } from '../game/arena/types';
+import { UI_SCALE } from './index';
+import { keyOf } from '../keys';
+import { sheetUrl } from '../visualiser';
 
 /**
  * The fight pit's panels over the game: the fight card (each side's fighters beside the pit, a bet under each), the

@@ -14,7 +14,7 @@
  * window's edge, so sprites are at most 13 art pixels a side (13 x 3 device pixels is 31.2 CSS pixels at 125%).
  *
  * CSS reads `--cursor-default`, `--cursor-pointer` and `--cursor-attack` (on `.stage.attack`, set by Game.ts).
- * `?cursor=none` keeps the system's cursors; `/docs/cursors.html` (dev server) shows the sprites zoomed and checked.
+ * `?cursor=none` keeps the system's cursors; `/scripts/cursors/` (dev server) shows the sprites zoomed and checked.
  */
 
 export interface Sprite {

@@ -1,56 +1,56 @@
-import type { Atlases } from './atlas';
-import { channelPixels } from './combat/visuals';
-import { asymmetry, doubles, orphans, pieces, Raster } from './pixelart';
-import { BLUE, BRONZE, MARBLE, NATURAL, paintAmphitheatre, rings, TERRA } from './rooms/amphitheatre';
-import { BUILDING, BUILDING_STYLE, ROOM, ROOM_STYLE } from './rooms/coliseum';
+import type { Atlases } from '../../src/game/atlas';
+import { channelPixels } from '../../src/game/combat/visuals';
+import { asymmetry, doubles, orphans, pieces, Raster } from '../../src/game/pixelart';
+import { BLUE, BRONZE, MARBLE, NATURAL, paintAmphitheatre, rings, TERRA } from '../../src/game/rooms/amphitheatre';
+import { BUILDING, BUILDING_STYLE, ROOM, ROOM_STYLE } from '../../src/game/rooms/coliseum';
 import {
   bench, cloche, column, cushion, desk, FACADE, frame, hourglassFrames, manual, P as GALLERY_P, weaponTrophy, paintFacade, paintGallery, planter, plinth, rope,
   stanchion, W as GALLERY_W,
-} from './rooms/gallery';
-import { cavePlan, paintCave, paintMouth, rubble, stalagmite } from './rooms/cavern';
-import { catStatue, fishStatue } from './rooms/mementos';
-import { banner, brazier, canopy, flameFrames, pennantFrames, statue, tablet, torch } from './rooms/props';
-import { OTHER_LINES, signpost } from './rooms/signpost';
-import { tome } from './rooms/tome';
-import { brainFrames, gearFrames as vatGearFrames, paintVat } from './rooms/brainvat';
-import { barrel as pitBarrel, CONCRETE, crate as pitCrate, etchedArrow, hatchArt, lantern, paintPit, slateBoard, spotHousing } from './rooms/pit';
-import { paintChamber, P as WAR_P, W as WAR_W } from './rooms/chamber';
-import { guideLabel, KEEP, paintKeep, pieceArt, plate, scrollEnd, sign, tag } from './rooms/warroom';
+} from '../../src/game/rooms/gallery';
+import { cavePlan, paintCave, paintMouth, rubble, stalagmite } from '../../src/game/rooms/cavern';
+import { catStatue, fishStatue } from '../../src/game/rooms/mementos';
+import { banner, brazier, canopy, flameFrames, pennantFrames, statue, tablet, torch } from '../../src/game/rooms/props';
+import { OTHER_LINES, signpost } from '../../src/game/rooms/signpost';
+import { tome } from '../../src/game/rooms/tome';
+import { brainFrames, gearFrames as vatGearFrames, paintVat } from '../../src/game/rooms/brainvat';
+import { barrel as pitBarrel, CONCRETE, crate as pitCrate, etchedArrow, hatchArt, lantern, paintPit, slateBoard, spotHousing } from '../../src/game/rooms/pit';
+import { paintChamber, P as WAR_P, W as WAR_W } from '../../src/game/rooms/chamber';
+import { guideLabel, KEEP, paintKeep, pieceArt, plate, scrollEnd, sign, tag } from '../../src/game/rooms/warroom';
 import {
   barrel, books, bottle, carboy, conicalFlask, consoleLamp, crate, cylinder, dialNeedles, fireGrate, GEM, gearFrames, gasCylinder, governorFrames,
   GREEN, hangingLamp, IRON, lampBulb, LEVER, leverFrames, machine, MACHINE, needleFrames, orbLit, retort, roundFlask, specimenJar, teslaCoil, testTubes, AMBER, VIOLET,
-} from './rooms/apparatus';
-import { GOLD } from './rooms/amphitheatre';
-import { CW as LAB_W, paintLab } from './rooms/laboratory';
-import { paintHouse } from './rooms/labhouse';
-import { icon } from './table/icons';
-import { TEAMS } from './hall/teams';
-import { bannerCloth, bannerRod, crossRod, SILVER, standardCloth } from './rooms/banners';
-import { plinth as hallPlinth, standingBrazier, torchere } from './rooms/hall';
-import { AX as HALL_AX, paintHall } from './rooms/hallart';
-import { markerArt } from './marker';
+} from '../../src/game/rooms/apparatus';
+import { GOLD } from '../../src/game/rooms/amphitheatre';
+import { CW as LAB_W, paintLab } from '../../src/game/rooms/laboratory';
+import { paintHouse } from '../../src/game/rooms/labhouse';
+import { icon } from '../../src/game/table/icons';
+import { TEAMS } from '../../src/game/hall/teams';
+import { bannerCloth, bannerRod, crossRod, SILVER, standardCloth } from '../../src/game/rooms/banners';
+import { plinth as hallPlinth, standingBrazier, torchere } from '../../src/game/rooms/hall';
+import { AX as HALL_AX, paintHall } from '../../src/game/rooms/hallart';
+import { markerArt } from '../../src/game/marker';
 import {
   canvasBack, chartSheet, easelBack, easelClamp, easelLedge, giltFrame, hearthFire, lectern, paintStudio, plaque as studioPlaque,
   rosette,
-} from './rooms/studio';
-import { paintStudioHouse } from './rooms/studiohouse';
+} from '../../src/game/rooms/studio';
+import { paintStudioHouse } from '../../src/game/rooms/studiohouse';
 import {
   armchair, brushJar, candle, canvasFront, cat, curtains, fern, hungPlant, logBasket, monstera, plantStand, readingLamp, sideTable,
   snakePlant, spiderPlant, succulent, taboret, worktable,
-} from './rooms/studio-props';
-import { bound, COATS } from './strays-art';
-import { Board } from './workshop/board';
-import { paintGarage } from './rooms/garage';
-import { heads as garageHeads } from './rooms/garage-heads';
-import { paintGarageHouse } from './rooms/garagehouse';
-import { paintHall as paintArcadeHall } from './rooms/arcade-art';
-import * as A from './rooms/arcade-props';
-import { UPRIGHTS } from './rooms/arcade-layout';
-import { paintArcadeHouse } from './rooms/arcadehouse';
-import { CORE, paintCore } from './rooms/core';
-import * as G from './rooms/garage-props';
-import { generateWorld } from './world';
-import { paintPond, pondPieces } from './rooms/pond-art';
+} from '../../src/game/rooms/studio-props';
+import { bound, COATS } from '../../src/game/strays-art';
+import { Board } from '../../src/game/workshop/board';
+import { paintGarage } from '../../src/game/rooms/garage';
+import { heads as garageHeads } from '../../src/game/rooms/garage-heads';
+import { paintGarageHouse } from '../../src/game/rooms/garagehouse';
+import { paintHall as paintArcadeHall } from '../../src/game/rooms/arcade-art';
+import * as A from '../../src/game/rooms/arcade-props';
+import { UPRIGHTS } from '../../src/game/rooms/arcade-layout';
+import { paintArcadeHouse } from '../../src/game/rooms/arcadehouse';
+import { CORE, paintCore } from '../../src/game/rooms/core';
+import * as G from '../../src/game/rooms/garage-props';
+import { generateWorld } from '../../src/game/world';
+import { paintPond, pondPieces } from '../../src/game/rooms/pond-art';
 
 /**
  * The art we paint in code, rendered and checked against the rules in `pixelart.ts`: `scripts/art.mjs` runs it in

@@ -1,21 +1,21 @@
-// The Tactics Table's layout search: `node scripts/tactics-gen.ts spec.json [tries] [seed]` places a spec's champions
+// The Tactics Table's layout search: `node scripts/minigames/tactics-gen.ts spec.json [tries] [seed]` places a spec's champions
 // at random (a board from its list, each champion on a free tile in its allowed rows, a health from its list), runs
-// the solver on each layout (`scripts/tactics-solve.ts`) and keeps those that can be won while the obvious lines
+// the solver on each layout (`scripts/minigames/tactics-solve.ts`) and keeps those that can be won while the obvious lines
 // (hit the nearest, hit the weakest, rush Cassi, our side as the AI) all lose. Each kept layout is printed with its
 // numbers and written as a puzzle file to OUT (`.tmp/gen` by default), ready for the solver, the sweep and the replay;
 // at the end, the kept ones hardest first (fewest winning first moves) and a tally of what was rejected.
 //
-// A spec (see scripts/tactics-gen.example.json):
+// A spec (see scripts/minigames/tactics-gen.example.json):
 //   { "name": "The Cleave", "rounds": 3, "first": 0,          // first: 0 we start, 1 they do
 //     "boards": [["#.....#", ".......", "OO...OO", ".......", "......."], ...],   // . floor, # wall, O hole
 //     "units": [{ "k": "varg", "team": 0, "hp": [250, 400], "rows": [3, 4] }, ...] }   // in acting order per team
 //
 // Then pick one by hand for a clear idea (read its winning line with the solver), tune its health with
-// `scripts/tactics-sweep.ts`, and copy it into `src/game/tactics/puzzle.ts`. Most specs reject most layouts:
+// `scripts/minigames/tactics-sweep.ts`, and copy it into `src/game/tactics/puzzle.ts`. Most specs reject most layouts:
 // a few hundred tries, a few seconds to minutes, is the usual run; a big side (3v3) is slower per try.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { analyze } from './tactics-solve.ts';
-import type { Kind, Puzzle } from '../src/game/tactics/rules.ts';
+import type { Kind, Puzzle } from '../../src/game/tactics/rules.ts';
 
 interface Spec { name: string; rounds: number; first?: 0 | 1; boards: string[][]; units: { k: Kind; team: 0 | 1; hp: number[]; rows: number[] }[] }
 const spec: Spec = JSON.parse(readFileSync(process.argv[2], 'utf8'));
