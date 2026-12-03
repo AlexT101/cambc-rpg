@@ -1,7 +1,8 @@
 // First, so its listeners are the window's first: once play fails, they keep input from everything but the error screen.
 import { fatal, onFatal } from './fatal';
 import { createRoot } from 'react-dom/client';
-import App, { ErrorScreen, NoWebGL } from './App';
+import App from './App';
+import { ErrorScreen, NoWebGL } from './ui/screens';
 import { installCursor } from './ui/cursor';
 import { NO_WEBGL } from './ui';
 // The UI's fonts, served from the site rather than Google's: only the weights the UI uses, each split by script so a

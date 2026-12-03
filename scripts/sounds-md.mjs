@@ -122,7 +122,7 @@ const GROUPS = [
     'ward-launch': ['the ward sent off to its post'],
   }],
   ['Dialogue', {
-    'talk-open-champ': ['a dialogue opened with a character (Tavi, Willow, Stellar, Ryth, Vendetta: `SPEAKERS` in App.tsx)'],
+    'talk-open-champ': ['a dialogue opened with a character (Tavi, Willow, Stellar, Ryth, Vendetta: `SPEAKERS` in ui/dialogue.tsx)'],
     'talk-open': ['a dialogue opened with anything else (a sign, plaque, statue, the trophy)'],
     talk: ['each later page of a dialogue', 'off: only the opening sounds'],
   }],

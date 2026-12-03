@@ -1,5 +1,5 @@
 /**
- * The error screen (`ErrorScreen` in App.tsx, mounted by main.tsx in a root of its own), only for an error play can't
+ * The error screen (`ErrorScreen` in ui/screens.tsx, mounted by main.tsx in a root of its own), only for an error play can't
  * go on from. There are four:
  *
  * - Start-up failed (`Game.start` rejected): the world never loads.

@@ -168,7 +168,7 @@ Grouped as the game uses them; `node scripts/sounds-md.mjs` writes these tables.
 
 | Event | Where it plays | Pick | Pick's source | Licence | Notes | Others |
 |---|---|---|---|---|---|---|
-| `talk-open-champ` | a dialogue opened with a character (Tavi, Willow, Stellar, Ryth, Vendetta: `SPEAKERS` in App.tsx) | balafon | Scoba Sounds - Scoba Ui Essentials: BALAFON - NOTIF OCT UP.wav | Sonniss GDC 2020 |  | 20 |
+| `talk-open-champ` | a dialogue opened with a character (Tavi, Willow, Stellar, Ryth, Vendetta: `SPEAKERS` in ui/dialogue.tsx) | balafon | Scoba Sounds - Scoba Ui Essentials: BALAFON - NOTIF OCT UP.wav | Sonniss GDC 2020 |  | 20 |
 | `talk-open` | a dialogue opened with anything else (a sign, plaque, statue, the trophy) | pop | OpenGameArt 3-pop-sounds: pop1.ogg; OpenGameArt 3-pop-sounds: pop2.ogg; OpenGameArt 3-pop-sounds: pop3.ogg | CC0 (OpenGameArt) |  | 20 |
 | `talk` | each later page of a dialogue | off | — | — | off: only the opening sounds | 21 |
 

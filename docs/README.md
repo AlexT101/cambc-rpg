@@ -106,7 +106,7 @@ npm run og        # with dev running: remakes the link preview, public/og.png
 npm run build     # release build (dev features off) into dist/
 ```
 
-Code paths below are under `src/game/`, except `App.tsx`, `main.tsx`, `dev.ts`, `fatal.ts`, `keys.ts`, `audio/` and `ui/` (`index.ts`, `styles.css`, `cursor.ts`, `arena-ui.tsx`, `fx-ui.tsx`, `fx.css`, `minigame-hud.ts` and `.css`, `tactics-hud.ts` and `.css`), which are in `src/`.
+Code paths below are under `src/game/`, except `App.tsx`, `main.tsx`, `dev.ts`, `fatal.ts`, `keys.ts`, `audio/` and `ui/` (`index.ts`, `styles.css`, `cursor.ts`, `hud.tsx`, `menus.tsx`, `pause.tsx`, `dialogue.tsx`, `screens.tsx`, `arena-ui.tsx`, `fx-ui.tsx`, `fx.css`, `minigame-hud.ts` and `.css`, `tactics-hud.ts` and `.css`), which are in `src/`.
 
 | URL option | Effect |
 | --- | --- |
@@ -298,7 +298,7 @@ At the war room's table: click a tray piece to take it, then click or drag on th
 
 ## Teleport
 
-Code: `teleport.ts`, `Game.ts` (`teleport`, `destination`, `updateBeaming`), `App.tsx` (`TeleportMenu`).
+Code: `teleport.ts`, `Game.ts` (`teleport`, `destination`, `updateBeaming`), `ui/menus.tsx` (`TeleportMenu`).
 
 T opens a list of places under two headings: Explore (Spawn, Museum, War Room, Laboratory, Combat Arena, Workshop, Garage, Arcade) and Boss Fights (Mite, Intercontinental Fish, BattleCats). W/S or the arrows move; E, Enter, Space or a click goes; T, Escape or a click outside closes. It opens from any level, but not over dialogue, a reveal or the death screen, or while changing level.
 
@@ -371,13 +371,13 @@ A boss is a rival team's champions, scripted: its bodies (`Foe`s) are drawn and 
 
 ## Touch devices
 
-Code: `ui/index.ts` (`TOUCH_ONLY`), `App.tsx` (`AwayScreen`), `Game.ts` (`startShowcase`), `tour.ts`.
+Code: `ui/index.ts` (`TOUCH_ONLY`), `ui/screens.tsx` (`AwayScreen`), `Game.ts` (`startShowcase`), `tour.ts`.
 
 Not supported, by decision. A device with only a touch screen (`(hover: none) and (pointer: coarse)`; a tablet with a trackpad plays) gets the islands without fog, paused, the camera panning slowly around the heartland's landmarks, under one panel asking the player to visit on a computer, with a button that shares the link. No HUD, menus or title card.
 
 ## Without WebGL
 
-Code: `ui/index.ts` (`NO_WEBGL`), `App.tsx` (`NoWebGL`), `main.tsx`.
+Code: `ui/index.ts` (`NO_WEBGL`), `ui/screens.tsx` (`NoWebGL`), `main.tsx`.
 
 The game needs WebGL: the fog, the grass's sway, the land sheet, the outdoor runs and the night lift are WebGL shaders and Pixi internals. Where the browser can't give it WebGL (turned off, or a GPU it blocks), Pixi would fall back to WebGPU, which skips those shaders and draws the world without fog or its lights, or to its canvas renderer, which fails to start. So the page checks first, with Pixi's own `isWebGLSupported` (whose result Pixi's init reuses), and shows one panel in the touch screen's style instead, naming WebGL and hardware acceleration. WebGL1 still plays (see [Development notes](#development-notes)).
 
@@ -393,7 +393,7 @@ Three pixel cursors in the UI's gold: a dart everywhere, a hand over buttons, an
 
 ## HUD
 
-Code: `ui/index.ts`, `App.tsx`, `ui/styles.css`. All DOM UI scales through `--px` (`UI_SCALE`, or `?ui=`); ability icons snap to whole 16 px cells, and the ability bar and champion menu shrink to fit the window. The title card shows on a visitor's first visit only (`localStorage` remembers it was opened) and never under automation; `?fx=all,title` forces it, `?fx=-title` drops it.
+Code: `ui/index.ts`, `App.tsx` (what the game reports, and the C, T and Escape keys), `ui/hud.tsx`, `ui/menus.tsx`, `ui/pause.tsx`, `ui/dialogue.tsx`, `ui/styles.css`. All DOM UI scales through `--px` (`UI_SCALE`, or `?ui=`); ability icons snap to whole 16 px cells, and the ability bar and champion menu shrink to fit the window. The title card shows on a visitor's first visit only (`localStorage` remembers it was opened) and never under automation; `?fx=all,title` forces it, `?fx=-title` drops it.
 
 - **Ability bar** (`Abilities`, `Game.updateAbilityBar`): shown outdoors and in a boss's room; hidden in the other rooms, and on the start islet until the player first walks out past Tavi. Only the bar and the purse over it hide: the abilities still cast. The purse also hides in an arcade minigame, which keeps its own count (the Deep Mine's gems) or none.
 - **Minigames** (`ui/minigame-hud.ts`, `minigame-hud.css`): the arcade games' strip, banner and overlays are in this HUD's style: its panel and gold, never a yellow of their own.
@@ -414,7 +414,7 @@ Escape's Clear Progress empties it. It is off under automation (`navigator.webdr
 
 ## Errors
 
-Code: `fatal.ts`, `App.tsx` (`ErrorScreen`), `main.tsx`, `Game.ts` (a lost context).
+Code: `fatal.ts`, `ui/screens.tsx` (`ErrorScreen`), `main.tsx`, `Game.ts` (a lost context).
 
 The error screen shows only for an error play can't go on from: start-up failing (`Game.start` rejected), the frames stopping (a throw in any of Pixi's ticker listeners leaves it requesting no next frame: after an uncaught error, the game's frame count, `watchFrames`, stood still for at least 600 ms while the browser drew 3 frames of its own since the latest error; a slow frame still counts, as the count goes up as a frame starts, and a browser drawing nothing, a hidden tab or a paused debugger, proves nothing, so the check waits on), React's tree coming down (a render's throw no boundary catches, main.tsx's `onUncaughtError`), or a lost WebGL context the browser doesn't give back within 5 s of the page being shown (a browser may give a hidden tab's back only once it is shown). While the context is lost the world is paused and the ticker stopped, nothing drawn or resized (a shader compiled meanwhile would throw), under a notice (none on a touch screen, which shows no HUD); it all resumes as the context comes back. An effect that fails to load or build is left out, logged, rather than failing the start (`createFx`). Nor does an island's ground that can neither load nor be painted live, drawn as plain grass instead (`ground.ts`), or a wall shadow whose canvas the browser won't give, left out (`terrain.ts`). Every other error (an input handler's, a timer's, a promise nobody waits on) is only logged by the browser, as the world still runs, and so is one from another origin's script (an extension's).
 
@@ -443,7 +443,7 @@ Code: `fx/`, `ui/fx-ui.tsx`, `ui/fx.css`. Each effect is its own module and `?fx
 
 ## Sound
 
-Code: `src/audio/sound.ts` (the player, the mix, the music, each event's level in `MIX`), `scripts/sfx.mjs` (the cuts), `Game.ts` (`sfx`, `ground`, `MONSTER_PITCH`, the beds' and music's tables, `updateEffects`'s effect sounds), `effects.ts` and `spells.ts` (each effect's `sound`, `VOICES`), the bosses through `Arena.sound`, `arcade.ts` (a minigame's result) and `App.tsx` (the menu's sounds, a dialogue line's, the Sound and Music buttons). The review sheet, every event with its pick, backups, sources and licences, is [SOUNDS.md](SOUNDS.md).
+Code: `src/audio/sound.ts` (the player, the mix, the music, each event's level in `MIX`), `scripts/sfx.mjs` (the cuts), `Game.ts` (`sfx`, `ground`, `MONSTER_PITCH`, the beds' and music's tables, `updateEffects`'s effect sounds), `effects.ts` and `spells.ts` (each effect's `sound`, `VOICES`), the bosses through `Arena.sound`, `arcade.ts` (a minigame's result), and `App.tsx` and `ui/` (the menus' sounds, a dialogue line's in `dialogue.tsx`, the Sound and Music buttons in `pause.tsx`). The review sheet, every event with its pick, backups, sources and licences, is [SOUNDS.md](SOUNDS.md).
 
 - **Not retro:** recorded and designed sounds, no chiptune, though the art is pixel art; Kenney's NES jingles are left out.
 - **Sources:** cut from Kenney's packs, OpenGameArt and Freesound (CC0), one Pixabay sound, the Sonniss GDC bundles and CC0 music, collected outside the repo (`D:/cambc-sfx`, or `SFX_SRC`; every download's page and licence in its `SOURCES.md`), by `node scripts/sfx.mjs [PREFIX,PREFIX...]`: each event's pick into `src/audio/sfx/`, imported so Vite hashes them, and the other candidates into `sfx-candidates/`, outside `src/` and gitignored, which only the dev server reads (for the lab) and no build includes. `scripts/sonniss/` indexes the bundles' zips and takes files from them. Sonniss allows them in a finished game without credit but not redistributed as sound effects, so the site ships only the excerpts the game plays. [SOUNDS.md](SOUNDS.md) says how to add a sound and what the sounds should be.

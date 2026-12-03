@@ -297,7 +297,7 @@ function render(d, scans) {
   for (const s of d.title.statuses.filter(s => s !== d.title.sub)) say(`- ${keep(s)}`);
   head(3, 'Touch-only devices');
   say('*Instead of the game, over a looping tour of the islands:*', '');
-  say(`- Heading: ${keep(d.away.head)}`, `- Title: ${keep(d.away.title)}`, `- Text: ${keep(d.away.text)}`, `- Button: ${keep(d.away.button)} (after copying: see "Other text", App.tsx)`);
+  say(`- Heading: ${keep(d.away.head)}`, `- Title: ${keep(d.away.title)}`, `- Text: ${keep(d.away.text)}`, `- Button: ${keep(d.away.button)} (after copying: see "Other text", src/ui/screens.tsx)`);
 
   // ------------------------------------------------ HUD
   head(2, 'Controls and HUD');
