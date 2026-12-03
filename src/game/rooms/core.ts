@@ -7,7 +7,7 @@ import type { Entity } from '../world';
 import { DARK, GOLD, GROUND_SHADOW, SLATE } from './amphitheatre';
 
 /**
- * The Core, alone on the glacier's east lobe: an easter egg, the other Battlecode's base (after art/core.png). A white
+ * The Core, alone on the glacier's east lobe: an easter egg, the other Battlecode's base (after references/core.png). A white
  * hexagonal hull, its corners and the band under its rim in navy, an orange rim round a white dome; a navy rib over
  * the dome from front to back and a ring round it, clamped in gold, a copper hatch on its crown round a teal lens, and
  * teal glass in a band low on its front and a port either side. Two wings run out from its back corners, each with a

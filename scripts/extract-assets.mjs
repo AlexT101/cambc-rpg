@@ -81,7 +81,7 @@ const shrubVar =/"\.\/foliage\/shrubs\.png":\s*([\w$]+)/.exec(bundle)[1];
 const shrubUrl = new RegExp(`[,;\\s]${shrubVar.replace('$', '\\$')}=\`(data:image/png;base64,[^\`]+)\``).exec(bundle)[1];
 fs.writeFileSync(path.join(out, 'shrubs.png'), Buffer.from(shrubUrl.split(',')[1], 'base64'));
 
-// (The champions' splash art is ours, art/*.webp, not the visualiser's PNGs.)
+// (The champions' splash art is ours, src/splash/*.webp, not the visualiser's PNGs.)
 
 fs.copyFileSync(path.join(src, files.find(f => /^ground\.worker-.*\.js$/.test(f))), path.join(out, 'ground.worker.js'));
 console.log('descriptors:', Object.keys(descriptors).join(', '));

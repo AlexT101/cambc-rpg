@@ -1,7 +1,7 @@
 /** The twelve draftable champions, in the roster's order, with their `characters` sprites from the visualiser. */
 export interface Champion {
   name: string;
-  /** Its splash art, `art/<splash>.webp` (1920x1080): see `splashArt`. */
+  /** Its splash art, `src/splash/<splash>.webp` (1920x1080): see `splashArt`. */
   splash: string;
   sprite: string;
   /** Cassi & Issac are one pick but two bodies: Issac follows Cassi. */
@@ -24,12 +24,12 @@ export const CHAMPIONS: Champion[] = [
   { name: 'Heart of Ruin', splash: 'heart_of_ruin', sprite: 'heart-of-ruin-sprite' },
 ];
 
-const SPLASH = import.meta.glob<string>('../../art/*.webp', { eager: true, query: '?url', import: 'default' });
+const SPLASH = import.meta.glob<string>('../splash/*.webp', { eager: true, query: '?url', import: 'default' });
 
-/** The URL of a champion's splash art, `art/<name>.webp`, bundled by Vite. */
+/** The URL of a champion's splash art, `src/splash/<name>.webp`, bundled by Vite. */
 export function splashArt(name: string): string {
-  const url = SPLASH[`../../art/${name}.webp`];
-  if (!url) throw new Error(`no splash art art/${name}.webp`);
+  const url = SPLASH[`../splash/${name}.webp`];
+  if (!url) throw new Error(`no splash art src/splash/${name}.webp`);
   return url;
 }
 
