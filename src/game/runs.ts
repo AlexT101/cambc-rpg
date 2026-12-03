@@ -1,5 +1,4 @@
 import { Container, DefaultBatcher, Sprite, SpritePipe, type Renderer, type Texture } from 'pixi.js';
-import { DEV } from '../dev';
 import { patchPixi } from './pixi-internals';
 
 /**
@@ -19,7 +18,7 @@ import { patchPixi } from './pixi-internals';
  */
 
 /** A BatchableSprite, as the batcher and the sprite pipe use it. */
-interface Quad {
+export interface Quad {
   texture: Texture;
   _attributeStart: number;
   _indexStart: number;
@@ -28,7 +27,7 @@ interface Quad {
   _batch: unknown;
 }
 
-interface Piece {
+export interface Piece {
   /** The sprites it draws, in order: the piece itself, or a wall's quarters (its children, live). */
   quads: Sprite[];
   /** A container holding the quads, or null for a sprite. */
@@ -58,9 +57,9 @@ interface Piece {
   settled: number;
 }
 
-type Tagged = Container & { _piece?: Piece };
+export type Tagged = Container & { _piece?: Piece };
 /** A static piece's quad: its piece, and which. */
-type Member = Sprite & { _quadOf?: Piece; _quadAt?: number };
+export type Member = Sprite & { _quadOf?: Piece; _quadAt?: number };
 
 interface Internal {
   parentRenderLayer: unknown;
@@ -73,7 +72,7 @@ interface Internal {
   _didContainerChangeTick: number;
   _didViewChangeTick: number;
 }
-interface Internals extends Internal {
+export interface Internals extends Internal {
   didViewUpdate: boolean;
   groupBlendMode: string;
   renderPipeId: string;
@@ -132,8 +131,8 @@ class Run {
   get textures() { return this._batch!.textures; }
 }
 
-/** A quad's batchable as Pixi would have left it at the last rebuild, from its run. */
-function settle(q: Member) {
+/** A quad's batchable as Pixi would have left it at the last rebuild, from its run. Also for `scripts/perf/runcheck.ts`. */
+export function settle(q: Member) {
   const p = q._quadOf!, r = p.run, bit = 1 << q._quadAt!;
   if (!r || p.split || p.settled & bit) return;
   p.settled |= bit;
@@ -332,98 +331,8 @@ export function collectInRuns(layer: Container) {
   (layer as unknown as { collectRenderablesSimple: typeof collectRuns }).collectRenderablesSimple = collectRuns;
 }
 
-// --- A dev check (?runcheck): each frame the layer's draw order was rebuilt, and every third, the outdoor group's
-// --- batches and buffers are compared with a stock rebuild's. ?runcheck=stock checks Pixi against itself.
-
-interface Batcher { attributeSize: number; indexSize: number; attributeBuffer: { uint32View: Uint32Array }; indexBuffer: Uint16Array | Uint32Array; uid: number }
-interface Instr { renderPipeId: string; action?: string; start?: number; size?: number; blendMode?: string; topology?: string; textures?: { count: number; textures: { uid: number }[] }; batcher?: Batcher }
-interface Group { instructionSet: { uid: number; instructionSize: number; instructions: Instr[] }; root: Container; structureDidChange: boolean }
-
-/** An instruction made afresh each build, by its fields: objects by identity, the rest by value. */
-const ids = new WeakMap<object, number>();
-let nextId = 0;
-function shallow(x: object) {
-  return Object.entries(x).map(([k, v]) => `${k}=${v && typeof v === 'object' ? `#${ids.get(v) ?? (ids.set(v, ++nextId), nextId)}` : String(v)}`).join(' ');
-}
-
-function snapshot(renderer: Renderer, group: Group, layer: Container) {
-  const batchers = (renderer.renderPipes as unknown as { batch: { _batchersByInstructionSet: Record<number, Record<string, Batcher>> } }).batch._batchersByInstructionSet[group.instructionSet.uid];
-  const buffers: Record<string, [Uint32Array, Uint32Array]> = {};
-  for (const k in batchers) {
-    const b = batchers[k];
-    buffers[k] = [b.attributeBuffer.uint32View.slice(0, b.attributeSize), Uint32Array.from(b.indexBuffer.subarray(0, b.indexSize))];
-  }
-  const is = group.instructionSet, instr: unknown[] = [];
-  for (let i = 0; i < is.instructionSize; i++) {
-    const x = is.instructions[i];
-    instr.push(x.renderPipeId === 'batch'
-      ? `batch ${x.action} ${x.start} ${x.size} ${x.blendMode} ${x.topology} ${x.batcher!.uid} [${Array.from({ length: x.textures!.count }, (_, j) => x.textures!.textures[j].uid)}]`
-      : shallow(x));
-  }
-  // Where each static quad would be updated in place.
-  const quads: string[] = [];
-  for (const c of layer.children as Tagged[]) for (const s of c._piece?.quads ?? []) {
-    settle(s);
-    const q = (s as unknown as Internals)._gpuData[renderer.uid] as (Quad & { _batch: { textures: { ids: Record<number, number> } } }) | undefined;
-    quads.push(q ? `${q._attributeStart} ${q._textureId} ${(q._batcher as Batcher)?.uid} ${q._batch?.textures.ids[q.texture._source.uid]}` : '-');
-  }
-  return { buffers, instr, quads };
-}
-
-function differ(a: ReturnType<typeof snapshot>, b: ReturnType<typeof snapshot>): string | null {
-  for (const k of new Set([...Object.keys(a.buffers), ...Object.keys(b.buffers)])) {
-    const x = a.buffers[k], y = b.buffers[k];
-    if (!x || !y) return `batcher ${k} missing`;
-    for (let n = 0; n < 2; n++) {
-      if (x[n].length !== y[n].length) return `${k} ${n ? 'index' : 'attribute'} size ${x[n].length} vs ${y[n].length}`;
-      for (let i = 0; i < x[n].length; i++) if (x[n][i] !== y[n][i]) return `${k} ${n ? 'index' : 'attribute'} word ${i}: ${x[n][i]} vs ${y[n][i]}`;
-    }
-  }
-  if (a.instr.length !== b.instr.length) return `instructions ${a.instr.length} vs ${b.instr.length}`;
-  for (let i = 0; i < a.instr.length; i++) if (a.instr[i] !== b.instr[i]) return `instruction ${i}: ${String(a.instr[i])} vs ${String(b.instr[i])}`;
-  for (let i = 0; i < a.quads.length; i++) if (a.quads[i] !== b.quads[i]) return `quad ${i}: ${a.quads[i]} vs ${b.quads[i]}`;
-  return null;
-}
-
-/** With ?runcheck in the URL: each rebuild of the layer's group, and every third update of it in place. */
-export function checkRuns(renderer: Renderer, layer: Container) {
-  const mode = new URLSearchParams(location.search).get('runcheck');
-  if (!DEV || mode === null) return;
-  const stats = { builds: 0, updates: 0, checked: 0, mismatches: 0, first: [] as string[] };
-  (window as unknown as { __runcheck: typeof stats }).__runcheck = stats;
-  const own = layer as unknown as { collectRenderablesSimple?: unknown };
-  if (mode === 'stock') delete own.collectRenderablesSimple;
-  const ours = own.collectRenderablesSimple;
-  const system = renderer.renderGroup as unknown as { _buildInstructions(g: Group, r: Renderer): void; _updateRenderables(g: Group): void };
-  const build = system._buildInstructions, update = system._updateRenderables;
-  let busy = false;
-  const check = (group: Group, what: string) => {
-    busy = true;
-    stats.checked++;
-    const a = snapshot(renderer, group, layer);
-    delete own.collectRenderablesSimple;
-    // Pixi sets each batchable itself.
-    for (const c of layer.children as Tagged[]) if (c._piece) c._piece.run = null;
-    build.call(system, group, renderer);
-    const b = snapshot(renderer, group, layer);
-    if (ours) own.collectRenderablesSimple = ours;
-    // Ours again, so the frames to come update its packing in place.
-    build.call(system, group, renderer);
-    const c = snapshot(renderer, group, layer);
-    const d = differ(a, b) ?? differ(c, b);
-    if (d) { stats.mismatches++; if (stats.first.length < 5) stats.first.push(`${what} ${stats.builds}/${stats.updates}: ${d}`); }
-    busy = false;
-  };
-  system._buildInstructions = function (g, r) {
-    build.call(this, g, r);
-    if (busy || g !== (layer as unknown as { parentRenderGroup: Group | null }).parentRenderGroup) return;
-    stats.builds++;
-    check(g, 'build');
-  };
-  system._updateRenderables = function (g) {
-    update.call(this, g);
-    if (busy || g !== (layer as unknown as { parentRenderGroup: Group | null }).parentRenderGroup) return;
-    if (++stats.updates % 3) return;
-    check(g, 'update');
-  };
-}
+/**
+ * The dev check `?runcheck` (`scripts/perf/runcheck.ts`, which main.tsx loads before play) sets `layer`: called with
+ * each layer collected in runs, before its first frame. Unset in a build, which never has the check.
+ */
+export const runcheck: { layer?: (renderer: Renderer, layer: Container) => void } = {};

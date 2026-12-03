@@ -5,7 +5,7 @@
  * "Solo" silences the game, so a candidate is heard alone. Settled events (`SETTLED` in sound.ts) aren't listed, and
  * with none left to audition the panel isn't shown at all: take an event out of `SETTLED` to audition it again.
  */
-import { sound } from './sound';
+import { sound } from '../../src/audio/sound';
 
 export function mountLab() {
   const events = sound.catalogue();

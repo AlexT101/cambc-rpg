@@ -1,8 +1,8 @@
-import './hud.css';
-import { keyOf } from '../../keys';
+import './minigame-hud.css';
+import { keyOf } from '../keys';
 
 /**
- * The minigames' HUD kit, in the islands' own HUD style (`hud.css`): the status strip, the result banner, and the
+ * The minigames' HUD kit, in the islands' own HUD style (`minigame-hud.css`): the status strip, the result banner, and the
  * overlays that hold the game (a cabinet's card, a game's rules, game over, a win, "Exit Minigame?", the scoreboard).
  * Plain DOM over the canvas, so a game needs nothing from React. Text is HTML: colour a part with `ink`.
  */

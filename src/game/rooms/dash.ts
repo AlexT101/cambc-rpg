@@ -1,7 +1,7 @@
 import { Graphics } from 'pixi.js';
 import { UI_SCALE } from '../../ui';
 import { B } from '../foliage';
-import { INK, ink, Strip } from '../minigame/hud';
+import { INK, ink, Strip } from '../../ui/minigame-hud';
 import type { MinigameInfo } from '../minigame/types';
 import { buildWalls, buildWallShadows } from '../terrain';
 import { Tile, World } from '../world';

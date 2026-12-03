@@ -1,14 +1,14 @@
 import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import { ROW } from '../abilities';
 import { B } from '../foliage';
-import { Banner } from '../minigame/hud';
+import { Banner } from '../../ui/minigame-hud';
 import type { MinigameInfo } from '../minigame/types';
 import { PUZZLES } from '../tactics/puzzle';
 import {
   abilityText, actor, aiTurn, apply, dist, endTurn, legal, makeBoard, orderOf, range, spec, start, SPECS,
   ABILITY_RANGE, type Action, type Board, type Ev, type State,
 } from '../tactics/rules';
-import { TacticsHud, type Act, type Card, type Chip, type View } from '../tactics/hud';
+import { TacticsHud, type Act, type Card, type Chip, type View } from '../../ui/tactics-hud';
 import { Tile, World } from '../world';
 import type { MinigameFrame, RoomContext, RoomScene } from './index';
 import { keyOf } from '../../keys';
@@ -16,7 +16,7 @@ import { keyOf } from '../../keys';
 /**
  * The Tactics Table: a turn-based puzzle under the game's rules (`tactics/rules.ts`), one puzzle a level
  * (`tactics/puzzle.ts`). The room is the board: the player is at it from the start, its body hidden under it, and the
- * board takes the pointer. The HUD (`tactics/hud.ts`) shows the turns left, the turn order, the acting champion's
+ * board takes the pointer. The HUD (`ui/tactics-hud.ts`) shows the turns left, the turn order, the acting champion's
  * actions, the card of the piece under the pointer and a log.
  *
  * On one of our turns, a click on a green tile walks and a click on a ringed foe attacks; an action's button (or its

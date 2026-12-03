@@ -1,4 +1,4 @@
-/* Styles for the ?fx= experiments, each scoped under its body class so nothing applies without the flag. */
+/* The DOM effects' styles: the pixel frames, scoped under `.fx-frames` (on the body unless `?fx=` drops `frames`), and the title card. */
 
 
 /* ---------------------------------------------------------------- frames

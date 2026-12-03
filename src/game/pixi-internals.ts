@@ -28,7 +28,7 @@ const RELIED_ON: Record<string, string> = {
     + 'renderPipes.blendMode (and its _isAdvanced), .batch; Texture._source; the @internal container fields parentRenderLayer, '
     + 'globalDisplayStatus, includeInBuild, isSimple, renderPipeId, didViewUpdate, groupBlendMode; Batcher.break packing a non-quad by packAttributes and packIndex; '
     + 'BatchableSprite._attributeStart, _indexStart, _batcher, _textureId, _batch; _didContainerChangeTick, _didViewChangeTick, _gpuData; '
-    + 'dev ?runcheck: renderGroup._buildInstructions, _updateRenderables, renderPipes.batch._batchersByInstructionSet',
+    + 'scripts/perf/runcheck.ts (dev ?runcheck): renderGroup._buildInstructions, _updateRenderables, renderPipes.batch._batchersByInstructionSet',
   'sway.ts': 'a batch syncing its shader\'s uniforms only on first bind; a batch shader\'s maxTextures (DefaultBatcher._updateMaxTextures); '
     + 'the batch\'s round-pixels vertex field (aTextureIdAndRound.x); batches taking units 0 to limits.maxBatchableTextures - 1',
   'lift.ts': 'a batchable\'s renderable (read by the batcherName patch); a Batcher subclass registered as an extension, its shader and name; '

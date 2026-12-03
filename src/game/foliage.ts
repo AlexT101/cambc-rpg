@@ -3,7 +3,7 @@ import type { Atlases } from './atlas';
 import { hash, mixColor, rng } from './noise';
 import { setRoundPixelsField } from './pixi-internals';
 import { Sheet } from './sheet';
-import { checkRuns, collectInRuns, staticPiece } from './runs';
+import { collectInRuns, runcheck, staticPiece } from './runs';
 import { FIRST_ID, MAX_BLADES, SwayTexture } from './sway';
 import { boxOf, fixed, removeMany } from './zorder';
 import { Tile, type Island, type World } from './world';
@@ -247,7 +247,7 @@ export class Foliage {
    * on the CPU, packed once, unless it is pressed or shaken. Before the first frame.
    */
   gpu(renderer: Renderer) {
-    if (this.chunks) checkRuns(renderer, this.layer);
+    if (this.chunks) runcheck.layer?.(renderer, this.layer);
     if (!this.chunks || this.blades.length > MAX_BLADES || !SwayTexture.supported(renderer)) return;
     this.renderer = renderer;
     // A batch's vertices are in its render group's space: the layer's parent's (the level's view), so a root's y there

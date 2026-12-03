@@ -4,7 +4,7 @@
  * Sources: the model names are the team's own account (the commits' trailers name Claude Opus 5.5; Codex's runs are
  * logged as gpt-6-astra in references/EXPERIMENTS.md); references/CHANGES.md (results on 10,240-game fresh suites);
  * the research notes' size: every .md under research/ comes to 29,090 lines (EXPERIMENTS.md 19,318, CHANGES.md
- * 5,092). The sound harness: docs/SOUNDS.md and src/audio/lab.ts. The postmortem's painting-in-code: its README.
+ * 5,092). The sound harness: docs/SOUNDS.md and scripts/sound/lab.ts. The postmortem's painting-in-code: its README.
  */
 export const VAT_PLAQUE = {
   label: 'Brain in a Vat',

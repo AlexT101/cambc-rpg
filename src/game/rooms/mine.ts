@@ -2,7 +2,7 @@ import { Container, Graphics, Sprite } from 'pixi.js';
 import { CHAMPIONS, STATS } from '../champions';
 import { B } from '../foliage';
 import { buildWalls, buildWallShadows } from '../terrain';
-import { INK, ink, Strip } from '../minigame/hud';
+import { INK, ink, Strip } from '../../ui/minigame-hud';
 import type { MinePack, MinigameInfo } from '../minigame/types';
 import { Tile, World } from '../world';
 import type { Point, RoomContext, RoomScene } from './index';

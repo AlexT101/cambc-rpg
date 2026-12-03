@@ -1,10 +1,10 @@
-import '../minigame/hud.css';
-import './hud.css';
-import { ABILITY_ATLAS, type IconCell } from '../abilities';
-import type { Atlases } from '../atlas';
+import './minigame-hud.css';
+import './tactics-hud.css';
+import { ABILITY_ATLAS, type IconCell } from '../game/abilities';
+import type { Atlases } from '../game/atlas';
 
 /**
- * The Tactics Table's HUD, plain DOM on the minigames' kit (`minigame/hud.css`, `tactics/hud.css`):
+ * The Tactics Table's HUD, plain DOM on the minigames' kit (`minigame-hud.css`, `tactics-hud.css`):
  * - top middle, the puzzle's name, the turns left and the turn order: this round's champions in the order they act, the one acting
  *   picked out, those done dimmed, then the next round's after a bar;
  * - bottom middle, the acting champion and its actions (walk, attack, its two spells, each with the ability bar's icon

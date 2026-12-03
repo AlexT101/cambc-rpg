@@ -1,8 +1,6 @@
 node_modules/
 dist/
 *.tsbuildinfo
-# Before/after screenshots and scripts from the ?fx= experiments
-fx-shots/
 .shots/
 # Scratch files (README "Development notes")
 .tmp/

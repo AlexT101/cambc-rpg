@@ -1,6 +1,6 @@
 import { Graphics, Sprite } from 'pixi.js';
 import { B } from '../foliage';
-import { Banner, INK, ink, Strip } from '../minigame/hud';
+import { Banner, INK, ink, Strip } from '../../ui/minigame-hud';
 import type { MinigameInfo } from '../minigame/types';
 import { Tile, World } from '../world';
 import type { RoomContext, RoomScene } from './index';

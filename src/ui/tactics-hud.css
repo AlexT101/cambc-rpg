@@ -1,5 +1,5 @@
 /*
- * The Tactics Table's HUD (tactics/hud.ts), on the minigames' kit (minigame/hud.css): its panel, font and palette, the
+ * The Tactics Table's HUD (tactics-hud.ts), on the minigames' kit (minigame-hud.css): its panel, font and palette, the
  * islands' own; ours in the Combat Arena's blue and theirs in its red.
  * Top middle, the puzzle's name, the turns left and the turn order; bottom middle, the acting champion and its actions; at the sides,
  * the card of the piece under the pointer and the log.

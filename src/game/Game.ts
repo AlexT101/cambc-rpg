@@ -50,7 +50,7 @@ import { GLYPH, Tribute } from './tribute';
 import { DEV } from '../dev';
 import { sound } from '../audio/sound';
 import { fatal, onFatal, watchFrames } from '../fatal';
-import { onRatio } from '../cursor';
+import { onRatio } from '../ui/cursor';
 import { keyName, keyOf, layoutReady } from '../keys';
 import { packBits, progress, savedFor, unpackBits } from './save';
 import { sheetUrl } from '../visualiser';

@@ -1,7 +1,7 @@
 import type { Portal } from '../world';
 import { ARCADE } from '../rooms/arcade-layout';
 import { GAMES, gameInfo } from './games';
-import { overlay, type OverlaySpec } from './hud';
+import { overlay, type OverlaySpec } from '../../ui/minigame-hud';
 import type { ArcadeApi } from './types';
 import { progress } from '../save';
 import { sound } from '../../audio/sound';

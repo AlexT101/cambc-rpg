@@ -3,7 +3,7 @@ import { cheb } from '../combat/boss';
 import { B } from '../foliage';
 import { computeFov } from '../fov';
 import { ART_RES } from '../landmask';
-import { Banner, INK, ink, Strip } from '../minigame/hud';
+import { Banner, INK, ink, Strip } from '../../ui/minigame-hud';
 import type { MinigameInfo } from '../minigame/types';
 import { buildWalls, buildWallShadows, WALL_HEIGHT } from '../terrain';
 import { wardFigure } from '../ward';

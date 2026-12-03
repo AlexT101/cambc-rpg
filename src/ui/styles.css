@@ -6,7 +6,7 @@
   --panel: rgba(14, 15, 20, 0.92);
   --pixel: 'Silkscreen', ui-monospace, monospace;
   --serif: 'Cormorant Garamond', Georgia, serif;
-  /* The UI's scale (UI_SCALE, set from ui.ts with --icon); every UI size is a multiple of --px. */
+  /* The UI's scale (UI_SCALE, set from ui/index.ts with --icon); every UI size is a multiple of --px. */
   --ui: 1;
   --px: calc(1px * var(--ui));
   --icon: 32px;
@@ -446,7 +446,7 @@ kbd {
 /* The cluster's art scaled down to the ability icons' size, smoothly: its 42 px don't divide into them. */
 .purse-icon {
   width: var(--icon); height: var(--icon); margin-right: calc(10 * var(--px)); flex-shrink: 0;
-  background: url('./visualiser/characters-atlas.png') no-repeat; image-rendering: auto;
+  background: url('../visualiser/characters-atlas.png') no-repeat; image-rendering: auto;
   box-shadow: 0 0 0 var(--px) var(--glow);
 }
 

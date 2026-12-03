@@ -1,7 +1,7 @@
 /*
- * The minigames' HUD kit (hud.ts), in the islands' own HUD style (styles.css): the pixel font for labels and the serif
+ * The minigames' HUD kit (minigame-hud.ts), in the islands' own HUD style (styles.css): the pixel font for labels and the serif
  * for prose, the dark panel with its gold-dim frame and inset gold line, gold as the accent, and the teleport menu's
- * boxes and hard-edged gold rings for buttons. The palette below is `INK` in hud.ts; keep the two in step.
+ * boxes and hard-edged gold rings for buttons. The palette below is `INK` in minigame-hud.ts; keep the two in step.
  */
 :root {
   --mg-bg: #0b0c10;
